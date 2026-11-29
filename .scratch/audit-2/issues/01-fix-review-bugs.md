@@ -78,3 +78,4 @@ If step 5 is silent in both variants, the verdict above is wrong; reply with wha
 - Status moved to `ready-for-human`: the only open item is bug 4, which needs the manual browser repro above (do it during ticket 02).
 - Waiting on the user: keep or drop unknown `&x` tags; ABC `E3/0` read as `E` or `E3`; fix bug 4 after the repro.
 - CLAUDE.md is not updated for these rules yet; that is ticket 03.
+- Bug 4 reproduced in the browser by agent (2026-11-29, Tone chunk held 6 s): after ← 回到首页 and after ≡ 文本 the audio starts anyway (Tone transport "started", button 暂停, progress moving, a red highlight in the editor preview). The control run plays normally. The verdict above stands; the fix waits for the user.
