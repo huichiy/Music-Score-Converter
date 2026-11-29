@@ -14,7 +14,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] E tied to E with a new C below: a new attack, with the C shown
 - [x] E tied to E under a new top G: no slur
@@ -24,7 +24,7 @@
 - [x] `&f [4]` and `< [4]` at the start of the text put the marking on the rests
 - [x] `1 2 3 4 | :|` still repeats the bar before it
 - [x] Octave and accidental picked on an X do not stick; picking 1–7 makes it an ordinary note
-- [ ] Leaving during the download stays silent, pressing play again afterwards sounds, and ordinary play / pause / resume is unchanged
+- [x] Leaving during the download stays silent, pressing play again afterwards sounds, and ordinary play / pause / resume is unchanged
 - [x] An ABC tune containing `C/0` loads and its later bars are right
 - [x] `npm run test` and `npm run build` pass
 - [x] The untracked probe script in the scripts folder (`zz-probe.ts`) is moved out of the repo, not committed
@@ -80,3 +80,9 @@ If step 5 is silent in both variants, the verdict above is wrong; reply with wha
 - CLAUDE.md is not updated for these rules yet; that is ticket 03.
 - Bug 4 reproduced in the browser by agent (2026-11-29, Tone chunk held 6 s): after ← 回到首页 and after ≡ 文本 the audio starts anyway (Tone transport "started", button 暂停, progress moving, a red highlight in the editor preview). The control run plays normally. The verdict above stands; the fix waits for the user.
 - Bug 4 fix applied (2026-11-29, `fix(app)` on branch worktree-agent-a8bee4cd52f32e8f6): `pause()` in `src/hooks/usePlayback.ts` now bumps `runRef` when a first start is still loading (`startingRunRef.current === runRef.current`), so the pending `play()` returns at its next run check and ← 回到首页 / ≡ 文本 stay silent; status stays `idle` (button 播放) and pressing play again starts a fresh run. No unit seam (hook + Tone), so no new test. Browser verification is pending: repro steps above, plus the control run and play / pause / resume. Box left unticked.
+
+### Closed (2026-11-29)
+
+- Bug 4 fixed in `aee6347` (pause cancels a start that is still loading) and verified in the browser: leaving via ← 回到首页 and via ≡ 文本 during a held download stays silent (2 runs each), ▶ afterwards plays, ordinary play / pause / resume / stop unchanged, no console errors.
+- User decisions: unknown `&x` tags stay drawn as written (matches `docs/JIANPU_FORMAT.md`: "`&` 后面的字母不做校验"); ABC `E3/0` stays read as `E`.
+- X notes are silent in playback by design; making them sound is filed as `.scratch/percussion-sound/issues/01-x-notes-make-a-sound.md`.
