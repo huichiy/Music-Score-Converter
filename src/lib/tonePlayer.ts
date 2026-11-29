@@ -30,6 +30,14 @@ export interface Player {
 
 type ToneModule = typeof import('tone')
 
+/** The melody synth's volume, in dB. */
+const MELODY_DB = -8
+/** How far an X hit sits under the melody, in dB. */
+const X_HIT_STEP_DB = 4
+/** The drum's pitch. Not lower: at C2 nearly all of the hit sat under 150 Hz,
+ *  which laptop and phone speakers don't play, so the X was silent there. */
+const X_HIT_NOTE = 'G3'
+
 let tonePromise: Promise<ToneModule> | null = null
 
 async function ensureTone(): Promise<ToneModule> {
@@ -55,7 +63,16 @@ export async function createPlayer(): Promise<Player> {
   // PolySynth so chords (double stops) sound together; FMSynth is the
   // wind-instrument-ish preset chosen during the A/B demo.
   const synth = new Tone.PolySynth(Tone.FMSynth).toDestination()
-  synth.volume.value = -8
+  synth.volume.value = MELODY_DB
+  // Unpitched X: one drum-like hit for every instrument, a fixed step under the
+  // melody so it doesn't drown the tune. Sustain 0 — it dies away by itself
+  // whatever the written length, so it is only ever attacked.
+  const xHit = new Tone.MembraneSynth({
+    pitchDecay: 0.008,
+    octaves: 2,
+    envelope: { attack: 0.0006, decay: 0.3, sustain: 0 },
+  }).toDestination()
+  xHit.volume.value = MELODY_DB - X_HIT_STEP_DB
 
   let total = 0
   let baseBpm = 90
@@ -83,9 +100,14 @@ export async function createPlayer(): Promise<Player> {
         // speed slider would only affect notes scheduled afterwards.
         const startTicks = `${Math.round(ev.startBeat * ppq)}i`
         const durTicks = `${Math.max(1, Math.round(ev.durBeats * ppq))}i`
+        const midi = ev.midi
         transport.schedule((time) => {
+          if (midi === null) {
+            xHit.triggerAttack(X_HIT_NOTE, time)
+            return
+          }
           synth.triggerAttackRelease(
-            Tone.Frequency(ev.midi, 'midi').toFrequency(),
+            Tone.Frequency(midi, 'midi').toFrequency(),
             durTicks,
             time,
           )
@@ -129,6 +151,7 @@ export async function createPlayer(): Promise<Player> {
       transport.stop()
       transport.cancel()
       synth.dispose()
+      xHit.dispose()
     },
   }
 }
