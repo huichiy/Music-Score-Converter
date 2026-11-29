@@ -34,8 +34,9 @@ type ToneModule = typeof import('tone')
 const MELODY_DB = -8
 /** How far an X hit sits under the melody, in dB. */
 const X_HIT_STEP_DB = 8
-/** The drum's pitch: low, so it reads as a hit and not as a note of the tune. */
-const X_HIT_NOTE = 'C2'
+/** The drum's pitch. Not lower: at C2 nearly all of the hit sat under 150 Hz,
+ *  which laptop and phone speakers don't play, so the X was silent there. */
+const X_HIT_NOTE = 'G3'
 
 let tonePromise: Promise<ToneModule> | null = null
 
