@@ -41,6 +41,9 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
   const startingRunRef = useRef(-1)
   const unmountedRef = useRef(false)
 
+  // Supersede whatever play() is mid-await; it returns at its next run check.
+  const cancelRun = useCallback(() => { runRef.current++ }, [])
+
   const events = useMemo(() => {
     if (!currentMeasures || currentMeasures.length === 0) return []
     return buildPlaybackEvents(expandRepeats(currentMeasures), currentMeasures, currentKeyStr, originalTimeStr)
@@ -61,13 +64,13 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
 
   // `letRing`: the piece ended by itself, so don't cut the last notes short
   const halt = useCallback((letRing: boolean) => {
-    runRef.current++
+    cancelRun()
     stopLoop()
     playerRef.current?.stop(letRing)
     setStatus('idle')
     setPos(0)
     clearHighlight(scoreRef.current)
-  }, [stopLoop, setPos, scoreRef])
+  }, [cancelRun, stopLoop, setPos, scoreRef])
 
   // Not `halt` itself: PlaybackBar uses it as an onClick, which would pass the
   // click event in as `letRing`.
@@ -167,26 +170,23 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
     unmountedRef.current = false
     return () => {
       unmountedRef.current = true
-      runRef.current++
+      cancelRun()
       stopLoop()
       playerRef.current?.dispose()
       playerRef.current = null
     }
-  }, [stopLoop])
+  }, [cancelRun, stopLoop])
 
   const pause = useCallback(() => {
     if (status !== 'playing') {
-      // A first press is still waiting for Tone (status stays 'idle' until the
-      // audio is ready). Leaving the tool layer must silence that too: bump the
-      // run so play() returns at its next check. Pressing play again starts a
-      // fresh run, and play()'s `finally` leaves that run's marker alone.
-      if (startingRunRef.current === runRef.current) runRef.current++
+      // A first start still loading Tone (status stays 'idle'): cancel it too
+      if (startingRunRef.current === runRef.current) cancelRun()
       return
     }
     stopLoop()
     playerRef.current?.pause()
     setStatus('paused')
-  }, [status, stopLoop])
+  }, [status, cancelRun, stopLoop])
 
   // Seek works whether we're playing, paused, or stopped. If audio hasn't been
   // created yet (nothing played so far) we only move the visual position; the
