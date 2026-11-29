@@ -1,0 +1,94 @@
+# Renderer
+
+The SVG layout engine (`src/lib/renderer.ts`): what `renderJianpuSVG` draws, where, and the index spaces its output carries. Rules marked *(Architecture Rules)* are stated with their reasons in CLAUDE.md's table.
+
+## renderJianpuSVG Signature
+```ts
+function renderJianpuSVG(
+  measures: Measure[],
+  keyStr: string,
+  timeStr: string,
+  titleStr = "Untitled",
+  containerWidth = 540,
+  tempoStr = "",
+  isDark?: boolean,
+  measuresPerLine = 0,
+): string
+```
+- `measures` — array of `MeasureArray` (note objects) or `{ _multiRest: N }` blocks
+- `keyStr` — e.g. `"C"`, `"G"`, `"Bb"`
+- `timeStr` — e.g. `"4/4"`, `"3/4"`, `"6/8"`
+- `titleStr` — score title, SVG-escaped internally
+- `containerWidth` — `mainContentRef.current.clientWidth` *(Architecture Rules)*
+- `tempoStr` — BPM string e.g. `"120"`, empty string if no tempo
+- `isDark` — overrides the runtime theme check; the text editor's preview pane uses this to keep colours consistent with the app theme
+- `measuresPerLine` — `0` = auto (wrap by width, the original layout); `N` = fixed N per line, justified (see **Measures per line** below). App callers pass the store's `measuresPerLine`: `useFileHandler` routes every render through its `renderScore` helper, and `EditTextOverlay` passes it to the preview
+
+## Key Rendering Rules
+
+### Whole-measure rest
+Strict check `isWholeRestMeasure()` (renderer.ts): `measure.length === 1 && measure[0].rest && measure[0].type === "whole"`. MusicXML `<rest measure="yes">` is forced to `whole` whatever its duration says.
+- Renders as `0` symbols **by meter** (`wholeRestSymbols`, meter read by `parseMeter`, so a `_timeSig` changes it from that measure on): one per beat — `0 0 0 0` in 4/4, `0 0 0` in 3/4; 2/2 four; compound 6/8 / 9/8 two / three **dotted** `0`s (duration dot after each); 5/8 five with one underline each, 3/16 three with two (the underlines of a short rest)
+- Mixed-rest measures (partial rests) go through normal note rendering
+- A lone whole rest shares the closing code with every other measure (barline, repeat sign, volta, direction, dynamic, hairpin); an early `continue` there drops them. It has no `data-m` and does **not** advance `origIdx`; its `0`s sit in `<g class="jn-rest-group" data-rest-m="…">`
+
+### Multi-measure rest collapsing
+`collapseRestRuns()` in `src/lib/renderer.ts` — collapses 2+ consecutive whole-measure rests into `{ _multiRest: N }` bracket block. The predicate is the exported `isCollapsibleRest()`: the strict check above **minus any marked rest** — `_volta`, `_timeSig`, `_key`, `_repeatStart`, `_repeatEnd`, `_dynamic`, `_wedge`, `_direction` (the marking would vanish inside a `[N]` block). `editor.ts` (`computeOrigIdxMap`, `serializeToText`'s `[N]` auto-collapse) **imports** this predicate *(Architecture Rules: one copy)*.
+
+A `{ _multiRest: N }` whose N is below 1 or not a number is a block of no length: `blockLengthOf()` reads it as 0 (renderer and `computeOrigIdxMap` share it) and the renderer drops it before line planning, so it costs no width, slot or line break.
+
+**Two index spaces, don't mix them:**
+- `data-m` = renderer `origIdx` (whole rests skip, a `[N]` block adds N). Anything that turns a clicked note's `data-m` into a `currentMeasures` index goes through `measureIdxFromOrigIdx()` (editor.ts) — Route A does. Playback events carry `origIdx` too.
+- `data-rest-m` = index into the array the renderer was **given** (before collapsing); a collapsed run (and its `[N]` block group) is keyed by its first measure. `collapseRestRunsIndexed()` returns that mapping; the text editor's `restMeasureIdx` uses `restRunStart()` to match.
+
+### Beat-boundary beaming
+Pre-compute cumulative beat positions per measure. Only connect beaming underlines when adjacent notes are in the same beam group: `beamGroupLength()` = `4 / beatType` for simple meters, **1.5 (three eighths) for compound /8 meters** (6/8, 9/8, 12/8 — any `/8` whose numerator divides by 3). `beamGroupOf()` adds `1e-9` before flooring — tuplet sums are inexact (six sextuplet 16ths = 0.9999999999999999).
+
+### Extension dashes
+`dashStep = (noteWidth - numXOffset) / (extraBeats + 1)` — evenly spaced, accounts for accidental offset. `extraBeatsOf()` is the one count of marks after the digit: half 1, dotted half 2, whole 3, **dotted whole 5** (6 beats = the digit plus 5, not 3); a rest draws `0` instead of `-`. The duration dot is drawn only when there are no marks (`extraBeats === 0`), so the dash drawing and the dot cannot disagree.
+
+### Octave dots
+- **One dot per octave, never capped.** Above: start `currentY - 18`, step −6 per dot. Below: start `currentY + 10` (+4 per beam line after the first, so a 16th's second underline doesn't cut the dot), step +6. Chord notes use the same rule from their own baselines (−14 / +6); grace notes too, at 5px spacing since the glyph is smaller. Rests, tie dashes and X draw none (`drawsOctaveDots`); an articulation mark rides above the topmost dot (6px per octave).
+- The cap used to be ±2 in all three places, which **silently drew the wrong pitch**: a 大提琴 / 革胡 / 大阮 part sits three octaves below the tonic routinely, and `octave: -3` rendered zero dots — indistinguishable from the tonic octave. Grace notes were worse: capped at one dot, so even ±2 was wrong. Don't reintroduce a cap.
+- Chord notes: rows are 16px apart + **6px per octave dot** (`Math.max(0, cn.octave)` above / `Math.max(0, -cn.octave)` below) — without this the dots land on the neighbouring chord digit. The first row starts below the beam lines (`getBeamingLines × 4`) **and** below the melody note's own low-octave dots (`-octave × 6 + 4`). A tied chord draws one `-` per row (no digits, accidentals or dots — they would read as a new attack); a rest draws no rows even when an edit left stale `chordNotes`.
+- `chordRowsOf()` is the one place that computes the rows: `renderNote` draws from it and `chordExtent()` reads its height, so a line's deepest chord stack pushes the **next line** down (`lineChordExtra`) and the dynamic text / hairpin below it by exactly what was drawn.
+
+### Note width: grace room and accidental column
+`noteWidthOf` = `noteWidths[type]` × 1.5 if dotted × `tupletFactor` + `ACCIDENTAL_ROOM` (8) when the note has an accidental column + `graceRoomOf`.
+- **Accidental column:** a note whose own accidental OR any chord row's accidental is set (`hasStackAccidental`; never a tie or rest) draws every accidental at +2 and every digit at +10 (otherwise the digit sits at +2), so a double stop's digits line up and the accidental never touches the barline.
+- **Grace room:** a 倚音 gets `GRACE_ROOM` (14, +4 when it carries an accidental) at the note's left edge, **inside** the note's own width, so it never hangs onto the previous measure or the margin. The main digit moves right by that room and a slur starts after it. A tied note or rest has no grace note (`drawsGrace`). Both widths are inside `noteWidthOf`, so line breaking and justification count them.
+
+### Repeat signs
+- `_repeatStart`: thick + thin line + two dots, advances `currentX` by 12px (so `measureStartX` is captured before it, *Architecture Rules*).
+- `_repeatEnd`: two dots + thin + thick line, drawn after notes, in place of the normal barline *(Architecture Rules)*.
+
+### Header and tempo
+All three header lines sit above the first measure number: title y=30, `Key: 1=X   Time: N/M` y=54, `Tempo: ${tempoStr}` y=71 (only when a tempo exists). `paddingTop` is `100` with a tempo, `80` without, and the first staff baseline is `paddingTop + 20` = y 120 / 100; its measure number sits at baseline − 30 (90 / 70), so both lines clear it. Unicode music symbols (♩) not supported by Inter font — use plain text.
+
+### Fonts and escaping
+Every `<text>` uses `FONT_FAMILY` (Inter + system fallbacks): Inter is only guaranteed on the page, not inside the exported `<img>`, so a bare `font-family="Inter"` exported in serif. Every user-derived string in the SVG (title, key, time, tempo, `_key`, `_timeSig`, `_direction`, `_dynamic`) goes through `escapeSVG`.
+
+### Dynamic markings
+Rendered at `measureStartX + 2`, `currentY + 22`, italic, font-size 12.
+
+### SVG height
+`totalHeight = Math.max(currentY + 40, maxBottomY + 8)` *(Architecture Rules)*; `maxBottomY` is the bottom of the deepest chord stack (+ its dynamic).
+
+### D.C. / D.S. direction text
+Rendered at `currentX - 4`, `currentY - 20`, italic, text-anchor end, after closing barline.
+
+### Route B v3: volta / tuplet / temp time signature (renderer)
+- **Volta `{N}`** — horizontal bracket at `currentY - 44` from `measureStartX` to measure end, wrapped in `<g class="jn-volta">`; hook + `N.` label only drawn when the previous measure's `_volta` differs (consecutive same-number measures join into one visual bracket; line wraps break it naturally). At a line start the label shifts right of the measure number it would otherwise sit on. A hairpin reaches baseline + 35, so a line carrying one pushes the next line down by `HAIRPIN_CLEARANCE` (8) to keep the next volta bracket off it.
+- **Tuplet `~N`** — note durations (beam `cumulative` AND pixel widths) are multiplied by `tupletFactor(n)`: `2→3/2`, a power of two from 4 up `→3/4` (compound-meter quadruplet 4:3, octuplet 8:6), else `pow2floor(n)/n` (3→2/3, 5→4/5, 6→2/3, 7→4/7). Bracket + italic digit drawn above the group in `<g class="jn-tuplet">` at `currentY - 28`. A group closes after `tupletLen ?? tuplet` notes (a quarter + eighth triplet is 2) and never crosses a barline.
+- **Temp time sig `@N/M`** — `meter` / `beamGroup` are `let` and update at the top of the measure loop from `_timeSig` (read by `parseMeter`); a bold `N/M` label is drawn before the measure (`timeSigWidthOf`: 24px, +8 per character past `N/M`, so `12/8` doesn't run into the first note; added to `measureWidth` too). Affects beat grouping and the whole-rest symbols from that measure on.
+- **Key change `_key`** — bold `1=X` label drawn before the time-sig label (+32px, `fixed` width in line planning).
+
+### Slurs
+The model has one arc at a time and no slur numbers. `slurPairs()` (`slurs.ts`) is the ONE list of drawable slurs, start note → stop note: a start only counts when the next slur event after it is a stop, so a start that never closes (its end was edited into a rest, or lives in a voice we don't convert) can't trail across every line or be closed by a later, unrelated slur. Renderer and serializer both draw / write from it, applying a note's stop **before** its start *(Architecture Rules)*: a note that ends one slur and opens the next (`<slur stop/><slur start/>`) draws both arcs, and the serializer writes `( 1 ( 2 ) 3 )` — note 2 closes the first slur and opens the second. A slur that crosses a line break is closed at the line end (also through a multi-rest block) and resumed at `startX + 22`, right of the measure number, at least 8px long.
+
+### Measures per line (`measuresPerLine > 0`)
+- Requested by an orchestra tester ("五 bar 一行真的丑，求求 4 bar 一行"); Chinese orchestra parts are usually printed 4 per line, so **4 is the default** (`DEFAULT_MEASURES_PER_LINE` in `src/lib/layoutPrefs.ts`, remembered under `jianpu.measuresPerLine.v1`). Auto (`0`) keeps the old wrap-by-width output byte-for-byte; a test pins that.
+- `planLines()` runs before the measure loop on the collapsed (`collapseRestRuns`) array, so a multi-rest block counts as one item. A line takes up to N items and **breaks early when the next one would overflow**: narrow screens get fewer per line instead of a shrunken score.
+- Each line stretches its `flex` widths (notes, whole-rest, multi-rest block) by `(available - fixed) / flex` so the closing barline lands on `maxWidth`; `fixed` parts (time-sig label, repeat sign) don't stretch. A short **last** line reuses the previous line's stretch (a one-line score stays natural); a lone measure wider than the line overflows rather than squashing (stretch is never < 1).
+- Beam underlines that **connect** to the next note span the stretched width; one that **ends** (a lone eighth, a group's last note) keeps its natural length via `naturalWidth`, otherwise it reads as beamed to its neighbour.
+
