@@ -14,7 +14,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] E tied to E with a new C below: a new attack, with the C shown
 - [x] E tied to E under a new top G: no slur
@@ -71,3 +71,10 @@ If step 5 is silent in both variants, the verdict above is wrong; reply with wha
 
 - Bug 2 test seam completed (`scripts/test-audit2-editor.ts`): the five cases (`|:` at a line end + `|`, `{1} |`, `&f [4]`, `< [4]`, `1 2 3 4 | :|`) now also serialize the parsed result and check that re-parsing the written text gives the same measures. They passed against the unchanged code, no behaviour change.
 - `flushMeasure` in `src/lib/editor.ts`: `waiting` renamed to `emptyOpenBar`, comment now says what it checks (no notes yet, and this barline closes nothing).
+
+### Integration (2026-11-29)
+
+- Fixes and review fixes are on `audit2-final` (47ec3b3). Two-axis `/code-review` since `459879c`: Standards 0 hard violations; Spec found only the missing serialize seam, now added. `npm run test` and `npm run build` pass.
+- Status moved to `ready-for-human`: the only open item is bug 4, which needs the manual browser repro above (do it during ticket 02).
+- Waiting on the user: keep or drop unknown `&x` tags; ABC `E3/0` read as `E` or `E3`; fix bug 4 after the repro.
+- CLAUDE.md is not updated for these rules yet; that is ticket 03.
