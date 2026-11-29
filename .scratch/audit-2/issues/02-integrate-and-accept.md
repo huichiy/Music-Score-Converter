@@ -4,10 +4,10 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] `fix/audit-2` is fast-forwarded to `audit2-final`; `main` is untouched and nothing is pushed
-- [ ] `npm run test` and `npm run build` pass on `fix/audit-2`
+- [x] `fix/audit-2` is fast-forwarded to `audit2-final`; `main` is untouched and nothing is pushed
+- [x] `npm run test` and `npm run build` pass on `fix/audit-2`
 - [x] Dialogs: pressing inside, dragging out and releasing does not close them
 - [x] OCR: crop a row, then crop a second row from the same whole picture
 - [x] Playback: a failed audio download can be retried; a percussion score shows X and does not crash
@@ -35,3 +35,8 @@ Seen on the way, not on the checklist:
 - The cropper logs a `blob:` ERR_FILE_NOT_FOUND once per open in dev (likely the StrictMode double effect).
 
 Still open: the fast-forward of `fix/audit-2` (waits for the user's go-ahead) and the tests on `fix/audit-2` after it.
+
+### Closed (2026-11-29)
+
+- On the user's go-ahead, `fix/audit-2` was fast-forwarded to `audit2-final` (8d0fa73). `main` untouched, nothing pushed.
+- On `fix/audit-2`: `npm run test` exit 0 (13 files, 0 failed), `npm run build` exit 0.
