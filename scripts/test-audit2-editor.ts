@@ -258,7 +258,9 @@ describe('10. repeat end + direction on one measure', () => {
   }
   assertEq('a plain :| is still a plain :|', shape(ms('| 1 2 3 4 :| 2 |')), ['1234 :|', '2'])
   assertEq(':|&fine then more music', shape(ms('| 1 2 3 4 :|&fine | 2 |')), ['1234 :| &Fine', '2'])
-  assertEq('an unknown tag after :| is only the repeat', shape(ms('| 1 2 3 4 :|&x | 2 |')), ['1234 :|', '2'])
+  // `&x` is no direction, so the repeat bar takes nothing from it; it is read as a dynamic
+  // like `&mf`, and a dynamic waits for the bar's notes even across a barline
+  assertEq('an unknown tag after :| is only the repeat', shape(ms('| 1 2 3 4 :|&x | 2 |')), ['1234 :|', '2 &x'])
   assertEq('positions around :|&fine', positionsAgree('| 1 2 :|&fine | 3 4 ||'), true)
 })
 
@@ -342,6 +344,34 @@ describe('Review: a hairpin that ends before rests stays off them', () => {
   assertEq('the hairpin is closed before the block', text.split('\n')[1], '| < 1 2 3 4 | ! [2] | 1 2 3 4 ||')
   const back = parseFromText(text).measures
   assertEq('…and the block comes back as a plain block', back.map(m => Array.isArray(m) ? m._wedge ?? null : m), ['cresc', { _multiRest: 2 }, null])
+})
+
+describe('Review: a marking with no notes after it yet waits for its bar', () => {
+  // A barline that opens an empty bar must not throw away what was written for it
+  assertEq('|: at a line end, | at the next line start', shape(ms('|:\n| 1 2 3 4 :|')), ['1234 |: :|'])
+  assertEq('|: then | on one line', shape(ms('| 1 2 3 4 | |: | 5 6 7 1 :|')), ['1234', '5671 |: :|'])
+  assertEq('{1} |', shape(ms('{1} | 1 2 3 4 |')), ['1234 {1}'])
+  assertEq('{1} | in the middle of the text', shape(ms('| 1 2 3 4 | {1} | 5 6 7 1 :|')), ['1234', '5671 :| {1}'])
+  assertEq('@3/4 |', shape(ms('| 1 2 3 4 | @3/4 | 1 2 3 |')), ['1234', '123 @3/4'])
+  assertEq('&f | in the middle of the text', shape(ms('| 1 2 3 4 | &f | 5 6 7 1 |')), ['1234', '5671 &f'])
+  assertEq('a hairpin before | goes on the bar that follows', shape(ms('| 1 2 3 4 | < | 5 6 7 1 ! |')), ['1234', '5671 cresc'])
+  assertEq('several markings and then a barline all reach the bar', shape(ms('|: {2} @3/4 &p |\n1 2 3 :|')), ['123 |: :| &p {2} @3/4'])
+
+  // …at the very start of the text, in front of notes and in front of [N]
+  assertEq('&f [4] at the start puts the dynamic on the rests', shape(ms('&f [4] | 1 2 3 4 |')), ['0 &f', '[3]', '1234'])
+  assertEq('< [2] at the start puts the hairpin on the rests', shape(ms('< [2] | 1 !')), ['0 cresc', '0 cresc', '1 cresc'])
+  assertEq('> [2] at the start too', shape(ms('> [2] | 1 !')), ['0 dim', '0 dim', '1 dim'])
+  assertEq('&f in front of the first notes is on the first bar', shape(ms('&f 1 2 3 4 | 5 6 7 1 |')), ['1234 &f', '5671'])
+  assertEq('< in front of the first notes is on the first bar', shape(ms('< 1 2 3 4 | 5 6 7 1 ! |')), ['1234 cresc', '5671 cresc'])
+
+  // What waiting must not change
+  assertEq('1 2 3 4 | :| still repeats the bar before it', shape(ms('1 2 3 4 | :|')), ['1234 :|'])
+  assertEq('a plain barline after a rest block has nothing to close', shape(ms('| [4] | :| 1 |')), ['[4]', '1'])
+  assertEq('| | stays a single barline', shape(ms('| 1 2 3 4 | | 5 |')), ['1234', '5'])
+  assertEq('a marking does not leak into the bar after the next', shape(ms('| 1 2 3 4 | {1} | 5 6 7 1 | 2 3 4 5 |')), ['1234', '5671 {1}', '2345'])
+  for (const t of ['|:\n| 1 2 3 4 :|', '{1} | 1 2 3 4 |', '&f [4] | 1 2 3 4 |', '< [2] | 1 !']) {
+    assertEq(`positions agree with the measure array: ${JSON.stringify(t)}`, positionsAgree(t), true)
+  }
 })
 
 // ============================================================================

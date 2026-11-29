@@ -643,7 +643,6 @@ export function parseFromText(
   // (flushMeasure resets lastNote, but a tie needs the previous measure's pitch)
   let lastRealNote: NoteObject | null = null
   let lastNotePos: { measureIdx: number; noteIdx: number } | null = null
-  let pendingDynamic = ''
   let activeWedge: 'cresc' | 'dim' | null = null
   let pendingSlurStart = false
   // Tuplet marker ~N (or ~N:K): the following K notes (N when there is no :K; rests
@@ -671,17 +670,17 @@ export function parseFromText(
   }
 
   const flushMeasure = (close?: Close, afterRestBlock = false) => {
+    // An empty bar that already carries markings (`|:`, `{1}`, `@3/4`, `&f`, `<`) is still
+    // waiting for its notes: a plain barline after them only separates, it must not throw
+    // them away (`|:` at a line end, `|` at the next line start)
+    const waiting = current && current.length === 0 && !close ? current : null
     if (current && current.length > 0) {
       applyClose(current, close)
       measures.push(current)
     } else if (close) {
       closeLast(close, afterRestBlock)
     }
-    current = freshMeasure()
-    if (pendingDynamic) {
-      current._dynamic = pendingDynamic
-      pendingDynamic = ''
-    }
+    current = waiting ?? freshMeasure()
     if (activeWedge) current._wedge = activeWedge
     lastNote = null
     lastNotePos = null
@@ -879,14 +878,18 @@ export function parseFromText(
       continue
     }
 
+    // A marking before the first note of the text still belongs to the first bar, so the
+    // bar exists as soon as one is written (`&f [4]`, `< [4]` at the start)
     if (tok === '<') {
       activeWedge = 'cresc'
-      if (current) current._wedge = 'cresc'
+      if (!current) current = freshMeasure()
+      current._wedge = 'cresc'
       continue
     }
     if (tok === '>') {
       activeWedge = 'dim'
-      if (current) current._wedge = 'dim'
+      if (!current) current = freshMeasure()
+      current._wedge = 'dim'
       continue
     }
     if (tok === '!') {
@@ -924,9 +927,8 @@ export function parseFromText(
     }
 
     if (tok.startsWith('&')) {
-      const dyn = tok.slice(1)
-      if (current) current._dynamic = dyn
-      else pendingDynamic = dyn
+      if (!current) current = freshMeasure()
+      current._dynamic = tok.slice(1)
       continue
     }
 
