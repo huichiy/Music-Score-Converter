@@ -53,7 +53,8 @@ function abcTempo(val: string): string {
     bpm = parseFloat(eq[2])
     let whole = 0
     for (const f of eq[1].matchAll(/(\d+)\s*\/\s*(\d+)/g)) whole += parseInt(f[1]) / parseInt(f[2])
-    if (whole > 0) quarters = whole * 4
+    // 1/0=120 is no beat unit: the number stands as it is
+    if (whole > 0 && Number.isFinite(whole)) quarters = whole * 4
   } else if (bare) {
     bpm = parseFloat(bare[1])
   } else {
@@ -72,6 +73,15 @@ function keySignatureAccidentals(fifths: number): Record<string, number> {
   return acc
 }
 
+// An `L:` / `[L:]` value as a fraction of a whole note, or null when it is no length at all
+// (1/0). The tune then keeps the unit it had: an infinite one froze the page.
+function parseUnitLength(val: string): number | null {
+  const lm = val.match(/(\d+)\/(\d+)/)
+  if (!lm) return null
+  const unit = parseInt(lm[1]) / parseInt(lm[2])
+  return Number.isFinite(unit) ? unit : null
+}
+
 function parseDuration(s: string, i: number): { num: number; den: number; consumed: number } {
   const start = i
   let num = 1, den = 1
@@ -85,6 +95,9 @@ function parseDuration(s: string, i: number): { num: number; den: number; consum
     if (dm) { den = parseInt(dm[1]); i += dm[1].length }
     else den = 2 ** slashes
   }
+  // "/0" is no length: it reads as none written, so the note keeps the unit length
+  // (num / 0 is Infinity beats, which splitDuration used to loop on for ever)
+  if (den === 0) { num = 1; den = 1 }
   return { num, den, consumed: i - start }
 }
 
@@ -136,8 +149,7 @@ export function parseABC(text: string, filename: string): {
       if (!titleSeen && val) { titleStr = val; titleSeen = true }
     } else if (tag === 'M') timeStr = val === 'C' ? '4/4' : val === 'C|' ? '2/2' : val
     else if (tag === 'L') {
-      const lm = val.match(/(\d+)\/(\d+)/)
-      if (lm) defaultL = parseInt(lm[1]) / parseInt(lm[2])
+      defaultL = parseUnitLength(val) ?? defaultL
     } else if (tag === 'Q') {
       tempoStr = abcTempo(val) || tempoStr
     } else if (tag === 'V') {
@@ -240,8 +252,8 @@ export function parseABC(text: string, filename: string): {
       if (cur.length > 0) deferredFifths = f
       else setKey(f)
     } else if (tag === 'L') {
-      const lm = val.match(/(\d+)\/(\d+)/)
-      if (lm) beatsPerUnit = (parseInt(lm[1]) / parseInt(lm[2])) * 4
+      const unit = parseUnitLength(val)
+      if (unit !== null) beatsPerUnit = unit * 4
     } else if (tag === 'M') {
       const t = val === 'C' ? '4/4' : val === 'C|' ? '2/2' : val
       if (!/^\d+\/\d+$/.test(t)) return

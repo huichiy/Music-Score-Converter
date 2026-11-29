@@ -285,6 +285,29 @@ describe('Review: a second ending that only a new |: ends', () => {
   assertEq('a double bar still ends it where it stands', voltas('|:CDEF|1 GABc:|2 cBAG|CDEF||GABc|'), [0, 1, 2, 2, 0])
 })
 
+// A length that cannot exist ("/0", an L: of 1/0) used to turn into an infinite beat
+// count, and splitDuration looped on it for ever: the page froze. A hang cannot be caught
+// inside the process that hangs, so if this suite is ever stuck here, this is the place.
+describe('Review: an impossible length does not hang the page', () => {
+  // `/0` is no length: the note keeps the default one, so the bars after it stay right
+  const later = ['4/q 5/q 6/q 7/q']
+  assertEq('C/0 is a plain C', fmtAll(abc('C D C/0 E|F G A B|').measures), ['1/q 2/q 1/q 3/q', ...later])
+  assertEq('/00 and 3/0 too', fmtAll(abc('C D C/00 E3/0|F G A B|').measures), ['1/q 2/q 1/q 3/q', ...later])
+  assertEq('a rest', fmtAll(abc('C D z/0 E|F G A B|').measures), ['1/q 2/q 0/q 3/q', ...later])
+  assertEq('a chord, inside and after the brackets', fmtAll(abc('C [CE/0] [DF]/0 E|F G A B|').measures), ['1/q 3/q 4/q 3/q', ...later])
+  assertEq('a tie after it still ties', fmtAll(abc('C D C/0- C/0|F G A B|').measures), ['1/q 2/q 1/q ~1/q', ...later])
+  assertEq('Z/0 is one whole-measure rest', fmtAll(abc('Z/0|C D E F|').measures), ['0/w', '1/q 2/q 3/q 4/q'])
+  // The unit length of the tune cannot be 1/0 either: it is ignored, like an L: nobody can read
+  assertEq('L:1/0 in the header falls back to the meter default', fmtAll(abc('C D E F|G A B c|', 'X:1\nM:4/4\nL:1/0\n').measures), ['1/e 2/e 3/e 4/e', "5/e 6/e 7/e 1'/e"])
+  assertEq('[L:1/0] in the body keeps the unit in force', fmtAll(abc('C D [L:1/0] E F|G A B c|').measures), ['1/q 2/q 3/q 4/q', "5/q 6/q 7/q 1'/q"])
+  assertEq('L:1/0 as a body line too', fmtAll(abc('C D\nL:1/0\nE F|G A B c|').measures), ['1/q 2/q 3/q 4/q', "5/q 6/q 7/q 1'/q"])
+  assertEq('Q: with a 1/0 beat unit gives the number as it stands', parseABC('X:1\nM:4/4\nL:1/8\nQ:1/0=120\nK:C\nC|', 'x.abc').tempoStr, '120')
+  // A length that is only absurd (never infinite) must not exhaust memory either
+  const huge = abc('C D E99999999999 F|F G A B|')
+  assertEq('a huge length: still two bars and the second one is right', [huge.measures.length, fmt(huge.measures[1])], [2, '4/q 5/q 6/q 7/q'])
+  assertEq('a huge unit length: still two bars', abc('C D|F G A B|', 'X:1\nM:4/4\nL:99999999/1\n').measures.length, 2)
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)

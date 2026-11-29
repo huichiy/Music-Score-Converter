@@ -108,6 +108,9 @@ const NOTE_VALUES: Array<{ beats: number; type: NoteObject['type']; dot: boolean
   { beats: 0.125, type: '32nd', dot: false },
 ]
 
+/** The longest value splitDuration cuts up: 256 beats, 64 whole notes tied together */
+const MAX_SPLIT_BEATS = 256
+
 /**
  * A duration in quarter-note beats → the note values that add up to it, longest first.
  * One value when it is representable; more than one means the caller ties them
@@ -115,7 +118,9 @@ const NOTE_VALUES: Array<{ beats: number; type: NoteObject['type']; dot: boolean
  */
 export function splitDuration(beats: number): Array<{ type: NoteObject['type']; dot: boolean }> {
   const out: Array<{ type: NoteObject['type']; dot: boolean }> = []
-  let left = beats
+  // No real note is this long. A malformed length (Infinity from "C/0", 1e11 from a typo)
+  // would keep this loop pushing pieces until the page runs out of memory
+  let left = Math.min(beats, MAX_SPLIT_BEATS)
   for (const v of NOTE_VALUES) {
     while (left >= v.beats - 1e-6) { out.push({ type: v.type, dot: v.dot }); left -= v.beats }
   }
