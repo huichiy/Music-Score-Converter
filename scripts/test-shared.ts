@@ -7,7 +7,7 @@ import { parseMeter, barBeatsOf } from '../src/lib/meter'
 import { HEADER_LINE_RE, cleanTitle, parseHeaderLine } from '../src/lib/textHeader'
 import { tupletFactor } from '../src/lib/renderer'
 import { slurPairs } from '../src/lib/slurs'
-import { buildPlaybackEvents, expandRepeats } from '../src/lib/playback'
+import { buildPlaybackEvents, expandRepeats, nearestNoteStart, totalBeatsOf } from '../src/lib/playback'
 import { isUnpitched } from '../src/types/score'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
@@ -106,7 +106,20 @@ describe('Unpitched notes', () => {
   assertEq('isUnpitched', [isUnpitched(x), isUnpitched(note({ degree: 0, rest: true })), isUnpitched(note())], [true, false, false])
   const ms: Measure[] = [measure([x, x, note({ degree: 5 }), x])]
   const ev = buildPlaybackEvents(expandRepeats(ms), ms, 'C', '4/4')
-  assertEq('they take time but no NaN pitch reaches the synth', ev.map(e => [e.startBeat, e.midi]), [[2, 67]])
+  assertEq('every X is a hit at its place, with no pitch (no NaN reaches the synth)',
+    ev.map(e => [e.startBeat, e.durBeats, e.midi, e.noteIdx]), [[0, 1, null, 0], [1, 1, null, 1], [2, 1, 67, 2], [3, 1, null, 3]])
+
+  // An all-X part: | X X- 0 X | under |: :| — the tie lengthens the hit
+  // (no second attack), the rest is silent time, and the repeat plays it twice.
+  const tie = note({ degree: 0, tie: true })
+  const rest = note({ degree: 0, rest: true })
+  const allX: Measure[] = [measure([x, x, tie, rest], { _repeatStart: true }), measure([x], { _repeatEnd: true })]
+  const xEv = buildPlaybackEvents(expandRepeats(allX), allX, 'C', '4/4')
+  assertEq('an all-X part plays every hit, through ties, rests and a repeat',
+    xEv.map(e => [e.startBeat, e.durBeats, e.measureIdx]),
+    [[0, 1, 0], [1, 2, 0], [4, 1, 1], [5, 1, 0], [6, 2, 0], [9, 1, 1]])
+  assertEq('…to the end', totalBeatsOf(xEv), 10)
+  assertEq('clicking the second X of the second pass seeks to it', nearestNoteStart(xEv, 0, 1, 7), 6)
 })
 
 // ============================================================================

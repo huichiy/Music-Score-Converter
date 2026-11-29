@@ -759,7 +759,7 @@ describe('buildPlaybackEvents: linear measures → timed events (beats)', () => 
   const cEv = build(chord)
   assertEq('chord yields 3 events total', cEv.length, 3)
   assertEq('chord pair shares startBeat', cEv[0].startBeat === cEv[1].startBeat, true)
-  assertEq('chord pitches 5 and 3 in C', [cEv[0].midi, cEv[1].midi].sort((a, b) => a - b), [64, 67])
+  assertEq('chord pitches 5 and 3 in C', [cEv[0].midi!, cEv[1].midi!].sort((a, b) => a - b), [64, 67])
 
   // Triplet: three eighths under ~3 occupy one beat (x 2/3 each)
   const trip: Measure[] = [

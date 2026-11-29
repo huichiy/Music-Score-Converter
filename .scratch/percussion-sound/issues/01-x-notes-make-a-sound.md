@@ -4,14 +4,15 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
-Open questions for the user before this is ready for an agent:
-- One sound for every X, or a different sound per instrument (drum / gong / cymbal) where the file names it?
-- Should the sound follow the playback volume and speed like the melody, or be quieter?
-- Does an X in a chord (an X together with pitched notes) sound both?
+Decisions (user, 2026-11-29):
+- **One sound for every X.** A short percussive hit, the same whatever the instrument. Per-instrument sounds would first need instrument names read from the file, and exporters name the same gong differently (`Tam-tam`, `Gong`, 大锣); that can be a later ticket without undoing this one.
+- **Speed follows the melody, volume sits a fixed step below it.** X is scheduled in beats like every other note, so the speed slider moves it too; a percussive hit at the melody's level drowns the tune. No new volume control.
+- **X in a chord: not a case.** The MusicXML reader drops unpitched chord members (`docs/agents/parsers.md`, `<unpitched>`) and `ChordNote` cannot hold an X, so every X is a note on its own.
 
 - [ ] A percussion score plays every X, not just its pitched notes
+- [ ] Every X uses the same sound, a fixed step quieter than the melody
 - [ ] An all-X score plays from start to end
 - [ ] Each X is highlighted while it sounds, and clicking an X seeks to it like any other note
 - [ ] Ties, rests, repeats, voltas and the speed slider work the same for X as for pitched notes

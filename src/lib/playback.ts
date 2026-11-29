@@ -9,6 +9,7 @@
 // the speed slider just changes Transport.bpm, no re-deriving of music.
 
 import type { Measure, MeasureArray, MultiRestBlock } from '@/types/score'
+import { isUnpitched } from '../types/score'
 import { noteToMidi } from './parser'
 import { tupletFactor } from './renderer'
 import { computeOrigIdxMap, durationBeats } from './editor'
@@ -136,7 +137,7 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
 export interface PlaybackEvent {
   startBeat: number    // beats from the start of playback
   durBeats: number
-  midi: number
+  midi: number | null  // null = an unpitched X hit (percussion sound)
   measureIdx: number   // renderer origIdx == SVG data-m (for the follow highlight)
   noteIdx: number      // == SVG data-n
 }
@@ -224,8 +225,10 @@ export function buildPlaybackEvents(
         continue
       }
 
-      // Unpitched percussion (X): there is no pitch to sound, but time still moves
-      if (noteObj.degree === 0) {
+      // Unpitched percussion (X): a hit with no pitch. It has a length and
+      // nothing else, so no grace note or chord notes are read off it.
+      if (isUnpitched(noteObj)) {
+        events.push({ startBeat: beat, durBeats: dur, midi: null, measureIdx: origIdx, noteIdx: j })
         beat += dur
         continue
       }

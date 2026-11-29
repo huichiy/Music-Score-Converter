@@ -30,6 +30,12 @@ export interface Player {
 
 type ToneModule = typeof import('tone')
 
+const MELODY_DB = -8
+/** How far an X hit sits under the melody, in dB. */
+const PERC_STEP_DB = 8
+/** The drum's pitch: low, so it reads as a hit and not as a note of the tune. */
+const PERC_NOTE = 'C2'
+
 let tonePromise: Promise<ToneModule> | null = null
 
 async function ensureTone(): Promise<ToneModule> {
@@ -55,7 +61,16 @@ export async function createPlayer(): Promise<Player> {
   // PolySynth so chords (double stops) sound together; FMSynth is the
   // wind-instrument-ish preset chosen during the A/B demo.
   const synth = new Tone.PolySynth(Tone.FMSynth).toDestination()
-  synth.volume.value = -8
+  synth.volume.value = MELODY_DB
+  // Unpitched X: one drum-like hit for every instrument, a fixed step under the
+  // melody so it doesn't drown the tune. Sustain 0 — it dies away by itself
+  // whatever the written length, so it is only ever attacked.
+  const perc = new Tone.MembraneSynth({
+    pitchDecay: 0.008,
+    octaves: 2,
+    envelope: { attack: 0.0006, decay: 0.3, sustain: 0 },
+  }).toDestination()
+  perc.volume.value = MELODY_DB - PERC_STEP_DB
 
   let total = 0
   let baseBpm = 90
@@ -83,9 +98,14 @@ export async function createPlayer(): Promise<Player> {
         // speed slider would only affect notes scheduled afterwards.
         const startTicks = `${Math.round(ev.startBeat * ppq)}i`
         const durTicks = `${Math.max(1, Math.round(ev.durBeats * ppq))}i`
+        const midi = ev.midi
         transport.schedule((time) => {
+          if (midi === null) {
+            perc.triggerAttack(PERC_NOTE, time)
+            return
+          }
           synth.triggerAttackRelease(
-            Tone.Frequency(ev.midi, 'midi').toFrequency(),
+            Tone.Frequency(midi, 'midi').toFrequency(),
             durTicks,
             time,
           )
@@ -100,7 +120,10 @@ export async function createPlayer(): Promise<Player> {
       seekHold = null
       // Every note already carries its own scheduled release, so at the natural
       // end releaseAll() would only cut the last one short.
-      if (!letRing) synth.releaseAll()
+      if (!letRing) {
+        synth.releaseAll()
+        perc.triggerRelease()
+      }
     },
     seekBeat(beat) {
       const ticks = Math.max(0, Math.round(beat * transport.PPQ))
@@ -129,6 +152,7 @@ export async function createPlayer(): Promise<Player> {
       transport.stop()
       transport.cancel()
       synth.dispose()
+      perc.dispose()
     },
   }
 }

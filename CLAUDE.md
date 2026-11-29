@@ -130,7 +130,7 @@ interface NoteObject {
 }
 ```
 
-**Unpitched X** (percussion hit; MusicXML `<unpitched>`, Route B `X`): `degree: 0`, `rest: false`, tested by `isUnpitched()` in `score.ts` (a tie continuation is not one). It has a length and nothing else — no octave, accidental or chord notes. Drawn `X` with no octave dots; Route B writes `X` + length (it used to be written `0` and came back a rest); transposition leaves it alone; playback is silent for it (time moves, no event, no follow highlight — making it sound is `.scratch/percussion-sound/`). Route A: `editedNote()` resets octave and accidental to none on every edit of an X, so a value picked in the popup cannot stick unseen; picking 1–7 turns it into an ordinary note.
+**Unpitched X** (percussion hit; MusicXML `<unpitched>`, Route B `X`): `degree: 0`, `rest: false`, tested by `isUnpitched()` in `score.ts` (a tie continuation is not one). It has a length and nothing else — no octave, accidental or chord notes. Drawn `X` with no octave dots; Route B writes `X` + length (it used to be written `0` and came back a rest); transposition leaves it alone; playback strikes one drum-like hit for every X, a fixed step under the melody (an event with `midi: null`; `docs/agents/playback.md`), highlighted and seekable like any note. Route A: `editedNote()` resets octave and accidental to none on every edit of an X, so a value picked in the popup cannot stick unseen; picking 1–7 turns it into an ordinary note.
 
 Measure arrays also carry these properties (see `MeasureArray` in `score.ts`):
 ```ts
@@ -287,9 +287,9 @@ Scopes: `renderer`, `parser`, `app`, `downloader`, `ui`
 
 - [x] Phase 3 OCR: box-select crop — extract one instrument's row from a 总谱 PDF/image before OCR (single-box, iterate)
 - [x] Orchestra pilot feedback (2026-10): MusicXML pitch-changing ties → slurs (#1), measures-per-line setting with justified lines, default 4 (#2), upload-area export hint (#3)
+- [x] X notes make a sound in playback (2026-11): one drum-like hit for every X, a fixed step under the melody — `.scratch/percussion-sound/`
 
 ### Pending
-- [ ] X notes make a sound in playback — `.scratch/percussion-sound/issues/01-x-notes-make-a-sound.md` (needs-triage; open questions in the ticket)
 - [ ] 笛子 ornaments — parse MusicXML `<ornaments>` + render symbols; Route B syntax extension: `1[tr]` 颤音, `1[~]` 波音, `1[又]` 叠音, `1[打]` 打音, `1[*]` 花舌
 - [ ] Multi-voice rendering (long term — architectural change)
 
