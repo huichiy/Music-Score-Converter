@@ -32,3 +32,14 @@ Two facts that differ from what the task assumed, both checked:
 - `worker/` differs from `main` (`src/index.ts`, `wrangler.toml`, `README.md`), so it needs `wrangler deploy`. There is no record of one.
 
 README not edited. One user-visible fact is missing from it: X notes are silent in playback (see `.scratch/percussion-sound/`); the Known Limitations table has no row for it.
+
+### Final review fixes (2026-11-29, branch `worktree-agent-aeab9237ff16f22a1`, on `audit2-final` 5557977)
+
+Four findings from the final whole-branch review, nothing else touched (the CLAUDE.md slimming stays in `.scratch/claude-md-slim/`).
+
+- `CLAUDE.md` MIDI Parsing heading: the only caller of `midiToJianpu` is `loadMidiScore` in `src/lib/scoreFile.ts` (reached through `loadScoreFile`), not `useFileHandler`.
+- `CLAUDE.md` NoteObject comment: `octave` said `-2 .. 2`, which contradicted the never-capped octave-dot rule (−3 is routine for 大提琴 / 革胡 / 大阮). It now says 0 = tonic octave, negative below, positive above, not capped. `src/types/score.ts` carries no range, so only the doc changed.
+- `docs/agents/triage-labels.md`: added a `resolved` row (done and closed; work is on the branch), the status the closed tickets already use.
+- `src/hooks/usePlayback.ts`: `runRef.current++` appeared in `halt`, the unmount cleanup and `pause()`. It is now one `cancelRun()` helper (a stable `useCallback`); `pause()` keeps its own `startingRunRef.current === runRef.current` guard, while `halt` and unmount still cancel unconditionally. The 4-line comment in `pause()` is down to one line. No behaviour change by construction (same increment, same guards, effect deps stay stable). Not re-run in the browser: bug 4's verification in ticket 01 covers the same code path, and there is no unit seam for the hook.
+
+`npm run test` exit 0 (13 files, 0 failed), `npm run build` ok.

@@ -156,7 +156,7 @@ See `src/types/score.ts`.
 ```ts
 interface NoteObject {
   degree: number          // 1–7 scale degree; 0 = rest, or (with rest: false) an unpitched hit X
-  octave: number          // -2 .. 2, relative to tonic register
+  octave: number          // relative to the tonic register: 0 = tonic octave, negative below, positive above; not capped
   type: 'whole' | 'half' | 'quarter' | 'eighth' | '16th' | '32nd'
   dot: boolean
   tie: boolean            // tie continuation; renders as "-"
@@ -331,7 +331,7 @@ A load **parses first and commits once.** `loadScoreFile(file, parseXml, readMid
 
 ---
 
-## MIDI Parsing (`midiToJianpu` in src/lib/parser.ts; useFileHandler only calls it)
+## MIDI Parsing (`midiToJianpu` in src/lib/parser.ts; its only caller is `loadMidiScore` in src/lib/scoreFile.ts, via `loadScoreFile`)
 - Track: the pitched track with the most notes (percussion / channel 10 skipped). Chords: highest pitch per tick (`tickMap`)
 - **Meter changes:** every valid time signature is a segment, in tick order (a later one on the same tick wins; 4/4 until the first). Valid = `beats` 1–12, `beatType` 1/2/4/8/16; a valid signature always wins (the old density heuristic that forced 4/4 is **gone** — it overrode valid signatures of sparse files). A 1-beat signature is believed only when another follows it (a pickup written as 1/4): a trailing one is dropped, it is how some exporters spell "no meter". Bars are laid out per segment with that segment's own length (a bar the next signature arrives in the middle of ends there); the first measure of a changed meter carries `_timeSig`. A first segment that is one short bar before a longer meter is a pickup (`_pickup`), and the header shows the real meter.
 - Onsets snap to a 16th grid (32nd when the file really has odd-32nd onsets). Each note runs to the next onset unless a gap > `ppq/5` follows (then its own length + a rest), so bars add up
