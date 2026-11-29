@@ -169,6 +169,29 @@ describe('1. MusicXML chord: highest note is the melody, the rest stack below, h
   </measure>`)
   assertEq('tie start on a lower member only → no tie into the next note', lowStart[0][1].tie, false)
 
+  // A chord that continues only some of the notes before it: the notes that are new must
+  // be seen and heard, so it is a new attack — no guessing a tie or a slur from the pitch
+  const partTied = (second: string) => parseXml(`<measure number="1">${attrs()}
+    ${noteXml('E', 4, 2, 'half', TIE_START)}
+    ${second}
+  </measure>`)
+  const newBelow = partTied(`${noteXml('E', 4, 2, 'half', TIE_STOP)}${chordXml('C', 4, '', 2, 'half')}`)
+  assertEq('E tied to E with a new C below → a new attack, not "-"', newBelow[0][1].tie, false)
+  assertEq('...and the new C is still there', [newBelow[0][1].degree, newBelow[0][1].chordNotes?.map(c => c.degree)], [3, [1]])
+
+  const newAbove = partTied(`${noteXml('E', 4, 2, 'half', TIE_STOP)}${chordXml('G', 4, '', 2, 'half')}`)
+  assertEq('E tied to E under a new top G → no slur', slurs(newAbove[0]), ['', ''])
+  assertEq('...a new attack with G on top', [newAbove[0][1].tie, newAbove[0][1].degree, newAbove[0][1].chordNotes?.map(c => c.degree)], [false, 5, [3]])
+
+  const newAboveTop = partTied(`${noteXml('G', 4, 2, 'half')}${chordXml('E', 4, TIE_STOP, 2, 'half')}`)
+  assertEq('same chord, G written first → still no tie, no slur', [newAboveTop[0][1].tie, slurs(newAboveTop[0])], [false, ['', '']])
+
+  // The guesses are untouched when NO member writes a stop
+  const omitted = partTied(noteXml('E', 4, 2, 'half'))
+  assertEq('a tie start with the stop omitted, same pitch → still tied', omitted[0][1].tie, true)
+  const changing = partTied(noteXml('G', 4, 2, 'half'))
+  assertEq('a tie start into a different pitch → still a slur, not a tie', [changing[0][1].tie, slurs(changing[0])], [false, ['(', ')']])
+
   const perc = parseXml(`<measure number="1">${attrs()}
     <note><unpitched><display-step>E</display-step><display-octave>4</display-octave></unpitched><duration>2</duration><type>half</type></note>
     <note><chord/><unpitched><display-step>G</display-step><display-octave>4</display-octave></unpitched><duration>2</duration><type>half</type></note>

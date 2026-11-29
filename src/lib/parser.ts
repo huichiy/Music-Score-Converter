@@ -518,10 +518,16 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
       // pitches; treating one as a tie drew the note as "-". Noteflight exports phrase
       // marks drawn with the tie tool exactly this way, so a pitch change turns the arc
       // into a slur instead.
+      //
+      // That guess only applies when NO member writes its own stop. A chord where only
+      // some members write one is a new attack: the members without a stop are new notes
+      // that must be seen and heard (E tied to E with a new C below is not a tie, and
+      // E tied to E under a new top G is not a slur).
       const isTieStop = p.members.length > 0 ? p.members.every(m => m.tieStop) : p.firstTieStop
+      const someTieStop = p.members.some(m => m.tieStop)
       let tie = isTieStop
       let tieSlurFrom = null as typeof tieFrom
-      if (tieFrom && main && !isTieStop) {
+      if (tieFrom && main && !someTieStop) {
         if (main.semi === tieFrom.semi) tie = true
         else tieSlurFrom = tieFrom
       }
