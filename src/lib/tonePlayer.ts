@@ -33,7 +33,7 @@ type ToneModule = typeof import('tone')
 /** The melody synth's volume, in dB. */
 const MELODY_DB = -8
 /** How far an X hit sits under the melody, in dB. */
-const X_HIT_STEP_DB = 8
+const X_HIT_STEP_DB = 4
 /** The drum's pitch. Not lower: at C2 nearly all of the hit sat under 150 Hz,
  *  which laptop and phone speakers don't play, so the X was silent there. */
 const X_HIT_NOTE = 'G3'
