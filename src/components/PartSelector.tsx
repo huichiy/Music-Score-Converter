@@ -1,8 +1,8 @@
 import { useScoreStore } from '@/store/scoreStore'
-import { saveMyPart, clearMyPart, loadMyPart } from '@/lib/partMatch'
+import { saveMyPart, clearMyPart, loadMyPart, isGenericPartName } from '@/lib/partMatch'
 
 interface PartSelectorProps {
-  onPartChange: (idx: number) => void
+  onPartChange: (idx: number) => Promise<boolean>
 }
 
 export default function PartSelector({ onPartChange }: PartSelectorProps) {
@@ -17,13 +17,18 @@ export default function PartSelector({ onPartChange }: PartSelectorProps) {
 
   // Picking a part by hand IS the signal that this is the user's instrument —
   // remember it so every later score defaults here instead of to the melody.
-  const handleChange = (idx: number) => {
+  // Auto-generated names ("Part 2") are skipped: they identify a slot, not an
+  // instrument, and would auto-select that index in every unnamed score.
+  const handleChange = async (idx: number) => {
+    // A part that could not be shown is not the user's instrument
+    if (!(await onPartChange(idx))) return
     const name = partNames[idx]
-    if (name) {
+    if (name && !isGenericPartName(name)) {
       saveMyPart(name)
       setMatchedMyPart(true)
+    } else {
+      setMatchedMyPart(false)  // the selection no longer is the remembered part
     }
-    onPartChange(idx)
   }
 
   const handleForget = () => {

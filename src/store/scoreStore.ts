@@ -2,6 +2,14 @@ import { create } from 'zustand'
 import type { Measure, NoteObject } from '@/types/score'
 import { loadMeasuresPerLine } from '@/lib/layoutPrefs'
 
+// What a finished load (or a part change, or text import) replaces. Applied in one `set`,
+// so no subscriber ever sees the new measures next to the old part list or key.
+type ScoreCore = Pick<ScoreStore,
+  'originalMeasures' | 'originalKeyStr' | 'originalTimeStr' | 'originalTitleStr' | 'originalTempoStr' |
+  'currentMeasures' | 'currentKeyStr' | 'transposeKey'>
+export type ScorePatch = ScoreCore & Partial<Pick<ScoreStore,
+  'currentFile' | 'parsedXmlDoc' | 'partNames' | 'selectedPartIdx' | 'showPartSelector' | 'showAutoDetect' | 'matchedMyPart'>>
+
 interface ScoreStore {
   // File
   currentFile: File | null
@@ -39,6 +47,7 @@ interface ScoreStore {
 
   // OCR
   ocrFile: File | null
+  ocrSource: File | null   // the whole picture ocrFile was cropped from (ocrFile itself when it is no crop)
   isOcrAnalyzing: boolean
   ocrError: string
   ocrMode: 'jianpu' | 'western'
@@ -58,6 +67,7 @@ interface ScoreStore {
     tempoStr: string,
   ) => void
   setCurrent: (measures: Measure[], keyStr: string) => void
+  commitScore: (patch: ScorePatch) => void
   setPartNames: (names: string[]) => void
   setSelectedPartIdx: (idx: number) => void
   setShowPartSelector: (v: boolean) => void
@@ -71,7 +81,7 @@ interface ScoreStore {
   setEditModeA: (on: boolean) => void
   setPopupNote: (note: { m: number; n: number; note: NoteObject } | null) => void
   setEditTextVisible: (v: boolean) => void
-  setOcrFile: (file: File | null) => void
+  setOcrFile: (file: File | null, source?: File) => void
   setIsOcrAnalyzing: (v: boolean) => void
   setOcrError: (msg: string) => void
   setOcrMode: (mode: 'jianpu' | 'western') => void
@@ -104,6 +114,7 @@ const initialState = {
   popupNote: null,
   editTextVisible: false,
   ocrFile: null,
+  ocrSource: null,
   isOcrAnalyzing: false,
   ocrError: '',
   ocrMode: 'jianpu' as const,
@@ -119,6 +130,7 @@ export const useScoreStore = create<ScoreStore>()((set) => ({
   setOriginal: (measures, keyStr, timeStr, titleStr, tempoStr) =>
     set({ originalMeasures: measures, originalKeyStr: keyStr, originalTimeStr: timeStr, originalTitleStr: titleStr, originalTempoStr: tempoStr }),
   setCurrent: (measures, keyStr) => set({ currentMeasures: measures, currentKeyStr: keyStr }),
+  commitScore: (patch) => set({ ...patch, isConverted: true, errorMsg: '' }),
   setPartNames: (names) => set({ partNames: names }),
   setSelectedPartIdx: (idx) => set({ selectedPartIdx: idx }),
   setShowPartSelector: (v) => set({ showPartSelector: v }),
@@ -132,11 +144,17 @@ export const useScoreStore = create<ScoreStore>()((set) => ({
   setEditModeA: (on) => set({ editModeA: on }),
   setPopupNote: (note) => set({ popupNote: note }),
   setEditTextVisible: (v) => set({ editTextVisible: v }),
-  setOcrFile: (file) => set({ ocrFile: file }),
+  setOcrFile: (file, source) => set({ ocrFile: file, ocrSource: file ? source ?? file : null }),
   setIsOcrAnalyzing: (v) => set({ isOcrAnalyzing: v }),
   setOcrError: (msg) => set({ ocrError: msg }),
   setOcrMode: (mode) => set({ ocrMode: mode }),
   setOcrResult: (text) => set({ ocrResult: text }),
   setIsDark: (v) => set({ isDark: v }),
-  reset: () => set({ ...initialState, isDark: document.documentElement.getAttribute('data-theme') === 'dark' }),
+  // measuresPerLine is read fresh: initialState's value is a snapshot from page
+  // load, which would undo a choice the user made since (it IS persisted).
+  reset: () => set({
+    ...initialState,
+    measuresPerLine: loadMeasuresPerLine(),
+    isDark: document.documentElement.getAttribute('data-theme') === 'dark',
+  }),
 }))
