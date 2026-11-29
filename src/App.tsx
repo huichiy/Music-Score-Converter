@@ -32,7 +32,7 @@ export default function App() {
   const store = useScoreStore()
   const { convert, cancelLoads, transpose, loadSample, changePartAndRender, rerenderWithStore, loadFromText } = useFileHandler(mainContentRef)
   const playback = usePlayback(scoreOutputRef)
-  // pause() does nothing unless something is playing
+  // pause() does nothing unless something is playing or a first start is still loading
   const pausePlayback = playback.pause
 
   // The score is laid out for main's width at the time. While the landing page shows, the

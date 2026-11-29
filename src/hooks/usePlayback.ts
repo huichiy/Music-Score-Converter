@@ -175,7 +175,14 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
   }, [stopLoop])
 
   const pause = useCallback(() => {
-    if (status !== 'playing') return
+    if (status !== 'playing') {
+      // A first press is still waiting for Tone (status stays 'idle' until the
+      // audio is ready). Leaving the tool layer must silence that too: bump the
+      // run so play() returns at its next check. Pressing play again starts a
+      // fresh run, and play()'s `finally` leaves that run's marker alone.
+      if (startingRunRef.current === runRef.current) runRef.current++
+      return
+    }
     stopLoop()
     playerRef.current?.pause()
     setStatus('paused')
