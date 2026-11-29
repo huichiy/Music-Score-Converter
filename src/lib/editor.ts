@@ -676,17 +676,18 @@ export function parseFromText(
   }
 
   const flushMeasure = (close?: Close, afterRestBlock = false) => {
-    // An empty bar that already carries markings (`|:`, `{1}`, `@3/4`, `&f`, `<`) is still
-    // waiting for its notes: a plain barline after them only separates, it must not throw
-    // them away (`|:` at a line end, `|` at the next line start)
-    const waiting = current && current.length === 0 && !close ? current : null
+    // `emptyOpenBar`: the bar under construction has no notes yet and this barline closes
+    // nothing (no `:|` / direction). Any markings it carries (`|:`, `{1}`, `@3/4`, `&f`, `<`)
+    // are meant for the notes that come next, so a plain barline only separates: it keeps the
+    // bar instead of throwing the markings away (`|:` at a line end, `|` at the next line start)
+    const emptyOpenBar = current && current.length === 0 && !close ? current : null
     if (current && current.length > 0) {
       applyClose(current, close)
       measures.push(current)
     } else if (close) {
       closeLast(close, afterRestBlock)
     }
-    current = waiting ?? freshMeasure()
+    current = emptyOpenBar ?? freshMeasure()
     if (activeWedge) current._wedge = activeWedge
     lastNote = null
     lastNotePos = null

@@ -66,3 +66,8 @@ Manual repro for you (about 3 minutes, in Chrome, on the dev server `npm run dev
 6. Repeat once without leaving (just press ▶ and wait). It must play normally; this is the control.
 If step 5 is silent in both variants, the verdict above is wrong; reply with what you saw and I will look again.
 
+
+### Review fixes
+
+- Bug 2 test seam completed (`scripts/test-audit2-editor.ts`): the five cases (`|:` at a line end + `|`, `{1} |`, `&f [4]`, `< [4]`, `1 2 3 4 | :|`) now also serialize the parsed result and check that re-parsing the written text gives the same measures. They passed against the unchanged code, no behaviour change.
+- `flushMeasure` in `src/lib/editor.ts`: `waiting` renamed to `emptyOpenBar`, comment now says what it checks (no notes yet, and this barline closes nothing).

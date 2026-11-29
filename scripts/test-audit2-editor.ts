@@ -372,6 +372,22 @@ describe('Review: a marking with no notes after it yet waits for its bar', () =>
   for (const t of ['|:\n| 1 2 3 4 :|', '{1} | 1 2 3 4 |', '&f [4] | 1 2 3 4 |', '< [2] | 1 !']) {
     assertEq(`positions agree with the measure array: ${JSON.stringify(t)}`, positionsAgree(t), true)
   }
+
+  // Parse text plus serialize text: the markings are written back, and reading that text again gives the same measures
+  const written = (text: string) => bodyOf(ms(text))
+  const fullText = (text: string) => serializeToText(ms(text), 'C', '4/4', '', '')
+  const again = (text: string) => shape(parse(fullText(text)).measures)
+  assertEq('serialize: |: at a line end, | at the next line start', written('|:\n| 1 2 3 4 :|'), '|: 1 2 3 4 :|')
+  assertEq('…and read again', again('|:\n| 1 2 3 4 :|'), shape(ms('|:\n| 1 2 3 4 :|')))
+  assertEq('serialize: {1} |', written('{1} | 1 2 3 4 |'), '| {1} 1 2 3 4 ||')
+  assertEq('…and read again', again('{1} | 1 2 3 4 |'), shape(ms('{1} | 1 2 3 4 |')))
+  assertEq('serialize: &f [4] at the start of the text', written('&f [4] | 1 2 3 4 |'), '| &f 0--- | [3] | 1 2 3 4 ||')
+  assertEq('…and read again', again('&f [4] | 1 2 3 4 |'), shape(ms('&f [4] | 1 2 3 4 |')))
+  assertEq('serialize: < [4] at the start of the text', written('< [4] | 1 !'), '| < 0--- | 0--- | 0--- | 0--- | 1 ||')
+  assertEq('…and read again', again('< [4] | 1 !'), shape(ms('< [4] | 1 !')))
+  assertEq('…the hairpin is still on every rest and on the note', again('< [4] | 1 !'), ['0 cresc', '0 cresc', '0 cresc', '0 cresc', '1 cresc'])
+  assertEq('serialize: 1 2 3 4 | :|', written('1 2 3 4 | :|'), '| 1 2 3 4 :|')
+  assertEq('…and read again', again('1 2 3 4 | :|'), shape(ms('1 2 3 4 | :|')))
 })
 
 describe('Review: editing an X keeps only its length', () => {
