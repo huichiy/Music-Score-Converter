@@ -374,6 +374,21 @@ describe('Review: a marking with no notes after it yet waits for its bar', () =>
   }
 })
 
+describe('Review: editing an X keeps only its length', () => {
+  const hit = note({ degree: 0 })
+  const picked = editedNote(hit, { degree: 0, octave: 1, accidental: '#', rest: false, type: 'half', dot: true })
+  assertEq('octave and accidental picked on an X do not stick', [picked.octave, picked.accidental], [0, ''])
+  assertEq('…its length does change, and it stays an X', [picked.type, picked.dot, isUnpitched(picked)], ['half', true, true])
+  assertEq('…also a flat and a low octave', (({ octave, accidental }) => [octave, accidental])(editedNote(hit, { degree: 0, octave: -2, accidental: 'b' })), [0, ''])
+  assertEq('it is written back as a plain X', bodyOf([measure([picked, note(), note(), note()])]), '| X-- 1 1 1 ||')
+  const ordinary = editedNote(hit, { degree: 3, octave: 1, accidental: '#', rest: false })
+  assertEq('picking 1–7 makes it an ordinary note with that octave and accidental', [ordinary.degree, ordinary.octave, ordinary.accidental, isUnpitched(ordinary)], [3, 1, '#', false])
+  const viaMeasure = withNoteEdited([measure([hit, note()])], 0, 0, { degree: 0, octave: 2, accidental: '#' })[0] as MeasureArray
+  assertEq('withNoteEdited does the same', [viaMeasure[0].octave, viaMeasure[0].accidental], [0, ''])
+  assertEq('a pitched note keeps its octave and accidental', (({ octave, accidental }) => [octave, accidental])(editedNote(note({ degree: 4 }), { octave: 1, accidental: '#' })), [1, '#'])
+  assertEq('a rest turned into an X starts clean', (({ octave, accidental, rest }) => [octave, accidental, rest])(editedNote(note({ degree: 0, rest: true }), { rest: false, degree: 0, octave: 1, accidental: 'b' })), [0, '', false])
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)

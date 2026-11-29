@@ -75,6 +75,12 @@ export function editedNote(old: NoteObject, updated: Partial<NoteObject>): NoteO
     // new pitch on it showed nothing at all; it is a note of its own now
     note.tie = false
   }
+  // An X (unpitched hit) keeps only its length: an octave or accidental picked in the popup
+  // would stick to it unseen (an X draws neither and the text editor never writes them)
+  if (isUnpitched(note)) {
+    note.octave = 0
+    note.accidental = ''
+  }
   return note
 }
 
