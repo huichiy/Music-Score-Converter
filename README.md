@@ -61,7 +61,7 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **Text Editor (Route B)** | Toolbar `≡` button opens a dedicated full-screen editor with a 番茄简谱-aligned text format, live preview underneath, and bidirectional cursor sync between text and rendered notes |
 | **PDF Input + Page Picker** | Drop a multi-page PDF into the OCR drop zone — page thumbnails appear; click a page, then box-select the part you want or use the whole page for OCR |
 | **Box-Select Crop** | On a 总谱 (full score) page or photo, drag a box around one instrument's row (e.g. 笛子) and send just that strip to OCR — crop images too via the 框选区域 button; iterate row by row into the editable result box |
-| **Playback** | Hear the converted score: repeats and voltas are expanded like a real performance, the sounding note is highlighted as it plays, and you get pause/resume, a draggable progress bar, click-a-note-to-start-there, and a 0.5×–1.5× speed slider for checking dense passages |
+| **Playback** | Hear the converted score: repeats and voltas are expanded like a real performance, the sounding note is highlighted as it plays, and you get pause/resume, a draggable progress bar, click-a-note-to-start-there, and a 0.5×–1.5× speed slider for checking dense passages. Percussion `X` notes play as a short drum hit, a little quieter than the melody |
 | **Image OCR — Jianpu Recognition** | Upload a Jianpu image (`.jpg`, `.png`, `.webp`, `.pdf`) — AI transcribes it straight into the Route B text format; the result is editable and renders as a real score with one click (Beta) |
 | **Image OCR — Staff to Jianpu** | Upload a Western staff notation image — AI converts it to editable, renderable Jianpu text (Beta) |
 | **BYOK Multi-Provider OCR** | Default OCR runs Gemini 3.6 Flash via a Cloudflare Worker proxy (key stays on the Worker, never in the JS bundle). Power users can paste their own key for Gemini, Claude, OpenAI, Groq, or any OpenAI-compatible endpoint — keys live in browser `localStorage` only |
@@ -305,6 +305,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - [x] MusicXML volta (跳房子) import via `<ending>`
 - [x] Playback (Tone.js) — repeat expansion, follow highlight, seek, speed control
 - [x] Measures-per-line setting (default 4, lines justified) and an export hint on the upload area — from orchestra pilot feedback
+- [x] Percussion `X` notes sound in playback — one drum hit for every instrument, quieter than the melody
 - [ ] Flute-specific ornaments — 颤音 / 波音 / 叠音 / 打音 / 花舌
 - [ ] Multi-voice rendering — duet parts side by side
 
@@ -506,6 +507,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 - [x] 播放（Tone.js）— 按反复完整展开、跟随高亮、暂停/进度条/点音起播/变速
 - [x] Route C：OCR 结果即 Route B 文本——自动归一化、可手改、一键渲染成真谱
 - [x] 每行小节数设置（默认 4 小节、左右对齐）与上传区导出提示——来自乐团试用反馈
+- [x] 打击乐 `X` 音符播放时会响——所有乐器同一个鼓声，比旋律轻一些
 - [ ] 笛子专属技巧（颤音 / 波音 / 叠音 / 打音 / 花舌）
 - [ ] 多声部并排渲染
 

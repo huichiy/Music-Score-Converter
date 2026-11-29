@@ -30,11 +30,12 @@ export interface Player {
 
 type ToneModule = typeof import('tone')
 
+/** The melody synth's volume, in dB. */
 const MELODY_DB = -8
 /** How far an X hit sits under the melody, in dB. */
-const PERC_STEP_DB = 8
+const X_HIT_STEP_DB = 8
 /** The drum's pitch: low, so it reads as a hit and not as a note of the tune. */
-const PERC_NOTE = 'C2'
+const X_HIT_NOTE = 'C2'
 
 let tonePromise: Promise<ToneModule> | null = null
 
@@ -65,12 +66,12 @@ export async function createPlayer(): Promise<Player> {
   // Unpitched X: one drum-like hit for every instrument, a fixed step under the
   // melody so it doesn't drown the tune. Sustain 0 — it dies away by itself
   // whatever the written length, so it is only ever attacked.
-  const perc = new Tone.MembraneSynth({
+  const xHit = new Tone.MembraneSynth({
     pitchDecay: 0.008,
     octaves: 2,
     envelope: { attack: 0.0006, decay: 0.3, sustain: 0 },
   }).toDestination()
-  perc.volume.value = MELODY_DB - PERC_STEP_DB
+  xHit.volume.value = MELODY_DB - X_HIT_STEP_DB
 
   let total = 0
   let baseBpm = 90
@@ -101,7 +102,7 @@ export async function createPlayer(): Promise<Player> {
         const midi = ev.midi
         transport.schedule((time) => {
           if (midi === null) {
-            perc.triggerAttack(PERC_NOTE, time)
+            xHit.triggerAttack(X_HIT_NOTE, time)
             return
           }
           synth.triggerAttackRelease(
@@ -120,10 +121,7 @@ export async function createPlayer(): Promise<Player> {
       seekHold = null
       // Every note already carries its own scheduled release, so at the natural
       // end releaseAll() would only cut the last one short.
-      if (!letRing) {
-        synth.releaseAll()
-        perc.triggerRelease()
-      }
+      if (!letRing) synth.releaseAll()
     },
     seekBeat(beat) {
       const ticks = Math.max(0, Math.round(beat * transport.PPQ))
@@ -152,7 +150,7 @@ export async function createPlayer(): Promise<Player> {
       transport.stop()
       transport.cancel()
       synth.dispose()
-      perc.dispose()
+      xHit.dispose()
     },
   }
 }
