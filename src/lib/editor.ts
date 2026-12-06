@@ -5,7 +5,7 @@ import { durationBeats, tupletFactor } from './duration'
 import { classifyDirection } from './directions'
 import { barBeatsOf } from './meter'
 import { splitDuration } from './parser'
-import { isPitchedTie, samePitch, scoreArcs } from './slurs'
+import { isPitchedTie, sameTiePitch, scoreArcs } from './slurs'
 import { cleanTitle, parseHeaderLine, readKey } from './textHeader'
 
 // Compute renderer's origIdx for each measure index in the parsed array.
@@ -261,7 +261,7 @@ function writableArcs(measures: Measure[]) {
     if (tieEnds.has(from)) continue
     const bar = barOf.get(to)!
     const run = [to]
-    for (let i = bar.indexOf(to) + 1; i < bar.length && isPitchedTie(bar[i]) && samePitch(to, bar[i]); i++) run.push(bar[i])
+    for (let i = bar.indexOf(to) + 1; i < bar.length && isPitchedTie(bar[i]) && sameTiePitch(to, bar[i]); i++) run.push(bar[i])
     const spelled = run.length > 1 ? runValue(run) : null
     let end = to
     if (spelled) {
@@ -878,16 +878,16 @@ export function parseFromText(
     }
   }
 
-  // `(1 1)` / `(5/ | 5/)`: an arc around exactly two adjacent notes of one pitch (degree,
-  // octave, accidental, chord notes) is a tie, the mirror of the MusicXML rule that a tie
-  // only continues into the same pitch. Anything else, three notes included, is a slur.
+  // `(1 1)` / `(5/ | 5/)`: an arc around exactly two adjacent notes of one pitch is a tie, the
+  // mirror of the MusicXML rule that a tie only continues into the same pitch. "One pitch" is
+  // `sameTiePitch`, the test the score's pairing uses too (degree, octave, accidental; the chord
+  // notes when the second names any). Anything else, three notes included, is a slur.
   const isTiePair = (arc: Arc): boolean => {
     const a = arc.start
     const b = arc.last
     if (arc.digits !== 2 || !a || !b || a === b) return false
     if (a.rest || b.rest || a.degree === 0 || b.degree === 0 || a.tie || b.tie) return false
-    return a.degree === b.degree && a.octave === b.octave && a.accidental === b.accidental
-      && JSON.stringify(a.chordNotes ?? []) === JSON.stringify(b.chordNotes ?? [])
+    return sameTiePitch(a, b)
   }
 
   const closeArc = () => {

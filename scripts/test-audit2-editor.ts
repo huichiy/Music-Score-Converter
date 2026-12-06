@@ -654,6 +654,16 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   assertEq('same degree, other accidental: a slur', slur('| ( 4 #4 ) 3 4 |'), '4( 4) 3 4')
   assertEq('same chord: a tie', slur('| ( 5:3 5:3 ) 3 4 |'), '5 5T 3 4')
   assertEq('other chord notes: a slur', slur('| ( 5:3 5:2 ) 3 4 |'), '5( 5) 3 4')
+  assertEq('a second note naming no chord continues the chord: a tie (the score pairs it the same way)', slur('| ( 5:3 5 ) 3 4 |'), '5 5T 3 4')
+  assertEq('a second note naming a chord the first lacks: a slur', slur('| ( 5 5:3 ) 3 4 |'), '5( 5) 3 4')
+  // A model tie whose continuation names another chord: the score draws no arc for it, so the text
+  // writes no arc either; it is its own digit and chord, and the bar keeps its length
+  const otherChord = [measure([
+    note({ degree: 5, type: 'eighth', chordNotes: [{ degree: 3, octave: 0, accidental: '' }] }),
+    note({ degree: 5, type: 'eighth', tie: true, chordNotes: [{ degree: 2, octave: 0, accidental: '' }] }),
+    note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }),
+  ])]
+  assertEq('a tie onto another chord is written as its own chord, no arc', bodyOf(otherChord), '| 5:3/ 5:2/ 1 2 3 ||')
   assertEq('a slur on a pair of different notes still round-trips', notesOf(rt(ms('| ( 1 2 ) 3 4 ||'))), notesOf(ms('| ( 1 2 ) 3 4 ||')))
   assertEq('( 1 ( 2 ) 3 ) (the chain notation) is still two slurs on one note', slur('| ( 1 ( 2 ) 3 ) 4 |'), '1( 2() 3) 4')
   assertEq('an unclosed ( still marks its note', slur('| ( 1 2 3 4 |'), '1( 2 3 4')

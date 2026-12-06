@@ -131,6 +131,12 @@ describe('scoreArcs: slurs and short-tie arcs from one pairing', () => {
   assertEq('…that digit is the key', scoreArcs([bar(n(1), n(2), n(3), head), bar(n(5, { tie: true }), tied(5), n(2))]).ties.has(head), true)
   assertEq('a continuation whose note before was edited to another pitch stays a dash',
     ties(bar(e(3), tied(5)), bar(e(5), tied(5, { octave: 1 })), bar(e(5, { accidental: '#' }), tied(5))), [])
+  // Chords: the same rule as the text reader's ( 5:3 5:3/ ) (sameTiePitch)
+  const c3 = [{ degree: 3, octave: 0, accidental: '' as const }]
+  const c2 = [{ degree: 2, octave: 0, accidental: '' as const }]
+  assertEq('a continuation with the same chord notes is a tie arc', ties(bar(e(5, { chordNotes: c3 }), tied(5, { chordNotes: c3 }))), ['5e-5e'])
+  assertEq('…one that names no chord carries the chord on (a long note\'s pieces)', ties(bar(e(5, { chordNotes: c3 }), tied(5))), ['5e-5e'])
+  assertEq('…one that names another chord is not drawn as this chord\'s tie', ties(bar(e(5, { chordNotes: c3 }), tied(5, { chordNotes: c2 }))), [])
 })
 
 describe('Unpitched notes', () => {
