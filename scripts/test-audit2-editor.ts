@@ -523,6 +523,90 @@ describe('Coda / To Coda: a D.S. al Coda piece survives 应用', () => {
   assertEq('…and they survive serialize → parse', shape(parseFromText(serializeToText(marked, 'C', '4/4', '', ''), 'C', '4/4', '', '').measures), shape(marked))
 })
 
+describe('Long notes: more than a whole note survives the text editor', () => {
+  const pitch = (m: Measure) => (m as MeasureArray).filter(n => !n.rest).map(n => n.degree)
+  // one [beats, tie?] per note: 'T' marks a tie continuation
+  const lens = (m: Measure) => (m as MeasureArray).map(n => `${durationBeatsOf(n)}${n.tie ? 'T' : ''}${n.rest ? 'R' : ''}`)
+  const durationBeatsOf = (n: NoteObject) => ({ whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 }[n.type]) * (n.dot ? 1.5 : 1)
+  const sixFour = (body: string) => parseFromText(`Time: 6/4\n${body}`, 'C', '6/4', '', '')
+  const play = (measures: Measure[], time = '6/4') => buildPlaybackEvents(expandRepeats(measures), measures, 'C', time)
+  const timeline = (measures: Measure[]) => play(measures).map(e => [e.startBeat, e.durBeats])
+
+  // slice 1: six beats is a dotted whole note
+  const six = sixFour('| 1----- | 2----- |')
+  assertEq('typed 1----- is one dotted whole note', six.measures.map(lens), [['6'], ['6']])
+  assertEq('…a dotted whole, not a plain whole', (six.measures[0] as MeasureArray)[0].dot, true)
+  assertEq('a dotted whole serializes as 1-----', serializeToText(six.measures, 'C', '6/4', '', '').includes('1-----'), true)
+  const sixBack = parseFromText(serializeToText(six.measures, 'C', '6/4', '', ''), 'C', '6/4', '', '')
+  assertEq('…and comes back with its dot (serialize → parse)', sixBack.measures.map(lens), [['6'], ['6']])
+  assertEq('a dotted whole note plays for six beats', timeline(six.measures), [[0, 6], [6, 6]])
+
+  // slice 2: five beats is a whole note tied to one more beat
+  const five = parseFromText('| 1---- | 2 3 4 5 |', 'C', '4/4', '', '')
+  assertEq('typed 1---- is a whole note and a one-beat tie', lens(five.measures[0]), ['4', '1T'])
+  assertEq('…the tie continues the same pitch', pitch(five.measures[0]), [1, 1])
+  assertEq('…and plays as one five-beat note', play(five.measures, '4/4').slice(0, 2).map(e => [e.startBeat, e.durBeats]), [[0, 5], [5, 1]])
+  const fiveBack = parseFromText(serializeToText(five.measures, 'C', '4/4', '', ''), 'C', '4/4', '', '')
+  assertEq('a note tied past the whole survives serialize → parse', fiveBack.measures.map(lens), five.measures.map(lens))
+  assertEq('1 - - - - (standalone dashes) reads the same as 1----', lens(parseFromText('| 1 - - - - |', 'C', '4/4', '', '').measures[0]), ['4', '1T'])
+  assertEq('seven beats is a whole note and a dotted half tie', lens(parseFromText('| 1------ |', 'C', '4/4', '', '').measures[0]), ['4', '3T'])
+  assertEq('eight beats is two whole notes', lens(parseFromText('| 1------- |', 'C', '4/4', '', '').measures[0]), ['4', '4T'])
+  assertEq('a tie at the start of a bar, five dashes long, also splits', lens(parseFromText('| 1--- | ----- |', 'C', '4/4', '', '').measures[1]), ['4T', '1T'])
+  assertEq('…and six dashes at a bar start are one dotted whole tie', lens(parseFromText('| 1--- | ------ |', 'C', '6/4', '', '').measures[1]), ['6T'])
+
+  // slice 3: neighbours of the change
+  assertEq('four beats or less read exactly as before', ['1', '1-', '1--', '1---'].map(t => lens(parseFromText(`| ${t} |`, 'C', '4/4', '', '').measures[0])), [['1'], ['2'], ['3'], ['4']])
+  assertEq('four beats or less still write as before', serializeToText(parseFromText('| 1--- | 2-- 3 | 4- 5- |', 'C', '4/4', '', '').measures, 'C', '4/4', '', '').includes('| 1--- | 2-- 3 | 4- 5- |'), true)
+  assertEq('a dotted whole rest 0----- keeps its length', lens(sixFour('| 0----- |').measures[0]), ['6R'])
+  assertEq('0 - - - - - (rest extension) is a dotted whole rest', lens(sixFour('| 0 - - - - - |').measures[0]), ['6R'])
+  assertEq('a five-beat rest is rests, never a tie', lens(parseFromText('| 0---- |', 'C', '5/4', '', '').measures[0]), ['4R', '1R'])
+  const restBack = parseFromText(serializeToText(sixFour('| 0----- | 1----- |').measures, 'C', '6/4', '', ''), 'C', '6/4', '', '')
+  assertEq('a dotted whole rest round-trips', restBack.measures.map(lens), [['6R'], ['6']])
+  assertEq('a dotted whole rest bar is silent for the bar (6/4)', timeline(sixFour('| 0----- | 1 |').measures), [[6, 1]])
+  const chord = parseFromText('| 1:3----- | 2 3 4 |', 'C', '6/4', '', '')
+  assertEq('a dotted whole chord keeps both notes', (chord.measures[0] as MeasureArray)[0].chordNotes?.length, 1)
+  assertEq('…and sounds both for six beats', play(chord.measures, '6/4').slice(0, 2).map(e => e.durBeats), [6, 6])
+  const chord5 = parseFromText('| 1:3---- |', 'C', '5/4', '', '')
+  assertEq('a five-beat chord: both voices last five beats', play(chord5.measures, '5/4').map(e => e.durBeats), [5, 5])
+  assertEq('standalone dashes add up to the dotted whole: 1 - - - - -', lens(sixFour('| 1 - - - - - |').measures[0]), ['6'])
+  assertEq('…whichever way they are split: 1---- -', lens(sixFour('| 1---- - |').measures[0]), ['6'])
+  assertEq('…and one dash past six beats: 1 - - - - - -', lens(sixFour('| 1 - - - - - - |').measures[0]), ['4', '3T'])
+  assertEq('a long note followed by a note keeps the bar full: 1---- 2', sixFour('| 1---- 2 |').measures.map(m => lens(m).join(' ')), ['4 1T 1'])
+  const slurred = parseFromText('| (1---- 2) 3 4 |', 'C', '6/4', '', '')
+  assertEq('a slur over a long note and the next one is kept through serialize → parse', shape(parseFromText(serializeToText(slurred.measures, 'C', '6/4', '', ''), 'C', '6/4', '', '').measures), shape(slurred.measures))
+  const crossBar = sixFour('| 1----- | ------ | 2 |')
+  assertEq('a dotted whole tied across a barline stays six beats on each side', crossBar.measures.map(lens), [['6'], ['6T'], ['1']])
+  assertEq('…and sounds once for twelve beats', play(crossBar.measures).slice(0, 2).map(e => [e.startBeat, e.durBeats]), [[0, 12], [12, 1]])
+  assertEq('…and survives serialize → parse', parseFromText(serializeToText(crossBar.measures, 'C', '6/4', '', ''), 'C', '6/4', '', '').measures.map(lens), [['6'], ['6T'], ['1']])
+  assertEq('a 3/2 bar of three half notes is unchanged', lens(parseFromText('| 1-  2- 3- |', 'C', '3/2', '', '').measures[0]), ['2', '2', '2'])
+  const huge = parseFromText(`| 1${'-'.repeat(5000)} |`, 'C', '4/4', '', '').measures
+  assertEq('a huge dash run is capped (no hang): the whole note plus at most 256 tied beats',
+    huge.length === 1 && (huge[0] as MeasureArray).reduce((s, n) => s + durationBeatsOf(n), 0) <= 260, true)
+
+  // On the page: one symbol per beat, whatever the pieces are (a dotted-half continuation draws three dashes)
+  const drawn = (body: string, time: string) => {
+    const svg = renderJianpuSVG(parseFromText(body, 'C', time, '', '').measures, 'C', time, 'T', 1200, '', false)
+    return [...svg.matchAll(/font-size="18"[^>]*>([-0-7])</g)].map(m => m[1]).join('')
+  }
+  assertEq('a dotted whole draws its digit and five dashes', drawn('| 1----- |', '6/4'), '1-----')
+  assertEq('…and no duration dot', /<circle/.test(renderJianpuSVG(six.measures, 'C', '6/4', 'T', 1200, '', false)), false)
+  assertEq('five beats draw 1 and four dashes', drawn('| 1---- |', '5/4'), '1----')
+  assertEq('seven beats draw 1 and six dashes (a whole + a dotted-half tie)', drawn('| 1------ |', '7/4'), '1------')
+  assertEq('a seven-beat rest draws seven 0s', drawn('| 0------ |', '7/4'), '0000000')
+
+  // slice 4: a real score — a dotted whole from MusicXML keeps its dot through 应用
+  const xml = `<score-partwise><part-list><score-part id="P1"><part-name>x</part-name></score-part></part-list><part id="P1">
+    <measure number="1"><attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>6</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>12</duration><type>whole</type><dot/></note></measure>
+    <measure number="2"><note><pitch><step>D</step><octave>4</octave></pitch><duration>8</duration><type>whole</type></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>half</type><tie type="stop"/></note></measure>
+  </part></score-partwise>`
+  const fromXml = parseXMLToNoteObjects(new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document)
+  const xmlBack = parseFromText(serializeToText(fromXml, 'C', '6/4', '', ''), 'C', '6/4', '', '')
+  assertEq('MusicXML dotted whole: the bar is still six beats after 应用', xmlBack.measures.map(m => (m as MeasureArray).reduce((s, n) => s + durationBeatsOf(n), 0)), [6, 6])
+  assertEq('MusicXML dotted whole: same events before and after 应用', timeline(xmlBack.measures), timeline(fromXml))
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)

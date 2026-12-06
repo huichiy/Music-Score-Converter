@@ -3,6 +3,7 @@ import { isUnpitched } from '../types/score'
 import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, restRunStart, tupletFactor } from './renderer'
 import { classifyDirection } from './directions'
 import { barBeatsOf } from './meter'
+import { splitDuration } from './parser'
 import { slurPairs } from './slurs'
 import { cleanTitle, parseHeaderLine, readKey } from './textHeader'
 
@@ -129,8 +130,8 @@ const SYM_TO_ARTIC: Record<string, Articulation> = {
 function durationSuffix(type: NoteObject['type'], dot: boolean): string {
   if (type === 'quarter') return dot ? '.' : ''
   if (type === 'half') return dot ? '--' : '-'
-  // Dotted whole (6 beats) doesn't fit in standard meters — fall back to whole
-  if (type === 'whole') return '---'
+  // Dotted whole = 6 beats (6/4, 3/2): five dashes, one beat each
+  if (type === 'whole') return dot ? '-----' : '---'
   if (type === 'eighth') return dot ? './' : '/'
   if (type === '16th') return dot ? './/' : '//'
   if (type === '32nd') return dot ? './//' : '///'
@@ -360,16 +361,33 @@ type Parsed = {
   positions: NotePosition[]
 }
 
-function parseDurationSuffix(suffix: string): { type: NoteObject['type']; dot: boolean } {
+type NoteValue = { type: NoteObject['type']; dot: boolean }
+
+/**
+ * A length past four beats as the note values that make it: six beats are one dotted whole
+ * note; anything else is a whole note followed by what is left (5 = whole + quarter,
+ * 7 = whole + dotted half), which the caller ties on. Each dash is one beat, so a note
+ * can't be spelled any other way. null when 4 beats or less: those read as before
+ * (beatsToType). Capped by splitDuration, so a typo of a million dashes stays small.
+ */
+function longNoteValues(beats: number): NoteValue[] | null {
+  if (beats <= 4 + 1e-6) return null
+  if (Math.abs(beats - 6) < 1e-6) return [{ type: 'whole', dot: true }]
+  return [{ type: 'whole', dot: false }, ...splitDuration(Math.min(beats, 260) - 4)]
+}
+
+function parseDurationSuffix(suffix: string): NoteValue & { tail?: NoteValue[] } {
   if (suffix === '') return { type: 'quarter', dot: false }
   if (suffix === '.') return { type: 'quarter', dot: true }
   if (/^-+$/.test(suffix)) {
     const n = suffix.length
     if (n === 1) return { type: 'half', dot: false }
     if (n === 2) return { type: 'half', dot: true }
-    // 3+ dashes → whole note (4 beats). More dashes don't add anything since
-    // 附点全音符 (6 beats) doesn't fit in standard 4/4 — treat extras as no-op.
-    return { type: 'whole', dot: false }
+    if (n === 3) return { type: 'whole', dot: false }
+    // 4+ dashes: past a whole note. Five dashes (6 beats) are one dotted whole note, other
+    // lengths a whole note and a tail of ties (longNoteValues)
+    const [first, ...tail] = longNoteValues(n + 1)!
+    return { ...first, tail }
   }
   if (suffix === '/') return { type: 'eighth', dot: false }
   if (suffix === './') return { type: 'eighth', dot: true }
@@ -387,7 +405,6 @@ export function durationBeats(type: NoteObject['type'], dot: boolean): number {
 }
 
 function beatsToType(b: number): { type: NoteObject['type']; dot: boolean } {
-  if (b >= 5.5) return { type: 'whole', dot: true }
   if (b >= 3.75) return { type: 'whole', dot: false }
   if (b >= 2.75) return { type: 'half', dot: true }
   if (b >= 1.75) return { type: 'half', dot: false }
@@ -733,6 +750,32 @@ export function parseFromText(
     }
   }
 
+  // The note and tie pieces `appendTail` made last. A dash after the last piece (`1---- -`,
+  // `0 - - - - -`) lengthens the whole run, not just its tail, so six beats come out as one
+  // dotted whole whichever way they are written
+  let longRun: NoteObject[] = []
+  // The rest of a note longer than a whole note, after its first value: a rest goes on as
+  // rests, anything else as tie continuations of the same pitch (the playback scheduler
+  // lengthens the sounding note, a chord's other voices included). A continuation may last
+  // several beats (7 = whole + dotted half): the renderer draws it one `-` per beat and the
+  // serializer writes one dash per beat, so the page and the text are the same as one-beat
+  // pieces. The last piece becomes lastNote, so a `)` or a further dash lands on the end
+  const appendTail = (from: NoteObject, tail: NoteValue[], start: number, end: number) => {
+    longRun = [from]
+    for (const v of tail) {
+      const piece = emptyNote(from.degree, from.octave, from.accidental, v.type, v.dot, from.rest)
+      piece.tie = !from.rest
+      const measureIdx = measures.length
+      const noteIdx = current!.length
+      current!.push(piece)
+      lastNote = piece
+      if (!from.rest) lastRealNote = piece
+      lastNotePos = { measureIdx, noteIdx }
+      positions.push({ measureIdx, noteIdx, start, end })
+      longRun.push(piece)
+    }
+  }
+
   // One note token: [#/b]?digit(octave)?(duration)?, a chord (':'-joined, duration at the
   // end: 5:3, 6:#4,:1-) or X (unpitched). Glued chunks are cut before they get here.
   const addNote = (tok: string, start: number, end: number) => {
@@ -779,7 +822,7 @@ export function parseFromText(
 
     // X is degree 0 without being a rest: an unpitched hit
     const isRest = deg === 0 && !xm
-    const { type, dot } = parseDurationSuffix(suffix)
+    const { type, dot, tail } = parseDurationSuffix(suffix)
 
     const note = emptyNote(deg, oct, acc, type, dot, isRest)
     if (chordNotes && chordNotes.length > 0) note.chordNotes = chordNotes
@@ -794,6 +837,7 @@ export function parseFromText(
     if (!isRest) lastRealNote = note
     lastNotePos = { measureIdx, noteIdx }
     positions.push({ measureIdx, noteIdx, start, end })
+    if (tail) appendTail(note, tail, start, end)
   }
 
   // True when the token before this one was a `[N]` rest block
@@ -973,11 +1017,28 @@ export function parseFromText(
 
     // Extension token (standalone dashes)
     if (/^-+$/.test(tok)) {
+      let extraBeats = 0
       if (lastNote) {
         // Extend the previous note or rest by one beat per dash
-        const curBeats = durationBeats(lastNote.type, lastNote.dot)
+        const headIdx = current.indexOf(longRun[0])
+        if (longRun.length > 1 && longRun[longRun.length - 1] === lastNote && headIdx >= 0
+          && current.length === headIdx + longRun.length) {
+          // Take the pieces back into one note, then cut the longer total up again below
+          const total = longRun.reduce((sum, n) => sum + durationBeats(n.type, n.dot), 0)
+          current.length = headIdx + 1
+          positions.length -= longRun.length - 1
+          const merged = beatsToType(Math.min(total, 4))
+          longRun[0].type = merged.type
+          longRun[0].dot = merged.dot
+          lastNote = longRun[0]
+          lastNotePos = { measureIdx: measures.length, noteIdx: headIdx }
+          extraBeats = total - durationBeats(merged.type, merged.dot)
+        }
+        const curBeats = durationBeats(lastNote.type, lastNote.dot) + extraBeats
         const newBeats = curBeats + tok.length
-        const { type, dot } = beatsToType(newBeats)
+        const long = longNoteValues(newBeats)
+        const { type, dot } = long ? long[0] : beatsToType(newBeats)
+        const from = lastNote
         lastNote.type = type
         lastNote.dot = dot
         // Extend last note's text range to include this extension
@@ -987,11 +1048,13 @@ export function parseFromText(
             lastPos.end = end
           }
         }
+        if (long && long.length > 1) appendTail(from, long.slice(1), start, end)
       } else {
         // Dash(es) at measure start = tie continuation of the previous measure's
         // last pitched note, one beat per dash
         const src = lastRealNote
-        const { type, dot } = beatsToType(tok.length)
+        const long = longNoteValues(tok.length)
+        const { type, dot } = long ? long[0] : beatsToType(tok.length)
         const note = emptyNote(src?.degree ?? 1, src?.octave ?? 0, src?.accidental ?? '', type, dot, false)
         note.tie = true
         // It is a note like any other: it fills a tuplet slot and takes a pending `(`
@@ -1003,6 +1066,7 @@ export function parseFromText(
         lastRealNote = note
         lastNotePos = { measureIdx, noteIdx }
         positions.push({ measureIdx, noteIdx, start, end })
+        if (long && long.length > 1) appendTail(note, long.slice(1), start, end)
       }
       continue
     }
