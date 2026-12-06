@@ -578,9 +578,21 @@ describe('Long notes: more than a whole note survives the text editor', () => {
   assertEq('a dotted whole tied across a barline stays six beats on each side', crossBar.measures.map(lens), [['6'], ['6T'], ['1']])
   assertEq('…and sounds once for twelve beats', play(crossBar.measures).slice(0, 2).map(e => [e.startBeat, e.durBeats]), [[0, 12], [12, 1]])
   assertEq('…and survives serialize → parse', parseFromText(serializeToText(crossBar.measures, 'C', '6/4', '', ''), 'C', '6/4', '', '').measures.map(lens), [['6'], ['6T'], ['1']])
-  assertEq('a 3/2 bar of two half notes is unchanged', lens(parseFromText('| 1-  2- 3- |', 'C', '3/2', '', '').measures[0]), ['2', '2', '2'])
-  assertEq('a huge dash run is capped (no hang), under 256 beats of notes',
-    parseFromText(`| 1${'-'.repeat(5000)} |`, 'C', '4/4', '', '').measures.length, 1)
+  assertEq('a 3/2 bar of three half notes is unchanged', lens(parseFromText('| 1-  2- 3- |', 'C', '3/2', '', '').measures[0]), ['2', '2', '2'])
+  const huge = parseFromText(`| 1${'-'.repeat(5000)} |`, 'C', '4/4', '', '').measures
+  assertEq('a huge dash run is capped (no hang): the whole note plus at most 256 tied beats',
+    huge.length === 1 && (huge[0] as MeasureArray).reduce((s, n) => s + durationBeatsOf(n), 0) <= 260, true)
+
+  // On the page: one symbol per beat, whatever the pieces are (a dotted-half continuation draws three dashes)
+  const drawn = (body: string, time: string) => {
+    const svg = renderJianpuSVG(parseFromText(body, 'C', time, '', '').measures, 'C', time, 'T', 1200, '', false)
+    return [...svg.matchAll(/font-size="18"[^>]*>([-0-7])</g)].map(m => m[1]).join('')
+  }
+  assertEq('a dotted whole draws its digit and five dashes', drawn('| 1----- |', '6/4'), '1-----')
+  assertEq('…and no duration dot', /<circle/.test(renderJianpuSVG(six.measures, 'C', '6/4', 'T', 1200, '', false)), false)
+  assertEq('five beats draw 1 and four dashes', drawn('| 1---- |', '5/4'), '1----')
+  assertEq('seven beats draw 1 and six dashes (a whole + a dotted-half tie)', drawn('| 1------ |', '7/4'), '1------')
+  assertEq('a seven-beat rest draws seven 0s', drawn('| 0------ |', '7/4'), '0000000')
 
   // slice 4: a real score — a dotted whole from MusicXML keeps its dot through 应用
   const xml = `<score-partwise><part-list><score-part id="P1"><part-name>x</part-name></score-part></part-list><part id="P1">

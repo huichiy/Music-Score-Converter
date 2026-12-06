@@ -750,14 +750,16 @@ export function parseFromText(
     }
   }
 
-  // The rest of a note longer than a whole note, after its first value: a rest goes on as
-  // rests, anything else as tie continuations of the same pitch (the playback scheduler
-  // lengthens the sounding note, a chord's other voices included). The last piece becomes
-  // lastNote, so a `)` or a further dash lands on the end of the long note
   // The note and tie pieces `appendTail` made last. A dash after the last piece (`1---- -`,
   // `0 - - - - -`) lengthens the whole run, not just its tail, so six beats come out as one
   // dotted whole whichever way they are written
   let longRun: NoteObject[] = []
+  // The rest of a note longer than a whole note, after its first value: a rest goes on as
+  // rests, anything else as tie continuations of the same pitch (the playback scheduler
+  // lengthens the sounding note, a chord's other voices included). A continuation may last
+  // several beats (7 = whole + dotted half): the renderer draws it one `-` per beat and the
+  // serializer writes one dash per beat, so the page and the text are the same as one-beat
+  // pieces. The last piece becomes lastNote, so a `)` or a further dash lands on the end
   const appendTail = (from: NoteObject, tail: NoteValue[], start: number, end: number) => {
     longRun = [from]
     for (const v of tail) {
