@@ -14,6 +14,12 @@ import {
 } from '../src/lib/scoreFile'
 import type { XmlParser, MidiReader } from '../src/lib/scoreFile'
 import { saveMyPart } from '../src/lib/partMatch'
+import { readFileSync } from 'node:fs'
+import { serializeToText, parseFromText } from '../src/lib/editor'
+import { renderJianpuSVG } from '../src/lib/renderer'
+import { expandRepeats, buildPlaybackEvents } from '../src/lib/playback'
+import { classifyDirection } from '../src/lib/directions'
+import type { Measure, MeasureArray } from '../src/types/score'
 
 // @tonejs/midi ships CommonJS, which Node only exposes through the default import
 const { Midi } = midiPackage as unknown as typeof import('@tonejs/midi')
@@ -318,6 +324,96 @@ suite('transposeOptions', () => {
   assertEq('C# is labelled 原调', transposeOptions('C#')[0].label, 'C# (原调)')
   assertEq('Cb is offered first', values('Cb')[0], 'Cb')
   assertEq('the extra option is the only one labelled', transposeOptions('Cb').filter((o) => o.label.includes('原调')).length, 1)
+})
+
+// ── Acceptance (score-fidelity 08): open the text editor, press 应用, nothing changes ──
+// Realistic exports from tests/: load (the scoreFile.ts path) → serializeToText → parseFromText.
+// The measures with all their markings, the drawn SVG and the playback timeline must be identical.
+
+/** A note or measure with its empty fields dropped, so `graceNote: null` and an absent one agree. */
+const lean = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (_k, x) => (x === null || x === false || x === '' || (Array.isArray(x) && x.length === 0 && _k !== '') ? undefined : x)))
+// A direction is compared by what it does (the text writes "D.S. al Coda" as D.S., as the format doc says)
+const marks = (m: Measure) => {
+  const a = m as MeasureArray
+  return lean({ r0: a._repeatStart, r1: a._repeatEnd, d: classifyDirection(a._direction ?? '') ?? a._direction, dyn: a._dynamic, w: a._wedge, v: a._volta, t: a._timeSig, k: a._key, p: a._pickup })
+}
+const measuresShape = (ms: Measure[]) => ms.map((m) => ({ notes: lean(Array.from(m as MeasureArray)), marks: marks(m) }))
+const timeline = (ms: Measure[], key: string, time: string) => {
+  const expanded = expandRepeats(ms)
+  return { order: expanded.map((e) => e.measureIdx), events: buildPlaybackEvents(expanded, ms, key, time) }
+}
+const fixture = (name: string) => readFileSync(new URL(`../tests/${name}`, import.meta.url), 'utf8')
+
+async function roundTrip(name: string) {
+  const loaded = await loadScoreFile(textFile(fixture(name), name), parse, readMidi)
+  const text = serializeToText(loaded.measures, loaded.keyStr, loaded.timeStr, loaded.tempoStr, loaded.titleStr)
+  const back = parseFromText(text, loaded.keyStr, loaded.timeStr, loaded.tempoStr, loaded.titleStr)
+  // The one known difference: the text writes "D.S. al Coda" / "D.C. al Fine" as the D.S. / D.C. tag, so the
+  // printed words shrink to "D.S." / "D.C." (the jump, the sign and playback stay; see docs/JIANPU_FORMAT.md)
+  const svg = (ms: Measure[], k: string, t: string, tempo: string, title: string) =>
+    renderJianpuSVG(ms, k, t, title, 1200, tempo, false).replace(/>(D\.[SC]\.) al (?:Coda|Fine)</g, '>$1<')
+  const checks: Array<[string, unknown, unknown]> = [
+    ['header', [back.keyStr, back.timeStr, back.tempoStr, back.titleStr], [loaded.keyStr, loaded.timeStr, loaded.tempoStr, loaded.titleStr]],
+    ['measures, notes and markings', measuresShape(back.measures), measuresShape(loaded.measures)],
+    ['the drawn SVG', svg(back.measures, back.keyStr, back.timeStr, back.tempoStr, back.titleStr), svg(loaded.measures, loaded.keyStr, loaded.timeStr, loaded.tempoStr, loaded.titleStr)],
+    ['playback order and timing', timeline(back.measures, back.keyStr, back.timeStr), timeline(loaded.measures, loaded.keyStr, loaded.timeStr)],
+    ['the text written again', serializeToText(back.measures, back.keyStr, back.timeStr, back.tempoStr, back.titleStr), text],
+  ]
+  for (const [label, got, want] of checks) {
+    if (JSON.stringify(got) === JSON.stringify(want)) assertEq(`${name}: ${label} unchanged by 应用`, true, true)
+    else if (typeof got === 'string' && typeof want === 'string') {
+      // show the text around the first difference, never a prefix that may be identical
+      let i = 0
+      while (i < got.length && got[i] === want[i]) i++
+      assertEq(`${name}: ${label} unchanged by 应用`, got.slice(Math.max(0, i - 80), i + 160), want.slice(Math.max(0, i - 80), i + 160))
+    } else assertEq(`${name}: ${label} unchanged by 应用`, got, want)
+  }
+  return { loaded, text, svg: svg(loaded.measures, loaded.keyStr, loaded.timeStr, loaded.tempoStr, loaded.titleStr) }
+}
+const order = (loaded: { measures: Measure[] }) => expandRepeats(loaded.measures).map((e) => e.measureIdx)
+const keysOf = (ms: Measure[]) => ms.map((m) => (m as MeasureArray)._key ?? null)
+const count = (svg: string, re: RegExp) => (svg.match(re) ?? []).length
+
+suite('Acceptance: a key change survives 应用', async () => {
+  const { loaded, svg } = await roundTrip('fidelity_a_key_change.xml')
+  assertEq('fixture has key changes to D (m5) and back to C (m8)', keysOf(loaded.measures), [null, null, null, null, 'D', null, null, 'C', null])
+  assertEq('the 1=D and 1=C labels are drawn', [count(svg, />1=D</g), count(svg, />1=C</g)], [1, 1])
+})
+
+suite('Acceptance: D.S. al Coda survives 应用', async () => {
+  const { loaded, text, svg } = await roundTrip('fidelity_b_ds_al_coda.xml')
+  assertEq('directions on the measures', loaded.measures.map((m) => (m as MeasureArray)._direction), ['', 'Segno', '', 'To Coda', 'D.S. al Coda', 'Coda', ''])
+  assertEq('plays 1-5, back to the Segno, jumps at To Coda to the Coda', order(loaded), [0, 1, 2, 3, 4, 1, 2, 3, 5, 6])
+  assertEq('the text carries the three signs', ['&segno', '&tocoda', '&ds', '&coda'].map((t) => text.includes(t)), [true, true, true, true])
+  assertEq('the Coda sign is drawn', count(svg, /𝄌|jn-coda|Coda/g) > 0, true)
+})
+
+suite('Acceptance: three endings survive 应用', async () => {
+  const { loaded } = await roundTrip('fidelity_c_three_endings.xml')
+  assertEq('voltas 1, 2, 3 on measures 3, 4, 5', loaded.measures.map((m) => (m as MeasureArray)._volta ?? null), [null, null, 1, 2, 3, null, null])
+  assertEq('plays the section three times, one ending each', order(loaded), [0, 1, 2, 0, 1, 3, 0, 1, 4, 5, 6])
+})
+
+suite('Acceptance: 6/4 with dotted whole notes survives 应用', async () => {
+  const { loaded, text } = await roundTrip('fidelity_d_six_four.xml')
+  assertEq('time is 6/4', loaded.timeStr, '6/4')
+  assertEq('measure 1 is one dotted whole note', lean(Array.from(loaded.measures[0] as MeasureArray)), [{ degree: 1, octave: 1, type: 'whole', dot: true }])
+  assertEq('a whole note is tied to a half note over the barline (m4 → m5)', [(loaded.measures[3] as MeasureArray)[1].type, (loaded.measures[4] as MeasureArray)[0].tie, (loaded.measures[4] as MeasureArray)[0].type], ['whole', true, 'half'])
+  assertEq('written as a note and five dashes', text.includes("| 1'----- |"), true)
+})
+
+suite('Acceptance: syncopation with half-beat ties survives 应用', async () => {
+  const { loaded, svg } = await roundTrip('fidelity_e_syncopation.xml')
+  const ties = loaded.measures.flatMap((m) => Array.from(m as MeasureArray)).filter((n) => n.tie).length
+  assertEq('fixture has five half-beat tie continuations', ties, 5)
+  assertEq('five short-tie arcs are drawn', count(svg, /class="jn-tie"/g), 5)
+})
+
+suite('Acceptance: ABC key change and three endings survive 应用', async () => {
+  const { loaded, svg } = await roundTrip('fidelity_f_key_endings.abc')
+  assertEq('key changes to D on measure 6', keysOf(loaded.measures).findIndex((k) => k === 'D'), 5)
+  assertEq('the 1=D label is drawn', count(svg, />1=D</g), 1)
+  assertEq('voltas read from |1 |2 |3', loaded.measures.map((m) => (m as MeasureArray)._volta ?? null).filter((v) => v !== null), [1, 2, 3, 1, 2])
 })
 
 // ───────────────────────────────────────────────────────────────

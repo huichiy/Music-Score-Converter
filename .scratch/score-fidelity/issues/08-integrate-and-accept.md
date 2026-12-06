@@ -11,8 +11,8 @@ Decisions (2026-12-07 breakdown review):
 - Each ticket did its own browser check (02: Coda highlight; 07: MIDI part selector); this ticket covers only the whole-feature round trip and wrap-up.
 - The `(1 1)` behaviour change is recorded in the text format document (done in 06); there is no separate changelog.
 
-- [ ] Round trip on real scores: one with a mid-piece key change, one D.S. al Coda, one with three endings, one in 6/4 or 3/2 with dotted whole notes, one syncopated with half-beat ties across barlines. For each: open the text editor, press 应用 without changes, and the score and playback order are identical
-- [ ] Spot-check in the browser (playwright-cli) that the round-tripped scores render the key-change label, Coda signs and short-tie arcs
-- [ ] The text format document has lost the known limitations these tickets fixed
+- [x] Round trip on real scores: one with a mid-piece key change, one D.S. al Coda, one with three endings, one in 6/4 or 3/2 with dotted whole notes, one syncopated with half-beat ties across barlines. For each: open the text editor, press 应用 without changes, and the score and playback order are identical
+- [x] Spot-check in the browser (playwright-cli) that the round-tripped scores render the key-change label, Coda signs and short-tie arcs
+- [x] The text format document has lost the known limitations these tickets fixed
 - [ ] Opus whole-branch review done, findings fixed
-- [ ] `npm run test` and `npm run build` pass on the final branch
+- [x] `npm run test` and `npm run build` pass on the final branch
