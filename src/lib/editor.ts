@@ -212,6 +212,80 @@ function directionToTag(dir: string): string {
   }
 }
 
+type TieValue = { type: NoteObject['type']; dot: boolean }
+
+/**
+ * The arcs the text can write, from the one pairing (`scoreArcs`): slurs, and the ties a dash
+ * cannot write (`textTies`: shorter than one beat, or not a whole number of beats), each written
+ * as the digit again inside an arc with the note it continues: `( 5/ | 5/ )`, `( 5 | 5. )`.
+ *
+ * Two things the text form cannot say are settled here. A chain `5/ 5/ 5/` has no arc that
+ * joins three notes (that is a slur), so the continuations after the first are folded into
+ * one longer value when they sit side by side in a bar and add up to one note value; when
+ * they cannot be, the later one stays a `-`. And the model holds one arc at a time, so a
+ * slur that begins or ends BETWEEN a tie's two notes cannot nest with the tie's arc: the
+ * tie is written and that slur is left out (the known limit). A slur that runs through
+ * both notes, starts on the first or ends on the last nests cleanly and is kept.
+ */
+function writableArcs(measures: Measure[]) {
+  const { slurs, textTies: ties } = scoreArcs(measures)
+  const tieEnds = new Set(ties.values())
+  const order = new Map<NoteObject, number>()
+  for (const m of measures) if (Array.isArray(m)) for (const n of m) order.set(n, order.size)
+
+  // Fold a continuation that continues a continuation into the one before it
+  const folded = new Set<NoteObject>()
+  const unwritable = new Set<NoteObject>()
+  const headOf = new Map<NoteObject, NoteObject>()
+  const sum = new Map<NoteObject, number>()
+  const foldedValue = new Map<NoteObject, TieValue>()
+  for (const m of measures) {
+    if (!Array.isArray(m)) continue
+    for (let i = 1; i < m.length; i++) {
+      const prev = m[i - 1]
+      const v = m[i]
+      if (ties.get(prev) !== v || !tieEnds.has(prev)) continue
+      const head = headOf.get(prev) ?? prev
+      const total = (sum.get(head) ?? durationBeats(head.type, head.dot)) + durationBeats(v.type, v.dot)
+      const one = beatsToType(total)
+      if (prev.tuplet || v.tuplet || head.tuplet || Math.abs(durationBeats(one.type, one.dot) - total) > 1e-6) {
+        unwritable.add(v)
+        continue
+      }
+      folded.add(v)
+      headOf.set(v, head)
+      sum.set(head, total)
+      foldedValue.set(head, one)
+    }
+  }
+
+  const tieOpens = new Set<NoteObject>()
+  const tieHeads = new Map<NoteObject, NoteObject>()
+  const tieEndOf = new Map<NoteObject, NoteObject>()
+  const written: Array<[number, number]> = []
+  for (const [from, to] of ties) {
+    if (folded.has(to) || unwritable.has(to) || tieEnds.has(from)) continue
+    const end = [...headOf].filter(([, h]) => h === to).map(([f]) => f).pop() ?? to
+    tieOpens.add(from)
+    tieHeads.set(to, from)
+    if (end !== to) tieEndOf.set(to, end)
+    written.push([order.get(from)!, order.get(end)!])
+  }
+
+  // A slur crosses a tie's arc when one of its ends falls between the tie's notes
+  const pairs = new Map(slurs)
+  for (const [start, stop] of slurs) {
+    const s = order.get(start)!
+    const e = order.get(stop)!
+    for (const [i, j] of written) {
+      if (e < i || s > j || (s <= i && e >= j)) continue
+      pairs.delete(start)
+      break
+    }
+  }
+  return { pairs, slurEnds: new Set(pairs.values()), tieOpens, tieHeads, tieEndOf, folded, foldedValue }
+}
+
 export function serializeToText(
   measures: Measure[],
   keyStr: string,
@@ -227,9 +301,7 @@ export function serializeToText(
   let body = ''
   let prevWedge: 'cresc' | 'dim' | null = null
   // Only slurs that close are written: an open start with no end would swallow the next one.
-  // (scoreArcs also pairs short ties; those are still written as `-`)
-  const { slurs: pairs } = scoreArcs(measures)
-  const slurEnds = new Set(pairs.values())
+  const { pairs, slurEnds, tieOpens, tieHeads, tieEndOf, folded, foldedValue } = writableArcs(measures)
 
   // A block of rests carries no hairpin. One still open before it is closed right here: read
   // back inside an open hairpin, `[N]` would come out as N rests each drawn with it
@@ -297,6 +369,8 @@ export function serializeToText(
 
     for (let ni = 0; ni < m.length; ni++) {
       const note = m[ni]
+      // Folded into the continuation before it (written as one longer value there)
+      if (folded.has(note)) continue
       if (note.tuplet) {
         if (tupletRemaining === 0 || note.tuplet !== tupletN) {
           tupletN = note.tuplet
@@ -319,10 +393,23 @@ export function serializeToText(
       // A slur is written from its pair: start before the note, end after it. A note
       // that ends one slur and opens the next gets both: `( 2 )` inside `( 1 ... 3 )`
       if (pairs.has(note)) body += '( '
+      // A tie a dash can't write (shorter than a beat, or 1.5 beats): the arc opens on the note it
+      // continues and closes after the continuation, inside any slur that runs through both
+      if (tieOpens.has(note)) body += '( '
 
-      body += serializeNote(note) + ' '
+      if (tieHeads.has(note)) {
+        const from = tieHeads.get(note)!
+        const value = foldedValue.get(note) ?? note
+        // The digit again with its own length: pitch and chord of the note it continues
+        body += serializeNote({
+          ...note, type: value.type, dot: value.dot, tie: false, chordNotes: from.chordNotes,
+          graceNote: null, articulation: '',
+        }) + ' ) '
+      } else {
+        body += serializeNote(note) + ' '
+      }
 
-      if (slurEnds.has(note)) body += ') '
+      if (slurEnds.has(tieEndOf.get(note) ?? note)) body += ') '
     }
 
     const tag = m._direction ? directionToTag(m._direction) : ''
@@ -376,6 +463,14 @@ function longNoteValues(beats: number): NoteValue[] | null {
   if (beats <= 4 + 1e-6) return null
   if (Math.abs(beats - 6) < 1e-6) return [{ type: 'whole', dot: true }]
   return [{ type: 'whole', dot: false }, ...splitDuration(Math.min(beats, 260) - 4)]
+}
+
+/** 4 beats or less that no single value spells (2.5, 3.5): the values that make it, tied; else null */
+function unspellableValues(beats: number): NoteValue[] | null {
+  const one = beatsToType(beats)
+  if (Math.abs(durationBeats(one.type, one.dot) - beats) < 1e-6) return null
+  const cut = splitDuration(beats)
+  return cut.length > 1 ? cut : null
 }
 
 function parseDurationSuffix(suffix: string): NoteValue & { tail?: NoteValue[] } {
@@ -682,7 +777,13 @@ export function parseFromText(
   let lastRealNote: NoteObject | null = null
   let lastNotePos: { measureIdx: number; noteIdx: number } | null = null
   let activeWedge: 'cresc' | 'dim' | null = null
-  let pendingSlurStart = false
+  // Open `(` arcs, outermost first. An arc starts on the next pitched note after its `(`, and
+  // counts every note written inside it. When it closes it is a tie (延音线) if it enclosed exactly
+  // two notes of the same pitch, a slur otherwise (closeArc)
+  type Arc = { start: NoteObject | null; digits: number; last: NoteObject | null }
+  const arcs: Arc[] = []
+  // How many arcs start on a note: a tie takes back only its own arc's `slurStart`
+  const startsOn = new Map<NoteObject, number>()
   // Tuplet marker ~N (or ~N:K): the following K notes (N when there is no :K; rests
   // included) get tuplet = N, and the first of them tupletLen = K when K isn't N
   let pendingTupletN = 0
@@ -740,10 +841,42 @@ export function parseFromText(
       }
       pendingTupletRemaining--
     }
-    if (pendingSlurStart && !isRest) {
-      note.slurStart = true
-      pendingSlurStart = false
+    if (!isRest) {
+      for (const arc of arcs) {
+        if (arc.start) continue
+        arc.start = note
+        note.slurStart = true
+        startsOn.set(note, (startsOn.get(note) ?? 0) + 1)
+      }
     }
+  }
+
+  // `(1 1)` / `(5/ | 5/)`: an arc around exactly two adjacent notes of one pitch (degree,
+  // octave, accidental, chord notes) is a tie, the mirror of the MusicXML rule that a tie
+  // only continues into the same pitch. Anything else, three notes included, is a slur.
+  const isTiePair = (arc: Arc): boolean => {
+    const a = arc.start
+    const b = arc.last
+    if (arc.digits !== 2 || !a || !b || a === b) return false
+    if (a.rest || b.rest || a.degree === 0 || b.degree === 0 || a.tie || b.tie) return false
+    return a.degree === b.degree && a.octave === b.octave && a.accidental === b.accidental
+      && JSON.stringify(a.chordNotes ?? []) === JSON.stringify(b.chordNotes ?? [])
+  }
+
+  const closeArc = () => {
+    const top = arcs.length > 0 ? arcs[arcs.length - 1] : null
+    if (top && top.start) {
+      arcs.pop()
+      if (isTiePair(top)) {
+        // The second note continues the first with its own written length; the arc was no slur
+        top.last!.tie = true
+        const left = (startsOn.get(top.start) ?? 1) - 1
+        startsOn.set(top.start, left)
+        if (left <= 0) top.start.slurStart = false
+        return
+      }
+    }
+    if (lastNote) lastNote.slurStop = true
   }
 
   // The note and tie pieces `appendTail` made last. A dash after the last piece (`1---- -`,
@@ -823,6 +956,11 @@ export function parseFromText(
     const note = emptyNote(deg, oct, acc, type, dot, isRest)
     if (chordNotes && chordNotes.length > 0) note.chordNotes = chordNotes
     takePendings(note, isRest)
+    // Every note inside the arc counts, a rest before its first pitched note too: ( 0 1 1 ) is three
+    for (const arc of arcs) {
+      arc.digits++
+      if (arc.start) arc.last = note
+    }
     // measureIdx here is the ORIGINAL array index of current (which is what
     // measures.length will be when current gets flushed). Remapped to renderer's
     // origIdx in the post-processing step below.
@@ -937,11 +1075,11 @@ export function parseFromText(
     if (tok.startsWith('[') && tok.endsWith(']')) continue
 
     if (tok === '(') {
-      pendingSlurStart = true
+      arcs.push({ start: null, digits: 0, last: null })
       continue
     }
     if (tok === ')') {
-      if (lastNote) lastNote.slurStop = true
+      closeArc()
       continue
     }
 
@@ -1032,7 +1170,9 @@ export function parseFromText(
         }
         const curBeats = durationBeats(lastNote.type, lastNote.dot) + extraBeats
         const newBeats = curBeats + tok.length
-        const long = longNoteValues(newBeats)
+        // A dotted quarter plus a dash is 2.5 beats, which no one value spells: a half note and
+        // an eighth tied on, not a half note that lost the eighth
+        const long = longNoteValues(newBeats) ?? unspellableValues(newBeats)
         const { type, dot } = long ? long[0] : beatsToType(newBeats)
         const from = lastNote
         lastNote.type = type
