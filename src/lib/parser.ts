@@ -832,11 +832,50 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
 export const NO_MIDI_NOTES = '这个 MIDI 里没有可转换的音符（打击乐轨不算）'
 
 /**
- * A MIDI file → Jianpu measures. Takes the pitched track with the most notes,
- * snaps onsets to a grid, and writes each note from its onset to the next one,
- * so the bars add up; real silences become rests.
+ * @tonejs/midi reads a text event (track name, title) one byte per character, so a Chinese name
+ * arrives as mojibake. Put the bytes back and read them as UTF-8, else GBK (older Chinese
+ * software); text that is plain ASCII, or fits neither, stays as it was.
  */
-export function midiToJianpu(midi: Midi): {
+export function decodeMidiText(text: string): string {
+  if (!/[\u0080-\u00ff]/.test(text) || /[^\u0000-\u00ff]/.test(text)) return text
+  const bytes = Uint8Array.from(text, (c) => c.charCodeAt(0))
+  for (const encoding of ['utf-8', 'gb18030']) {
+    try { return new TextDecoder(encoding, { fatal: true }).decode(bytes) } catch { /* not that encoding */ }
+  }
+  return text
+}
+
+/** One track of a MIDI file a player could read: pitched and not empty (a drum track is never one). */
+export interface MidiPart {
+  trackIndex: number   // index into midi.tracks
+  name: string         // track name, else instrument name, else a numbered fallback
+  noteCount: number
+  pitchSum: number     // semitones, C4 = 48 (the space MusicXML melody scoring counts in)
+}
+
+/** The tracks of a MIDI file that can be read as a part, in file order. */
+export function midiParts(midi: Midi): MidiPart[] {
+  const parts: MidiPart[] = []
+  midi.tracks.forEach((track, trackIndex) => {
+    // A drum track's "pitches" pick sounds, not notes
+    if (track.instrument.percussion || track.channel === 9 || track.notes.length === 0) return
+    parts.push({
+      trackIndex,
+      name: decodeMidiText(track.name).trim() || track.instrument.name?.trim() || `音轨 ${trackIndex + 1}`,
+      noteCount: track.notes.length,
+      pitchSum: track.notes.reduce((sum, n) => sum + n.midi - 12, 0),
+    })
+  })
+  return parts
+}
+
+/**
+ * A MIDI file → Jianpu measures. Reads one track (`trackIndex`, one of midiParts'; default: the
+ * pitched track with the most notes), snaps onsets to a grid, and writes each note from its onset
+ * to the next one, so the bars add up; real silences become rests. Key, meter and tempo come from
+ * the file, so every track of it shares them.
+ */
+export function midiToJianpu(midi: Midi, trackIndex?: number): {
   measures: MeasureArray[]
   keyStr: string
   timeStr: string
@@ -847,14 +886,12 @@ export function midiToJianpu(midi: Midi): {
   const keySigs = (midi.header.keySignatures || []).slice().sort((a, b) => a.ticks - b.ticks)
   const keyStr = keySigs[0]?.key || 'C'
 
-  let bestTrack = null
-  let maxNotes = 0
-  for (const track of midi.tracks) {
-    // A drum track's "pitches" pick sounds, not notes
-    if (track.instrument.percussion || track.channel === 9) continue
-    if (track.notes.length > maxNotes) { maxNotes = track.notes.length; bestTrack = track }
-  }
-  if (!bestTrack) throw new Error(NO_MIDI_NOTES)
+  const parts = midiParts(midi)
+  const part = trackIndex === undefined
+    ? parts.reduce<MidiPart | null>((best, p) => (!best || p.noteCount > best.noteCount ? p : best), null)
+    : parts.find((p) => p.trackIndex === trackIndex)
+  if (!part) throw new Error(NO_MIDI_NOTES)
+  const bestTrack = midi.tracks[part.trackIndex]
 
   // Chords keep their highest pitch per tick
   const TICK_SNAP = Math.max(2, Math.round(ppq / 120))
@@ -992,7 +1029,7 @@ export function midiToJianpu(midi: Midi): {
     keyStr,
     timeStr,
     tempoStr: midi.header.tempos?.length > 0 ? Math.round(midi.header.tempos[0].bpm).toString() : '',
-    titleStr: midi.header.name || '',
+    titleStr: decodeMidiText(midi.header.name || ''),
   }
 }
 

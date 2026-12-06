@@ -10,9 +10,10 @@ import JSZip from 'jszip'
 import midiPackage from '@tonejs/midi'
 import {
   ScoreFileError, loadErrorMessage, scoreKindOf, checkScoreFile, fileBaseName, titleOrFileName, xmlTitle,
-  parseScoreXml, mxlEntryName, parseXmlPart, loadScoreFile, transposeOptions, TRANSPOSE_KEYS,
+  parseScoreXml, mxlEntryName, parseXmlPart, parseMidiPart, loadScoreFile, transposeOptions, TRANSPOSE_KEYS,
 } from '../src/lib/scoreFile'
 import type { XmlParser, MidiReader } from '../src/lib/scoreFile'
+import { saveMyPart } from '../src/lib/partMatch'
 
 // @tonejs/midi ships CommonJS, which Node only exposes through the default import
 const { Midi } = midiPackage as unknown as typeof import('@tonejs/midi')
@@ -205,6 +206,93 @@ suite('loadScoreFile: MIDI', async () => {
   assertEq('a MIDI without a name takes the file name', [unnamed.titleStr, unnamed.partNames, unnamed.showPartSelector, unnamed.xmlDoc], ['tune', ['自动'], false, null])
   const blank = await loadScoreFile(midiFile((m) => { m.header.name = '   '; m.addTrack().addNote({ midi: 60, time: 0, duration: 0.5 }) }), parse, readMidi)
   assertEq('a blank MIDI name takes the file name', blank.titleStr, 'tune')
+})
+
+suite('loadScoreFile: MIDI parts', async () => {
+  type MidiT = InstanceType<typeof Midi>
+  // The reader is injected, so the fixture is handed over as built: @tonejs/midi's writer would
+  // drop the key signature and cut Chinese names to one byte per character
+  const midiFile = (setup: (m: MidiT) => void) => {
+    const m = new Midi()
+    setup(m)
+    return Object.assign(new File([new Uint8Array([1])], 'tune.mid'), { fixture: m })
+  }
+  const read = (f: File) => loadScoreFile(f, parse, () => (f as unknown as { fixture: MidiT }).fixture)
+  const message = async (f: File) => { try { await read(f); return 'resolved' } catch (e) { return (e as Error).message } }
+  const addTrack = (m: MidiT, name: string, pitches: number[], channel?: number) => {
+    const t = m.addTrack()
+    t.name = name
+    if (channel !== undefined) t.channel = channel
+    pitches.forEach((p, i) => t.addNote({ midi: p, time: i * 0.5, duration: 0.5 }))
+    return t
+  }
+  // An ensemble: bass, an empty track, drums, melody, and one track with no name
+  const ensemble = (m: MidiT) => {
+    m.header.name = 'Ensemble'
+    m.header.setTempo(90)
+    m.header.timeSignatures.push({ ticks: 0, timeSignature: [3, 4] })
+    m.header.keySignatures.push({ ticks: 0, key: 'D', scale: 'major' })
+    addTrack(m, '大提琴', [50, 52, 54])
+    addTrack(m, 'Empty', [])
+    addTrack(m, 'Kit', [36, 38, 36, 38, 36, 38], 9)
+    addTrack(m, '笛子', [74, 76, 78, 79])
+    addTrack(m, '', [62, 64])
+  }
+  // A stand-in for the browser's localStorage, so 我的声部 can be set and read here
+  const withMyPart = async (name: string | null, fn: () => Promise<void>) => {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    const store = new Map<string, string>()
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) }, removeItem: (k: string) => { store.delete(k) } },
+    })
+    try {
+      if (name) saveMyPart(name)
+      await fn()
+    } finally {
+      if (saved) Object.defineProperty(globalThis, 'localStorage', saved)
+      else delete (globalThis as { localStorage?: unknown }).localStorage
+    }
+  }
+
+  await withMyPart(null, async () => {
+    const r = await read(midiFile(ensemble))
+    assertEq('every pitched, non-empty track is a part, named by track name, else instrument', r.partNames, ['大提琴', '笛子', 'acoustic grand piano'])
+    assertEq('the selector shows with two or more parts', [r.showPartSelector, r.showAutoDetect, r.matchedMyPart], [true, true, false])
+    assertEq('melody scoring picks 笛子 by default', r.selectedPartIdx, 1)
+    assertEq('the file is handed back for part changes', [r.midi !== null, r.xmlDoc], [true, null])
+  })
+
+  const noName = await read(midiFile((m) => { addTrack(m, '', [60, 62]); addTrack(m, '', [64, 65]) }))
+  assertEq('an unnamed track takes its instrument name', noName.partNames, ['acoustic grand piano', 'acoustic grand piano'])
+
+  await withMyPart('大提琴', async () => {
+    const r = await read(midiFile(ensemble))
+    assertEq('the remembered part wins over melody scoring', [r.selectedPartIdx, r.matchedMyPart, r.showAutoDetect], [0, true, false])
+    assertEq('and its notes are the ones loaded', r.measures[0].map((n) => [n.degree, n.octave]), [[1, -1], [2, -1], [3, -1]])
+  })
+  await withMyPart('长笛', async () => {
+    const r = await read(midiFile(ensemble))
+    assertEq('a remembered part this file lacks falls back to melody scoring', [r.selectedPartIdx, r.matchedMyPart, r.showAutoDetect], [1, false, true])
+  })
+
+  await withMyPart(null, async () => {
+    const r = await read(midiFile(ensemble))
+    const other = parseMidiPart(r.midi!, 0, 'tune.mid')
+    assertEq('switching part gives the other track\'s notes', other.measures[0].map((n) => [n.degree, n.octave]), [[1, -1], [2, -1], [3, -1]])
+    assertEq('the melody track was not that', r.measures[0].map((n) => [n.degree, n.octave]), [[1, 1], [2, 1], [3, 1], [4, 1]])
+    assertEq('title, key, meter and tempo stay', [other.titleStr, other.keyStr, other.timeStr, other.tempoStr], [r.titleStr, r.keyStr, r.timeStr, r.tempoStr])
+    assertEq('and are the file\'s', [other.titleStr, other.keyStr, other.timeStr, other.tempoStr], ['Ensemble', 'D', '3/4', '90'])
+    assertEq('the third part is the unnamed track', parseMidiPart(r.midi!, 2, 'tune.mid').measures[0].length, 2)
+    let message = ''
+    try { parseMidiPart(r.midi!, 9, 'tune.mid') } catch (e) { message = e instanceof ScoreFileError ? e.message : 'UNEXPECTED' }
+    assertEq('a part the file does not have is refused', message, '这个声部没有可以转换的小节')
+  })
+
+  const single = await read(midiFile((m) => { addTrack(m, 'Solo', [60, 62]); addTrack(m, 'Kit', [36, 38], 9); addTrack(m, 'Empty', []) }))
+  assertEq('one pitched track behaves as before: no selector', [single.partNames, single.showPartSelector, single.showAutoDetect, single.selectedPartIdx], [['自动'], false, false, 0])
+  assertEq('a drum-only file is refused as before', await message(midiFile((m) => { addTrack(m, 'Kit', [36, 38], 9) })), NO_NOTES_MIDI)
+  assertEq('a file whose tracks are all empty is refused as before', await message(midiFile((m) => { addTrack(m, 'A', []); addTrack(m, 'B', []) })), NO_NOTES_MIDI)
 })
 
 suite('loadScoreFile: ABC', async () => {
