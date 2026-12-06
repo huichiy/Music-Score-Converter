@@ -2,16 +2,12 @@ import type { ChordNote, Measure, MeasureArray, NoteObject } from '@/types/score
 import { isUnpitched } from '../types/score'
 import { parseMeter } from './meter'
 import { scoreArcs } from './slurs'
-import { tupletFactor } from './duration'
+import { noteBeats, tupletFactor } from './duration'
 
 const RENDER_CONFIG = {
   noteWidths: {
     whole: 160, half: 80, quarter: 40,
     eighth: 30, '16th': 16, '32nd': 14,
-  } as Record<string, number>,
-  durationBeats: {
-    whole: 4, half: 2, quarter: 1,
-    eighth: 0.5, '16th': 0.25, '32nd': 0.125,
   } as Record<string, number>,
   lineHeight: 80,
   paddingTopWithTempo: 100,
@@ -99,9 +95,6 @@ export function restRunStart(measures: Measure[], i: number): number {
   while (s > 0 && isCollapsibleRest(measures[s - 1])) s--
   return s
 }
-
-// (the one copy lives in duration.ts; re-exported so existing importers keep working)
-export { tupletFactor }
 
 function getBeamingLines(type: string): number {
   if (type === 'eighth') return 1
@@ -485,7 +478,7 @@ export function renderJianpuSVG(
 ): string {
   const dark = isDark ?? document.documentElement.getAttribute('data-theme') === 'dark'
   const svgColor = dark ? '#FFFFFF' : '#0A0A0A'
-  const { noteWidths, durationBeats, lineHeight, startX } = RENDER_CONFIG
+  const { noteWidths, lineHeight, startX } = RENDER_CONFIG
 
   // Mutable: a measure's _timeSig switches the meter from that measure on
   let meter = parseMeter(timeStr)
@@ -674,7 +667,7 @@ export function renderJianpuSVG(
       let acc = 0
       for (const note of measureArr) {
         cumulative.push(acc)
-        acc += (durationBeats[note.type] || 1) * (note.dot ? 1.5 : 1) * tupletFactor(note.tuplet)
+        acc += noteBeats(note)
       }
     }
 

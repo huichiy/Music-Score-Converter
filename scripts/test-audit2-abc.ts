@@ -5,8 +5,7 @@
 
 import { parseABC } from '../src/lib/abcParser'
 import { buildPlaybackEvents, expandRepeats } from '../src/lib/playback'
-import { durationBeats } from '../src/lib/editor'
-import { tupletFactor } from '../src/lib/renderer'
+import { durationBeats, tupletFactor } from '../src/lib/duration'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
 let pass = 0

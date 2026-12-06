@@ -227,7 +227,7 @@ export function serializeToText(
   let body = ''
   let prevWedge: 'cresc' | 'dim' | null = null
   // Only slurs that close are written: an open start with no end would swallow the next one.
-  // (scoreArcs also pairs short ties; the text form of those is ticket 06's, a tie still writes `-`)
+  // (scoreArcs also pairs short ties; those are still written as `-`)
   const { slurs: pairs } = scoreArcs(measures)
   const slurEnds = new Set(pairs.values())
 
@@ -399,9 +399,6 @@ function parseDurationSuffix(suffix: string): NoteValue & { tail?: NoteValue[] }
   if (suffix === './//') return { type: '32nd', dot: true }
   return { type: 'quarter', dot: false }
 }
-
-// (the one copy lives in duration.ts; re-exported so existing importers keep working)
-export { durationBeats }
 
 function beatsToType(b: number): { type: NoteObject['type']; dot: boolean } {
   if (b >= 3.75) return { type: 'whole', dot: false }

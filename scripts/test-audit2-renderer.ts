@@ -554,6 +554,21 @@ describe('18. A tie shorter than one beat is the digit again under a tie arc', (
   // a tied chord draws every row as a digit
   const chordTie = render([measure([e(5, { chordNotes: [chord(3)] }), e(5, { tie: true, chordNotes: [chord(3)] })])])
   assertEq('a short tied chord redraws every voice', [byText(chordTie, '5').length, byText(chordTie, '3').length, byText(chordTie, '-').length], [2, 2, 0])
+
+  // a 16th continuation: the digit with two underlines
+  const six = render([measure([q(1), q(2), q(3), e(4), q(5, { type: '16th' }), q(5, { type: '16th', tie: true })])])
+  assertEq('16th continuation: digit again, one arc, no dash', [byText(six, '5').length, tieArcs(six).length, byText(six, '-').length], [2, 1, 0])
+
+  // 5 - | 5/: the arc leaves the 5, runs over the dash, and lands on the redrawn 5
+  const overDash = render([measure([q(1), q(2), q(5, { type: 'half' })]), measure([q(5, { tie: true }), e(5, { tie: true }), e(2), q(3), q(4)])])
+  const od = mainNotes(overDash)
+  const odArc = tieArcs(overDash)
+  assertEq('a short tie after a one-beat dash: 1 2 5 | - 5 2 3 4, one arc', [od.map(t => t.text).join(''), odArc.length], ['125-5234', 1])
+  assertEq('…from the 5 before the dash, not from the dash', odArc[0].x1 > od[2].x && odArc[0].x1 < od[3].x && odArc[0].x2 > od[4].x, true)
+
+  // the note before was edited to another pitch: the continuation still sounds that pitch, so no 5 under an arc
+  const edited = render([measure([q(1), q(2), q(3), e(3)]), measure([e(5, { tie: true }), q(2), q(3), q(4)])])
+  assertEq('a continuation whose note before has another pitch stays a dash', [byText(edited, '-').length, tieArcs(edited).length], [1, 0])
 })
 
 // ============================================================================

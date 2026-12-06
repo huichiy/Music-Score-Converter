@@ -1,8 +1,7 @@
 import type { NoteObject } from '@/types/score'
 
 // How long a note lasts, in beats (a quarter is 1). The one copy of the duration table and the
-// tuplet correction: slurs.ts needs "is it shorter than a beat" and cannot import editor.ts /
-// renderer.ts (both import it), so both functions live here and those two re-export them.
+// tuplet correction, imported by every reader (parsers, renderer, editor, playback, slurs.ts)
 export function durationBeats(type: NoteObject['type'], dot: boolean): number {
   const base: Record<string, number> = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 }
   const b = base[type] || 1
