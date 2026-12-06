@@ -290,6 +290,7 @@ Scopes: `renderer`, `parser`, `app`, `downloader`, `ui`
 - [x] Phase 3 OCR: box-select crop — extract one instrument's row from a 总谱 PDF/image before OCR (single-box, iterate)
 - [x] Orchestra pilot feedback (2026-10): MusicXML pitch-changing ties → slurs (#1), measures-per-line setting with justified lines, default 4 (#2), upload-area export hint (#3)
 - [x] X notes make a sound in playback (2026-11): one drum-like hit for every X, a fixed step under the melody — `.scratch/percussion-sound/`
+- [x] Score fidelity (2026-12): the text editor keeps `1=X` mid-piece key changes, `&coda` / `&tocoda`, notes longer than a whole note and short ties (`( 5/ | 5/ )`, chains included); To Coda playback after D.C. / D.S.; third endings play; short ties drawn as digit + tie arc on the page; MIDI tracks selectable as parts (remembered part, melody scoring, selector) — `.scratch/score-fidelity/`
 
 ### Pending
 - [ ] 笛子 ornaments — parse MusicXML `<ornaments>` + render symbols; Route B syntax extension: `1[tr]` 颤音, `1[~]` 波音, `1[又]` 叠音, `1[打]` 打音, `1[*]` 花舌
