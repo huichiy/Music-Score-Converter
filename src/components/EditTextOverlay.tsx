@@ -94,6 +94,7 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
     label: '连线',
     items: [
       ['(1 2 3)', '括号内连奏'],
+      ['(5/ 5/)', '相同两音 = 延音线（只发一次声）'],
     ],
   },
   {

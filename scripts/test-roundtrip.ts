@@ -596,6 +596,11 @@ describe('OCR prompts teach the Route B format', () => {
     assertEq(`${name}: teaches &tocoda / &coda with an example line`, jumps !== undefined, true)
     const dirs = parseFromText(`Key: C   Time: 4/4\n${jumps ?? ''}`).measures.map(m => (m as MeasureArray)._direction)
     assertEq(`${name}: …and that line parses to To Coda, D.S., Coda`, dirs, ['To Coda', 'D.S.', 'Coda'])
+    // The tie line the prompt shows must read back as a tie shorter than a beat across a barline
+    const tie = p.match(/\| 1 2 3 4\/ \( 5\/ \| 5\/ \) 1 2 3 4\/ \|\|/)?.[0]
+    assertEq(`${name}: teaches the tie arc ( 5/ 5/ ) with an example line`, tie !== undefined && p.includes('( 5/ 5/ )'), true)
+    const tied = parseFromText(`Key: C   Time: 4/4\n${tie ?? ''}`).measures.map(m => (m as MeasureArray).map(n => (n.tie ? 'T' : '') + n.degree + n.type[0]).join(' '))
+    assertEq(`${name}: …and that line parses to a half-beat tie into the next bar`, tied, ['1q 2q 3q 4e 5e', 'T5e 1q 2q 3q 4e'])
     assertEq(`${name}: Key: header still forbids 1=Bb spelling`, /never write 1=Bb|不要写成 1=Bb/.test(p), true)
   }
   assertEq('jianpu: keeps 错误 sentinel rule', JIANPU_OCR_PROMPT.includes('[错误：'), true)
