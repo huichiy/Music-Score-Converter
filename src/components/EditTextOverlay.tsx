@@ -106,7 +106,9 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
       ['||&dc', 'D.C. 从头反复'],
       ['||&ds', 'D.S. 从记号反复'],
       ['||&segno', 'Segno 记号'],
-      [':|&fine', '反复结束 + Fine（dc / ds / segno 同理）'],
+      ['||&tocoda', 'To Coda（D.C. / D.S. 之后跳到 Coda）'],
+      ['||&coda', 'Coda 记号'],
+      [':|&fine', '反复结束 + Fine（dc / ds / segno / coda / tocoda 同理）'],
     ],
   },
   {

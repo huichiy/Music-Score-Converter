@@ -196,7 +196,7 @@ function serializeNote(note: NoteObject): string {
   return tok
 }
 
-// Only the directions Route B has a tag for; Coda / "To Coda" / free text have none.
+// Only the directions Route B has a tag for; free text ("rit.") has none.
 // Goes through the shared classifier so "Da Capo al Fine" is written, not dropped.
 function directionToTag(dir: string): string {
   switch (classifyDirection(dir)) {
@@ -204,6 +204,8 @@ function directionToTag(dir: string): string {
     case 'dc': return '&dc'
     case 'ds': return '&ds'
     case 'segno': return '&segno'
+    case 'coda': return '&coda'
+    case 'tocoda': return '&tocoda'
     default: return ''
   }
 }
@@ -459,7 +461,7 @@ function tupletNumberEnd(text: string, from: number): number {
 
 // Where a closing barline's direction tag (`&fine`) ends, or `from` when there is none. Only
 // the known tags belong to the barline: in `:|&mf 1 2` the `&mf` is the next bar's dynamic.
-const DIRECTION_OF_TAG: Record<string, string> = { fine: 'Fine', dc: 'D.C.', ds: 'D.S.', segno: 'Segno' }
+const DIRECTION_OF_TAG: Record<string, string> = { fine: 'Fine', dc: 'D.C.', ds: 'D.S.', segno: 'Segno', coda: 'Coda', tocoda: 'To Coda' }
 const DIRECTION_TAG_AT = /&([a-zA-Z]+)/y
 function directionTagEnd(text: string, from: number): number {
   DIRECTION_TAG_AT.lastIndex = from

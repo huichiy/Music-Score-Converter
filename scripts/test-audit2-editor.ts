@@ -246,15 +246,18 @@ describe('9. directions go through classifyDirection', () => {
   assertEq('Dal Segno', tag('Dal Segno'), '| 1 2 3 4 ||&ds | 1 2 3 4 ||')
   assertEq('Fine.', tag('Fine.'), '| 1 2 3 4 ||&fine | 1 2 3 4 ||')
   assertEq('Segno', tag('Segno'), '| 1 2 3 4 ||&segno | 1 2 3 4 ||')
-  assertEq('Coda has no syntax', tag('Coda'), '| 1 2 3 4 | 1 2 3 4 ||')
+  assertEq('Coda', tag('Coda'), '| 1 2 3 4 ||&coda | 1 2 3 4 ||')
+  assertEq('To Coda', tag('To Coda'), '| 1 2 3 4 ||&tocoda | 1 2 3 4 ||')
+  assertEq('To Coda', tag('to coda'), '| 1 2 3 4 ||&tocoda | 1 2 3 4 ||')
   assertEq('free text has no syntax', tag('rit.'), '| 1 2 3 4 | 1 2 3 4 ||')
   assertEq('||&segno parses to Segno', (ms('| 1 2 3 4 ||&segno')[0] as MeasureArray)._direction, 'Segno')
   assertEq('||&fine, ||&dc, ||&ds still parse', ['fine', 'dc', 'ds'].map(t => (ms(`| 1 ||&${t}`)[0] as MeasureArray)._direction), ['Fine', 'D.C.', 'D.S.'])
-  assertEq('an unknown tag is just a double bar', (ms('| 1 ||&coda')[0] as MeasureArray)._direction, '')
+  assertEq('||&coda / ||&tocoda parse to Coda / To Coda', ['coda', 'tocoda'].map(t => (ms(`| 1 ||&${t}`)[0] as MeasureArray)._direction), ['Coda', 'To Coda'])
+  assertEq('an unknown tag is just a double bar', (ms('| 1 ||&xyz')[0] as MeasureArray)._direction, '')
 })
 
 describe('10. repeat end + direction on one measure', () => {
-  for (const [dir, tag] of [['Fine', 'fine'], ['D.C.', 'dc'], ['D.S.', 'ds'], ['Segno', 'segno']] as const) {
+  for (const [dir, tag] of [['Fine', 'fine'], ['D.C.', 'dc'], ['D.S.', 'ds'], ['Segno', 'segno'], ['Coda', 'coda'], ['To Coda', 'tocoda']] as const) {
     const text = bodyOf([bar({ _repeatEnd: true, _direction: dir }), bar()])
     assertEq(`write :|&${tag}`, text, `| 1 2 3 4 :|&${tag} | 1 2 3 4 ||`)
     const back = ms(text)[0] as MeasureArray
@@ -494,6 +497,24 @@ describe('Key change 1=X: transposition', () => {
   const fromFile: Measure[] = [bar(), bar({ _key: 'D' })]
   assertEq('C → G moves the key change D → A', read(transposeNoteObjects(typed, 'C', 'G')), [null, 'A'])
   assertEq('…the same as one that came from a file', read(transposeNoteObjects(typed, 'C', 'G')), read(transposeNoteObjects(fromFile, 'C', 'G')))
+})
+
+describe('Coda / To Coda: a D.S. al Coda piece survives 应用', () => {
+  const words = (t: string) => `<direction><direction-type><words>${t}</words></direction-type></direction>`
+  const pn = (step: string) => `<note><pitch><step>${step}</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>`
+  const xml = `<score-partwise><part-list><score-part id="P1"><part-name>x</part-name></score-part></part-list><part id="P1">
+    <measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${words('Segno')}${pn('C')}</measure>
+    <measure number="2">${words('To Coda')}${pn('D')}</measure>
+    <measure number="3">${words('D.S. al Coda')}${pn('E')}</measure>
+    <measure number="4"><direction><direction-type><coda/></direction-type></direction>${pn('F')}</measure>
+  </part></score-partwise>`
+  const fromXml = parseXMLToNoteObjects(new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document)
+  const dirs = (m: Measure[]) => (m as MeasureArray[]).map(x => x._direction)
+  const back = parseFromText(serializeToText(fromXml, 'C', '4/4', '', ''), 'C', '4/4', '', '')
+  assertEq('MusicXML: Segno, To Coda, D.S. and Coda come back on their measures', dirs(back.measures), ['Segno', 'To Coda', 'D.S.', 'Coda'])
+  assertEq('…and playback goes the same way round: 0 1 2 0 1 3', expandRepeats(back.measures).map(e => e.measureIdx), [0, 1, 2, 0, 1, 3])
+  assertEq('typed &coda / &tocoda with a repeat end', dirs(ms('| 1 :|&tocoda | 2 ||&coda')), ['To Coda', 'Coda'])
+  assertEq('positions around ||&coda', positionsAgree('| 1 2 ||&tocoda | 3 4 ||&coda'), true)
 })
 
 // ============================================================================
