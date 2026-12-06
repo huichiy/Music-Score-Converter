@@ -6,6 +6,7 @@
 // Self-contained on purpose: scripts/test-roundtrip.ts keeps its helpers private.
 
 import { parseFromText } from '../src/lib/editor'
+import { parseABC } from '../src/lib/abcParser'
 import { expandRepeats, buildPlaybackEvents, nearestNoteStart } from '../src/lib/playback'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
@@ -323,6 +324,35 @@ describe('4c. Third endings: a bracket plays as many passes as its highest endin
 
   assertEq('Route B text: {1} {2} {3} play three times',
     order(parseFromText('Key: C   Time: 4/4\n|: 1 1 1 1 | {1} 2 2 2 2 :| {2} 3 3 3 3 | {3} 4 4 4 4 |').measures), [0, 1, 0, 2, 0, 3])
+
+  // A shared ending "1, 2" is read as {1}: the pass with no ending of its own takes
+  // the nearest lower one, so `{1} {3}` plays {1}, {1}, {3}
+  const shared: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 3 }), m1(4),
+  ]
+  assertEq('{1} {3} (no {2}): pass 2 replays {1}', order(shared), [0, 1, 0, 1, 0, 2, 3])
+  const sharedFour: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 4 }), m1(5),
+  ]
+  assertEq('{1} {4} ("1, 2, 3" then "4"): four passes', order(sharedFour), [0, 1, 0, 1, 0, 1, 0, 2, 3])
+  assertEq('ABC |1,2 … :|3 plays three passes and what follows',
+    order(parseABC('X:1\nM:4/4\nL:1/4\nK:C\n|: CCCC |1,2 DDDD :|3 EEEE || FFFF |]', 'x.abc').measures), [0, 1, 0, 1, 0, 2, 3])
+  assertEq('a lone {1} is still played once (no second pass through it)',
+    order([m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3)]), [0, 1, 0, 2])
+
+  // An absurd ending number from a file: at most MAX_PASSES (8) passes
+  const huge: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 99999999 }), m1(4), m1(5), m1(6),
+  ]
+  assertEq('{99999999}: capped at 8 passes, then the piece goes on', order(huge),
+    [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 3, 4, 5])
+
+  // To Coda after the D.C. jumps from the {3} ending's bar
+  const coda: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, { _volta: 3, _direction: 'To Coda' }),
+    m1(5, dir('D.C. al Coda')), m1(6, dir('Coda')),
+  ]
+  assertEq('To Coda on the {3}: ignored on the way down, taken after D.C.', order(coda), [0, 1, 0, 2, 0, 3, 4, 0, 3, 5])
 })
 
 describe('8. nearestNoteStart: a note that sounds twice seeks to the closer occurrence', () => {
