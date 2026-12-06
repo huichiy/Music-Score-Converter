@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import type { Midi } from '@tonejs/midi'
 import type { Measure, NoteObject } from '@/types/score'
 import { loadMeasuresPerLine } from '@/lib/layoutPrefs'
+import type { PartSource } from '@/lib/scoreFile'
 
 // What a finished load (or a part change, or text import) replaces. Applied in one `set`,
 // so no subscriber ever sees the new measures next to the old part list or key.
@@ -9,13 +9,14 @@ type ScoreCore = Pick<ScoreStore,
   'originalMeasures' | 'originalKeyStr' | 'originalTimeStr' | 'originalTitleStr' | 'originalTempoStr' |
   'currentMeasures' | 'currentKeyStr' | 'transposeKey'>
 export type ScorePatch = ScoreCore & Partial<Pick<ScoreStore,
-  'currentFile' | 'parsedXmlDoc' | 'parsedMidi' | 'partNames' | 'selectedPartIdx' | 'showPartSelector' | 'showAutoDetect' | 'matchedMyPart'>>
+  'currentFile' | 'partSource' | 'partNames' | 'selectedPartIdx' | 'showPartSelector' | 'showAutoDetect' | 'matchedMyPart'>>
 
 interface ScoreStore {
   // File
   currentFile: File | null
-  parsedXmlDoc: Document | null
-  parsedMidi: Midi | null   // a multi-part MIDI file as read, so a part change need not read it again
+  // The file as already parsed (MusicXML document, or a MIDI file with several parts), so a part
+  // change need not read it again; null when there is no other part to change to
+  partSource: PartSource | null
 
   // Score state (mirrors old state.* globals)
   originalMeasures: Measure[] | null
@@ -60,7 +61,6 @@ interface ScoreStore {
 
   // Actions
   setCurrentFile: (file: File | null) => void
-  setParsedXmlDoc: (doc: Document | null) => void
   setOriginal: (
     measures: Measure[],
     keyStr: string,
@@ -94,8 +94,7 @@ interface ScoreStore {
 
 const initialState = {
   currentFile: null,
-  parsedXmlDoc: null,
-  parsedMidi: null,
+  partSource: null,
   originalMeasures: null,
   originalKeyStr: 'C',
   originalTimeStr: '4/4',
@@ -129,7 +128,6 @@ export const useScoreStore = create<ScoreStore>()((set) => ({
   ...initialState,
 
   setCurrentFile: (file) => set({ currentFile: file }),
-  setParsedXmlDoc: (doc) => set({ parsedXmlDoc: doc }),
   setOriginal: (measures, keyStr, timeStr, titleStr, tempoStr) =>
     set({ originalMeasures: measures, originalKeyStr: keyStr, originalTimeStr: timeStr, originalTitleStr: titleStr, originalTempoStr: tempoStr }),
   setCurrent: (measures, keyStr) => set({ currentMeasures: measures, currentKeyStr: keyStr }),

@@ -250,10 +250,22 @@ export function parseMidiPart(midi: Midi, partIdx: number, fileName: string): Pa
 // ── The whole file ───────────────────────────────────────────
 
 /** Everything a successfully read file contributes to the store. */
+/**
+ * What a part change re-reads parts from, as already parsed: a MusicXML document, or a MIDI file
+ * with several parts. Null for a file with one part to show (ABC, a one-track MIDI, text).
+ */
+export type PartSource = { kind: 'xml'; doc: Document } | { kind: 'midi'; midi: Midi }
+
+/** One part of a file already parsed, whichever kind it is; throws like parseXmlPart / parseMidiPart. */
+export function parseSourcePart(source: PartSource, partIdx: number, fileName: string, parse: XmlParser): ParsedPart {
+  return source.kind === 'midi'
+    ? parseMidiPart(source.midi, partIdx, fileName)
+    : parseXmlPart(source.doc, partIdx, fileName, parse)
+}
+
 export interface LoadedScore extends ParsedPart {
   file: File
-  xmlDoc: Document | null
-  midi: Midi | null   // kept when a MIDI file has several parts, so a part change need not read the file again
+  partSource: PartSource | null
   partNames: string[]
   selectedPartIdx: number
   matchedMyPart: boolean
@@ -321,8 +333,7 @@ async function loadXmlScore(file: File, isMxl: boolean, parse: XmlParser): Promi
   return {
     ...part,
     file,
-    xmlDoc,
-    midi: null,
+    partSource: { kind: 'xml', doc: xmlDoc },
     partNames: names,
     selectedPartIdx,
     matchedMyPart: mine !== -1,
@@ -360,8 +371,7 @@ async function loadMidiScore(file: File, readMidi: MidiReader): Promise<LoadedSc
   return {
     ...part,
     file,
-    xmlDoc: null,
-    midi: several ? midi : null,
+    partSource: several ? { kind: 'midi', midi } : null,
     partNames: several ? names : ['自动'],
     selectedPartIdx,
     matchedMyPart: several && mine !== -1,
@@ -380,8 +390,7 @@ async function loadAbcScore(file: File): Promise<LoadedScore> {
     timeStr: parsed.timeStr,
     tempoStr: parsed.tempoStr,
     titleStr: titleOrFileName(parsed.titleStr, file.name),
-    xmlDoc: null,
-    midi: null,
+    partSource: null,
     partNames: ['—'],
     selectedPartIdx: 0,
     matchedMyPart: false,
