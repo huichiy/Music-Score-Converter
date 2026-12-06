@@ -264,7 +264,13 @@ suite('loadScoreFile: MIDI parts', async () => {
   })
 
   const noName = await read(midiFile((m) => { addTrack(m, '', [60, 62]); addTrack(m, '', [64, 65]) }))
-  assertEq('an unnamed track takes its instrument name', noName.partNames, ['acoustic grand piano', 'acoustic grand piano'])
+  assertEq('unnamed tracks take their instrument name, a shared one told apart by track number', noName.partNames, ['acoustic grand piano (音轨 1)', 'acoustic grand piano (音轨 2)'])
+  const slots = await read(midiFile((m) => { addTrack(m, 'Track 1', [60]); addTrack(m, 'Track 1', [64]); addTrack(m, 'Flute', [72]) }))
+  assertEq('a shared slot name becomes 音轨 N, still never remembered', slots.partNames, ['音轨 1', '音轨 2', 'Flute'])
+  await withMyPart('acoustic grand piano (音轨 2)', async () => {
+    const r = await read(midiFile((m) => { addTrack(m, '', [60, 62]); addTrack(m, '', [64, 65]) }))
+    assertEq('the remembered one of two same-named tracks is the one picked', [r.selectedPartIdx, r.matchedMyPart], [1, true])
+  })
 
   await withMyPart('大提琴', async () => {
     const r = await read(midiFile(ensemble))

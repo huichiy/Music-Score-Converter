@@ -421,6 +421,12 @@ describe('MIDI: track and title text', () => {
   assertEq('GBK bytes read back as the name', decodeMidiText('\u00d6\u00d0\u00c8\u00ee'), '中阮')
   assertEq('ASCII and already-decoded text stay', [decodeMidiText('Flute 1'), decodeMidiText('中阮')], ['Flute 1', '中阮'])
   assertEq('bytes that are no encoding stay', decodeMidiText('\u00ff\u00fe'), '\u00ff\u00fe')
+  assertEq('traditional GBK (揚 has an ASCII trail byte) and a lone 笙 read back', [decodeMidiText('\u0093P\u00c7\u00d9'), decodeMidiText('\u00f3\u00cf')], ['揚琴', '笙'])
+  // Latin-1 names: as GBK they would become "Fl鹴e", "F黵 Elise", "Clarinette en Si b閙ol", "Introdu" + one Han character
+  assertEq('Latin-1 names are never read as GBK',
+    ['Fl\u00fbte', 'F\u00fcr Elise', 'Clarinette en Si b\u00e9mol', 'Introdu\u00e7\u00e3o', 'Kontraba\u00df'].map(decodeMidiText),
+    ['Fl\u00fbte', 'F\u00fcr Elise', 'Clarinette en Si b\u00e9mol', 'Introdu\u00e7\u00e3o', 'Kontraba\u00df'])
+  assertEq('a UTF-8 accented name reads back', decodeMidiText('Fl\u00c3\u00bbte'), 'Flûte')
 })
 
 describe('MIDI: reading a chosen track', () => {

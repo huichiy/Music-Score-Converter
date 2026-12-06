@@ -346,7 +346,13 @@ async function loadMidiScore(file: File, readMidi: MidiReader): Promise<LoadedSc
     const scores = parts.map((p) => melodyScore(p.name, p.noteCount, p.pitchSum))
     selectedPartIdx = scores.indexOf(Math.max(...scores))
   }
-  const part = parseMidiPart(midi, selectedPartIdx, file.name)
+  let part: ParsedPart
+  try {
+    part = parseMidiPart(midi, selectedPartIdx, file.name)
+  } catch (err) {
+    // A track it could not follow is a file it could not read; don't show a raw exception
+    throw err instanceof ScoreFileError ? err : new ScoreFileError('MIDI 文件无法读取')
+  }
   const several = parts.length > 1
   return {
     ...part,
