@@ -273,7 +273,6 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **Single melody line only** | Chord voices and harmony notes are intentionally folded into stacked chord notes; full multi-voice rendering is not yet supported |
 | **MIDI triplets approximate** | MIDI has no semantic triplet encoding; durations are snapped to nearest binary value |
 | **MIDI key detection** | Relies on the key signature event in the MIDI header; files exported without this metadata default to C major |
-| **Third endings** | Playback follows first / second endings, D.C., D.S., Fine and To Coda → Coda; a third ending is drawn but not followed |
 | **Flute-specific ornaments** | 颤音 / 波音 / 叠音 / 打音 / 花舌 etc. are intentionally not rendered — most are inferred by performers from context |
 
 ---
@@ -476,7 +475,6 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 | **单旋律线** | 和弦折叠为垂直堆叠，完整多声部尚未支持 |
 | **MIDI 三连音近似** | MIDI 无三连音语义，时值对齐至最近二进制 |
 | **MIDI 调号依赖文件头** | 无调号元数据时默认 C 大调 |
-| **第三结尾** | 播放会走第一、第二结尾、D.C.、D.S.、Fine 和 To Coda → Coda；第三结尾只画不执行 |
 | **暂不支持笛子专属技巧** | 颤音 / 波音 / 叠音 / 打音 / 花舌等暂不渲染——演奏者按语境补 |
 
 ---

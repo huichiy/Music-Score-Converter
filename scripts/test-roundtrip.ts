@@ -695,13 +695,14 @@ describe('expandRepeats: repeats and voltas unroll into a linear measure list', 
   ]
   assertEq('multi-measure volta', idxs(multiVolta), [0, 1, 2, 0, 3])
 
-  // volta 3 never matches either pass → skipped (documented v1 limitation)
+  // {1} then {3} with no {2} (an import's shared "1, 2" ending): three passes,
+  // pass 2 takes the nearest lower ending
   const volta3: Measure[] = [
     measure([note({ degree: 1 })], { _repeatStart: true }),
     measure([note({ degree: 2 })], { _volta: 1, _repeatEnd: true }),
     measure([note({ degree: 3 })], { _volta: 3 }),
   ]
-  assertEq('volta 3 is skipped', idxs(volta3), [0, 1, 0])
+  assertEq('volta 3 after {1}: {1}, {1}, {3}', idxs(volta3), [0, 1, 0, 1, 0, 2])
 
   // multiRest blocks pass through
   const withMultiRest: Measure[] = [
