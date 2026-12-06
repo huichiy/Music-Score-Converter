@@ -591,6 +591,11 @@ describe('OCR prompts teach the Route B format', () => {
     assertEq(`${name}: teaches the 1=D key change with an example line`, shown !== undefined, true)
     const keyed = parseFromText(`Key: C   Time: 4/4\n${shown ?? ''}`).measures.map(m => (m as MeasureArray)._key ?? null)
     assertEq(`${name}: …and that line parses to a key change on measure 2`, keyed.slice(0, 2), [null, 'D'])
+    // The jump-sign line the prompt shows must read back as To Coda / D.S. / Coda markings
+    const jumps = p.match(/\| 1 2 3 4 \|\|&tocoda [^\n]*?\|\|&coda/)?.[0]
+    assertEq(`${name}: teaches &tocoda / &coda with an example line`, jumps !== undefined, true)
+    const dirs = parseFromText(`Key: C   Time: 4/4\n${jumps ?? ''}`).measures.map(m => (m as MeasureArray)._direction)
+    assertEq(`${name}: …and that line parses to To Coda, D.S., Coda`, dirs, ['To Coda', 'D.S.', 'Coda'])
     assertEq(`${name}: Key: header still forbids 1=Bb spelling`, /never write 1=Bb|不要写成 1=Bb/.test(p), true)
   }
   assertEq('jianpu: keeps 错误 sentinel rule', JIANPU_OCR_PROMPT.includes('[错误：'), true)

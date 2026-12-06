@@ -214,6 +214,57 @@ describe('4. D.C. / D.S. / Fine', () => {
   assertEq('events follow the D.C. performance order', build(ms).map((e) => e.midi), [60, 62, 64, 60, 62])
 })
 
+describe('4b. To Coda / Coda', () => {
+  const dir = (d: string) => ({ _direction: d })
+  // A(0) B(1: To Coda) C(2: D.S. al Coda) D(3: Coda), Segno on A
+  const piece: Measure[] = [m1(1, dir('Segno')), m1(2, dir('To Coda')), m1(3, dir('D.S. al Coda')), m1(4, dir('Coda'))]
+  assertEq('To Coda is ignored the first time through, followed after D.S.', order(piece), [0, 1, 2, 0, 1, 3])
+
+  const dc: Measure[] = [m1(1), m1(2, dir('To Coda')), m1(3, dir('D.C. al Coda')), m1(4, dir('Coda'))]
+  assertEq('…and after D.C.', order(dc), [0, 1, 2, 0, 1, 3])
+
+  const more: Measure[] = [...piece, m1(5)]
+  assertEq('the Coda plays on to the end of the score', order(more), [0, 1, 2, 0, 1, 3, 4])
+
+  const noCoda: Measure[] = [m1(1), m1(2, dir('To Coda')), m1(3, dir('D.C.')), m1(4)]
+  assertEq('a To Coda with no Coda after it plays on to the end', order(noCoda), [0, 1, 2, 0, 1, 2, 3])
+
+  const codaBefore: Measure[] = [m1(1, dir('Coda')), m1(2, dir('To Coda')), m1(3, dir('D.C.')), m1(4)]
+  assertEq('only a Coda AFTER the To Coda counts', order(codaBefore), [0, 1, 2, 0, 1, 2, 3])
+
+  const noJump: Measure[] = [m1(1), m1(2, dir('To Coda')), m1(3), m1(4, dir('Coda'))]
+  assertEq('with no D.C. / D.S. nothing jumps', order(noJump), [0, 1, 2, 3])
+
+  const withFine: Measure[] = [m1(1), m1(2, dir('To Coda')), m1(3, dir('Fine')), m1(4, dir('D.C.')), m1(5, dir('Coda'))]
+  assertEq('a Fine before the To Coda is not reached: To Coda leaves first', order(withFine), [0, 1, 2, 3, 0, 1, 4])
+
+  const repeated: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _repeatEnd: true, _direction: 'To Coda' }), m1(3, dir('D.C.')), m1(4, dir('Coda')),
+  ]
+  assertEq('repeats are not retaken before the Coda jump', order(repeated), [0, 1, 0, 1, 2, 0, 1, 3])
+
+  // |: A {1}B :| {2}C(To Coda) D.S. … the To Coda on the last ending is still followed
+  const inVolta: Measure[] = [
+    m1(1, { _repeatStart: true, _direction: 'Segno' }), m1(2, { _volta: 1, _repeatEnd: true }),
+    m1(3, { _volta: 2, _direction: 'To Coda' }), m1(4, dir('D.S. al Coda')), m1(5, dir('Coda')),
+  ]
+  assertEq('a To Coda on the last volta ending: jumps after D.S.', order(inVolta), [0, 1, 0, 2, 3, 0, 2, 4])
+
+  const twice: Measure[] = [
+    m1(1), m1(2, dir('To Coda')), m1(3, dir('D.C.')), m1(4, dir('Coda')), m1(5, dir('To Coda')), m1(6), m1(7, dir('Coda')),
+  ]
+  assertEq('one Coda jump per performance: a To Coda inside the Coda is ignored', order(twice), [0, 1, 2, 0, 1, 3, 4, 5, 6])
+
+  const fineInCoda: Measure[] = [m1(1), m1(2, dir('To Coda')), m1(3, dir('D.C.')), m1(4, dir('Coda')), m1(5, dir('Fine')), m1(6)]
+  assertEq('a Fine inside the Coda still ends the piece', order(fineInCoda), [0, 1, 2, 0, 1, 3, 4])
+
+  assertEq('Route B text: &tocoda / &coda drive the jump',
+    order(parseFromText('Key: C   Time: 4/4\n| 1 1 1 1 | 2 2 2 2 ||&tocoda | 3 3 3 3 ||&dc | 4 4 4 4 ||&coda').measures), [0, 1, 2, 0, 1, 3])
+
+  const events: Measure[] = piece
+  assertEq('events follow it too', build(events).map((e) => e.measureIdx), [0, 1, 2, 0, 1, 3])
+})
+
 describe('8. nearestNoteStart: a note that sounds twice seeks to the closer occurrence', () => {
   // |: A B :|  → A B A B ; each note sounds at 0/2 (A) and 1/3 (B)
   const ms: Measure[] = [m1(1, { _repeatStart: true }), m1(2, { _repeatEnd: true })]

@@ -44,6 +44,7 @@ Key 行只写调名字母（C、G、Bb、F#），不要写成 1=Bb、♭B 或 B�
 - 三连音：~3 后跟 3 个音，如 ~3 1/ 2/ 3/；组里的音数不是 N 时（如三连音只写了 2 个音）写成 ~3:2，冒号后是组里实际的音数
 - 中途变拍号：小节开头 @3/4
 - 中途变调：谱面在某小节前印出 1=D 时，在那个小节的开头写 1=D，如 | 1 2 3 4 | 1=D 1 2 3 4 |（调名写法同 Key 行；第一小节的调写在 Key 行，不要重复写；调没变就不要写）
+- 跳转记号：Fine / D.C. / D.S. / Segno / To Coda / Coda 写在所在小节的结束小节线上：||&fine ||&dc ||&ds ||&segno ||&tocoda ||&coda（反复结束的小节线写 :|&tocoda）。D.S. al Coda 的谱要写出 To Coda 和 Coda 两处，如 | 1 2 3 4 ||&tocoda | 5 6 7 1 ||&ds | 1 2 3 4 ||&coda
 - 表情：1[>] 重音，1[.] 顿音，1[$] 延长号
 - 倚音：1[2]（2 是装饰音）
 
@@ -91,6 +92,7 @@ Write these only when present in the image:
 - Triplet: ~3 followed by three notes, e.g. ~3 1/ 2/ 3/; when the group holds a different number of notes than N (a triplet written with only 2 notes), write ~3:2 — the number after the colon is the actual note count
 - Mid-piece time signature change: @3/4 at measure start
 - Mid-piece key change: where the key signature changes before a measure, write 1= and the new major key at the start of that measure (two sharps = 1=D), e.g. | 1 2 3 4 | 1=D 1 2 3 4 |, and number every note from there on relative to the new key (same key spelling as the Key line; the first measure's key belongs on the Key line, never repeat it; write nothing when the key does not change)
+- Jump signs: Fine / D.C. / D.S. / Segno / To Coda / Coda go on the closing barline of the measure that carries them: ||&fine ||&dc ||&ds ||&segno ||&tocoda ||&coda (on a repeat end, :|&tocoda). A D.S. al Coda page needs both the To Coda and the Coda, e.g. | 1 2 3 4 ||&tocoda | 5 6 7 1 ||&ds | 1 2 3 4 ||&coda
 - Articulations: 1[>] accent, 1[.] staccato, 1[$] fermata
 - Grace notes: 1[2]
 
