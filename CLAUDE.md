@@ -48,7 +48,7 @@ Music-Score-Converter/
 │   ├── test-audit2-abc.ts           — audit 2: ABC tempo, endings, (p:q:r, ties, Z/X rests, pickup, `/0` and huge lengths
 │   ├── test-audit2-renderer.ts      — audit 2: drawing positions read back out of the SVG string
 │   ├── test-audit2-editor.ts        — audit 2: Route B parse/serialize, `editedNote`, markings before barlines
-│   ├── test-audit2-app.ts           — audit 2: `scoreFile.ts` (friendly errors, titles, part key fallback, transpose options)
+│   ├── test-audit2-app.ts           — audit 2: `scoreFile.ts` (friendly errors, titles, part key fallback, transpose options), score-fidelity acceptance (tests/fidelity_* → text editor → 应用: measures, SVG, playback unchanged)
 │   └── test-audit2-ocr.ts           — audit 2: model ids, request bodies, error wording, timeout, Worker cap, merge/normalize, prompts (no network)
 ├── scripts/screenshots.mjs          — README screenshot capture (Playwright, dev server on :7790)
 ├── worker/                          — Optional Cloudflare Worker (OCR proxy)
@@ -101,7 +101,7 @@ Music-Score-Converter/
 │   ├── store/scoreStore.ts          — Zustand global state (`commitScore` = one-`set` load)
 │   └── types/score.ts               — NoteObject, MeasureArray, ChordNote, Articulation, GraceNote, `isUnpitched`
 ├── js/                              — LEGACY pre-React vanilla app (tracked for history, NOT built or served — src/ is truth; js/config.js is gitignored)
-├── tests/                           — Manual test fixtures: test_scale.mid, test_score.mxl, test_articulations.xml (notations-import verification)
+├── tests/                           — Manual test fixtures: test_scale.mid, test_score.mxl, test_articulations.xml (notations-import verification); `fidelity_*.xml` / `.abc` are also read by test-audit2-app.ts (score-fidelity round-trip acceptance)
 ├── .github/workflows/deploy.yml     — Pages auto-deploy, injects VITE_OCR_WORKER_URL
 ├── index.html
 ├── package.json

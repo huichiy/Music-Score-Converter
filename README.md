@@ -274,6 +274,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **MIDI triplets approximate** | MIDI has no semantic triplet encoding; durations are snapped to nearest binary value |
 | **MIDI key detection** | Relies on the key signature event in the MIDI header; files exported without this metadata default to C major |
 | **Flute-specific ornaments** | 颤音 / 波音 / 叠音 / 打音 / 花舌 etc. are intentionally not rendered — most are inferred by performers from context |
+| **Text editor keeps the notes, not every printed word** | Pressing 应用 changes no pitch, length or playback order, but free-text directions (rit.) are dropped, "D.S. al Coda" prints as "D.S.", and a slur that starts or ends between two tied notes is dropped — see `docs/JIANPU_FORMAT.md` |
 
 ---
 
@@ -476,6 +477,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 | **MIDI 三连音近似** | MIDI 无三连音语义，时值对齐至最近二进制 |
 | **MIDI 调号依赖文件头** | 无调号元数据时默认 C 大调 |
 | **暂不支持笛子专属技巧** | 颤音 / 波音 / 叠音 / 打音 / 花舌等暂不渲染——演奏者按语境补 |
+| **文本编辑器只保证音符不变** | 按「应用」不会改音高、时值和播放顺序，但自由方向文字（rit.）会丢，「D.S. al Coda」会印成「D.S.」，在延音线两个音之间开始或结束的连线会丢——详见 `docs/JIANPU_FORMAT.md` |
 
 ---
 
