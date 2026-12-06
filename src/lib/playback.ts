@@ -23,9 +23,12 @@ export interface ExpandedEntry { measureIdx: number }
  * Unroll `|:` / `:|` repeats, `{N}` voltas and a D.C. / D.S. jump into
  * performance order.
  *
- * Two passes per repeat section. On pass 1 only measures with `_volta === 1`
- * (or no volta) play; on pass 2 only `_volta === 2` (or no volta). `_volta >= 3`
- * therefore never plays — a documented v1 limitation.
+ * A repeat section is played as many times as the highest ending number in the
+ * bracket that closes it, and at least twice. On pass k only measures with
+ * `_volta === k` (or no volta) play, so `{1} {2} {3}` plays three passes, each
+ * with its own ending. A `:|` sends a pass back; so does the end of pass k's
+ * ending (k >= 2) when the bracket has a later ending, because Route B writes
+ * `:|` on the `{1}` bar only.
  *
  * A `:|` with no `|:` of its own repeats from the end of the previous repeated
  * section (from the start of the score when there was none), which is standard
@@ -35,7 +38,7 @@ export interface ExpandedEntry { measureIdx: number }
  * `_direction` is "D.C." the performance goes back to measure 0; "D.S." goes
  * back to the nearest "Segno" (to measure 0 when there is none). Afterwards
  * repeats are NOT taken again, only the last ending of each volta bracket
- * plays, and a "Fine" measure ends the piece (Fine is ignored on the way down).
+ * (a `{3}` when there is one) plays, and a "Fine" measure ends the piece (Fine is ignored on the way down).
  * Only one jump happens per performance.
  *
  * To Coda: only after that jump, at the end of a "To Coda" measure the performance
@@ -72,6 +75,10 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
     s = e + 1
   }
 
+  // Passes through the repeat section that a measure of a bracket closes: the
+  // bracket's highest ending number, never fewer than two.
+  const passesAt = (idx: number): number => Math.max(2, lastVolta[idx] ?? 0)
+
   // D.S. target: the nearest Segno at or before the jump, else any Segno, else the start (= D.C.)
   const segnoFor = (from: number): number => {
     for (let k = from; k >= 0; k--) {
@@ -95,10 +102,10 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
     const arr = arrOf(i)
     const volta = arr?._volta
 
-    // Pass 2 has walked past its section (the `:|` measure and the second
-    // ending are behind us): start over from here, so a later `:|` with no `|:`
-    // repeats from THIS measure and a later `{1}` is a pass-1 ending again.
-    if (!afterJump && pass === 2 && i > sectionEnd && volta !== 2) {
+    // A later pass has walked past its section (the `:|` measure and the ending
+    // of this pass are behind us): start over from here, so a later `:|` with no
+    // `|:` repeats from THIS measure and a later `{1}` is a pass-1 ending again.
+    if (!afterJump && pass >= 2 && i > sectionEnd && volta !== pass) {
       sectionStart = i
       pass = 1
     }
@@ -116,8 +123,11 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
 
     out.push({ measureIdx: i })
 
-    if (!afterJump && arr?._repeatEnd && pass === 1) {
-      pass = 2
+    // Back to the section start for the next pass: at a `:|`, or at the last measure
+    // of this pass's ending when the bracket still has a later ending to play.
+    const endsPass = arr?._repeatEnd || (pass >= 2 && volta === pass && voltaOf(i + 1) !== pass)
+    if (!afterJump && endsPass && pass < passesAt(i)) {
+      pass++
       sectionEnd = i
       i = sectionStart
       justJumped = true
