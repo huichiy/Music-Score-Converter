@@ -12,8 +12,9 @@ export function cleanTitle(title: string): string {
   return title.replace(/\s+/g, ' ').trim()
 }
 
-// "G", "Bb", "B♭", "F♯", and the printed forms "1=G", "♭B", "bB", "#F"
-function readKey(s: string): string | undefined {
+// "G", "Bb", "B♭", "F♯", and the printed forms "1=G", "♭B", "bB", "#F". Also reads the `1=X`
+// key-change token in the body (editor.ts), so a key is spelled the same in both places.
+export function readKey(s: string): string | undefined {
   const m = s.match(/^\s*(?:1\s*=\s*)?([b♭#♯]?)\s*([A-G])([b♭#♯]?)/)
   if (!m) return undefined
   const acc = m[1] || m[3]

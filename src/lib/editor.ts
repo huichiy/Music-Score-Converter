@@ -4,7 +4,7 @@ import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, restRunStart, tup
 import { classifyDirection } from './directions'
 import { barBeatsOf } from './meter'
 import { slurPairs } from './slurs'
-import { cleanTitle, parseHeaderLine } from './textHeader'
+import { cleanTitle, parseHeaderLine, readKey } from './textHeader'
 
 // Compute renderer's origIdx for each measure index in the parsed array.
 // Mirrors collapseRestRuns + the per-measure origIdx incrementing in renderer.ts.
@@ -257,11 +257,14 @@ export function serializeToText(
     const m = measure as MeasureArray
     body += m._repeatStart ? '|: ' : '| '
 
-    // v3 measure-head markers, fixed order: {N} → @N/M → &dyn → wedge
-    // (a mid-piece key change `_key` has no Route B syntax yet, so it is not
-    // written out; the header `Key:` is the only key the text can express)
+    // v3 measure-head markers, fixed order: {N} → 1=X → @N/M → &dyn → wedge
+    // (`1=X` is the mid-piece key change `_key`; never on the first measure, the
+    // header `Key:` covers it)
     if (m._volta !== undefined) {
       body += `{${m._volta}} `
+    }
+    if (m._key) {
+      body += `1=${m._key} `
     }
     if (m._timeSig) {
       body += `@${m._timeSig} `
@@ -421,7 +424,10 @@ const NOTE_OCTAVE = "(?:'+|,+)"
 const NOTE_SRC = `(?:[#b]?[0-7]${NOTE_OCTAVE}?(?::[#b]?[1-7]${NOTE_OCTAVE}?)*|[Xx])${NOTE_SUFFIX}`
 const NOTE_AT = new RegExp(NOTE_SRC, 'y')
 const X_NOTE = new RegExp(`^[Xx](${NOTE_SUFFIX})$`)
+const KEY_CHANGE_TOK = /^1\s*=/
 const VOLTA_AT = /\{\d+\}/y
+// A key change `1=D` (spellings of the header's `Key:`, spaces around `=` allowed)
+const KEY_CHANGE_AT = /1\s*=\s*[b♭#♯]?[A-G][b♭#♯]?/y
 
 /**
  * A chunk that is ENTIRELY notes written without spaces (`1234`, `1/2/`, `#1b2'`), cut into
@@ -508,6 +514,17 @@ function tokenize(text: string, offset: number = 0): TokenWithPos[] {
       if (vm) {
         push(vm[0], i, i + vm[0].length)
         i += vm[0].length
+        continue
+      }
+    }
+
+    // Key change 1=X is a token of its own even when notes are glued to it: `1=D1 2 3 4`
+    if (ch === '1') {
+      KEY_CHANGE_AT.lastIndex = i
+      const km = KEY_CHANGE_AT.exec(text)
+      if (km) {
+        push(km[0], i, i + km[0].length)
+        i += km[0].length
         continue
       }
     }
@@ -843,12 +860,13 @@ export function parseFromText(
       if (current && current.length > 0) measures.push(current)
       else head = current
       const spansEvery = !!head && (head._volta !== undefined || !!head._wedge)
-      const marksFirst = !!head && (head._repeatStart || !!head._timeSig || !!head._dynamic)
+      const marksFirst = !!head && (head._repeatStart || !!head._timeSig || !!head._dynamic || !!head._key)
       if (head && (spansEvery || marksFirst)) {
         const first = wholeRestMeasure()
         if (head._repeatStart) first._repeatStart = true
         if (head._timeSig) first._timeSig = head._timeSig
         if (head._dynamic) first._dynamic = head._dynamic
+        if (head._key) first._key = head._key
         if (head._volta !== undefined) first._volta = head._volta
         if (head._wedge) first._wedge = head._wedge
         measures.push(first)
@@ -911,6 +929,16 @@ export function parseFromText(
     if (voltaM) {
       if (!current) current = freshMeasure()
       current._volta = parseInt(voltaM[1])
+      continue
+    }
+
+    // Key change 1=X: from this measure on (a bar with no notes yet takes it, like the markings above)
+    if (KEY_CHANGE_TOK.test(tok)) {
+      const k = readKey(tok)
+      if (k) {
+        if (!current) current = freshMeasure()
+        current._key = k
+      }
       continue
     }
 
@@ -987,6 +1015,17 @@ export function parseFromText(
   }
 
   if (current && current.length > 0) measures.push(current)
+
+  // Key changes: `_key` means "the key changes HERE" (CLAUDE.md), so a `1=X` on the first
+  // measure is the opening key (the header's job), and one repeating the key already in
+  // force is no change at all: no label, same degrees, same sound.
+  let runKey = keyStr
+  measures.forEach((m, i) => {
+    if (!Array.isArray(m) || !m._key) return
+    if (i === 0) { keyStr = m._key; runKey = keyStr; delete m._key }
+    else if (m._key === runKey) delete m._key
+    else runKey = m._key
+  })
 
   // 弱起: a first measure shorter than its bar. Route B has no syntax for it, so it is read
   // off the lengths. A whole rest, a [N] block and a lone measure are not a pickup.
