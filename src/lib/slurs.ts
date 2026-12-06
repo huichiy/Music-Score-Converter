@@ -1,5 +1,5 @@
 import type { Measure, NoteObject } from '@/types/score'
-import { noteBeats } from './duration'
+import { durationBeats, noteBeats } from './duration'
 
 /** The arcs a score can actually show: slurs, and the arcs of ties shorter than one beat. */
 export interface ScoreArcs {
@@ -12,6 +12,14 @@ export interface ScoreArcs {
    * (5/ 5/ 5/) has one entry per link, so a key can itself be a value.
    */
   ties: Map<NoteObject, NoteObject>
+  /**
+   * The ties the text editor writes as the digit again inside one arc (`( 5/ | 5/ )`, `( 5 | 5. )`):
+   * every short tie, and a continuation of a beat or more that is not a whole number of beats
+   * (a dotted quarter). The score draws the second kind as `-`, but in text every `-` is one beat,
+   * so dashes would change the bar's length. Paired by the same rule as `ties`; only the
+   * serializer reads it.
+   */
+  textTies: Map<NoteObject, NoteObject>
 }
 
 /**
@@ -21,6 +29,13 @@ export interface ScoreArcs {
  */
 function isShortTie(note: NoteObject): boolean {
   return note.tie && !note.rest && note.degree !== 0 && noteBeats(note) < 1 - 1e-9
+}
+
+/** A tie continuation text cannot write as dashes (one beat each): short, or not a whole number of beats */
+function isTextTie(note: NoteObject): boolean {
+  if (isShortTie(note)) return true
+  const beats = durationBeats(note.type, note.dot)
+  return note.tie && !note.rest && note.degree !== 0 && Math.abs(beats - Math.round(beats)) > 1e-9
 }
 
 /**
@@ -43,23 +58,29 @@ function isShortTie(note: NoteObject): boolean {
 export function scoreArcs(measures: Measure[]): ScoreArcs {
   const slurs = new Map<NoteObject, NoteObject>()
   const ties = new Map<NoteObject, NoteObject>()
+  const textTies = new Map<NoteObject, NoteObject>()
   let open: NoteObject | null = null
-  // The last note drawn as a digit: what a short tie continues. A `-` leaves it as it is
+  // The last note drawn (written) as a digit: what a short tie continues. A `-` leaves it as it is
   let digit: NoteObject | null = null
+  let textDigit: NoteObject | null = null
   for (const m of measures) {
-    if (!Array.isArray(m)) { digit = null; continue }
+    if (!Array.isArray(m)) { digit = null; textDigit = null; continue }
     for (const note of m as NoteObject[]) {
-      if (note.rest) { digit = null; continue }
+      if (note.rest) { digit = null; textDigit = null; continue }
       if (note.slurStop && open) { slurs.set(open, note); open = null }
       if (note.slurStart) open = note
-      if (!note.tie) digit = note
-      else if (digit && isShortTie(note) && samePitch(digit, note)) {
+      if (!note.tie) { digit = note; textDigit = note; continue }
+      if (digit && isShortTie(note) && samePitch(digit, note)) {
         ties.set(digit, note)
         digit = note
       }
+      if (textDigit && isTextTie(note) && samePitch(textDigit, note)) {
+        textTies.set(textDigit, note)
+        textDigit = note
+      }
     }
   }
-  return { slurs, ties }
+  return { slurs, ties, textTies }
 }
 
 function samePitch(a: NoteObject, b: NoteObject): boolean {

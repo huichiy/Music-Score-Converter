@@ -215,9 +215,9 @@ function directionToTag(dir: string): string {
 type TieValue = { type: NoteObject['type']; dot: boolean }
 
 /**
- * The arcs the text can write, from the one pairing (`scoreArcs`): slurs, and the ties
- * shorter than one beat, each written as the digit again inside an arc with the note it
- * continues: `( 5/ | 5/ )`.
+ * The arcs the text can write, from the one pairing (`scoreArcs`): slurs, and the ties a dash
+ * cannot write (`textTies`: shorter than one beat, or not a whole number of beats), each written
+ * as the digit again inside an arc with the note it continues: `( 5/ | 5/ )`, `( 5 | 5. )`.
  *
  * Two things the text form cannot say are settled here. A chain `5/ 5/ 5/` has no arc that
  * joins three notes (that is a slur), so the continuations after the first are folded into
@@ -228,7 +228,7 @@ type TieValue = { type: NoteObject['type']; dot: boolean }
  * both notes, starts on the first or ends on the last nests cleanly and is kept.
  */
 function writableArcs(measures: Measure[]) {
-  const { slurs, ties } = scoreArcs(measures)
+  const { slurs, textTies: ties } = scoreArcs(measures)
   const tieEnds = new Set(ties.values())
   const order = new Map<NoteObject, number>()
   for (const m of measures) if (Array.isArray(m)) for (const n of m) order.set(n, order.size)
@@ -393,8 +393,8 @@ export function serializeToText(
       // A slur is written from its pair: start before the note, end after it. A note
       // that ends one slur and opens the next gets both: `( 2 )` inside `( 1 ... 3 )`
       if (pairs.has(note)) body += '( '
-      // A tie shorter than a beat: the arc opens on the note it continues and closes after
-      // the continuation, inside any slur that runs through both
+      // A tie a dash can't write (shorter than a beat, or 1.5 beats): the arc opens on the note it
+      // continues and closes after the continuation, inside any slur that runs through both
       if (tieOpens.has(note)) body += '( '
 
       if (tieHeads.has(note)) {
@@ -778,7 +778,7 @@ export function parseFromText(
   let lastNotePos: { measureIdx: number; noteIdx: number } | null = null
   let activeWedge: 'cresc' | 'dim' | null = null
   // Open `(` arcs, outermost first. An arc starts on the next pitched note after its `(`, and
-  // counts every note from there on. When it closes it is a tie (延音线) if it enclosed exactly
+  // counts every note written inside it. When it closes it is a tie (延音线) if it enclosed exactly
   // two notes of the same pitch, a slur otherwise (closeArc)
   type Arc = { start: NoteObject | null; digits: number; last: NoteObject | null }
   const arcs: Arc[] = []
@@ -956,8 +956,10 @@ export function parseFromText(
     const note = emptyNote(deg, oct, acc, type, dot, isRest)
     if (chordNotes && chordNotes.length > 0) note.chordNotes = chordNotes
     takePendings(note, isRest)
+    // Every note inside the arc counts, a rest before its first pitched note too: ( 0 1 1 ) is three
     for (const arc of arcs) {
-      if (arc.start) { arc.digits++; arc.last = note }
+      arc.digits++
+      if (arc.start) arc.last = note
     }
     // measureIdx here is the ORIGINAL array index of current (which is what
     // measures.length will be when current gets flushed). Remapped to renderer's

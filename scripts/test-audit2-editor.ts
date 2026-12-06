@@ -675,6 +675,33 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   ]
   assertEq('a slur ending on the tied-from note: the tie wins, the bars keep their length', barLens(rt(endsOnFrom)), [3.5, 4])
   assertEq('…the continuation is still a tie', (rt(endsOnFrom)[1] as MeasureArray)[0].tie, true)
+  assertEq('…the slur is the known loss: not written, so not read back', flags(rt(endsOnFrom)), ['1 2 3 5', '5T 1 2 3 4'])
+  assertEq('…and playback does not change', timeline(rt(endsOnFrom)), timeline(endsOnFrom))
+  assertEq('a rest inside the arc counts: ( 0 1 1 ) is three notes, a slur', slur('| ( 0 1 1 ) 4 |'), '0 1( 1) 4')
+
+  // A continuation of 1.5 beats: dashes would round it to two beats, so it is the digit in an arc too
+  const dottedTie = [
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 5 })]),
+    measure([note({ degree: 5, dot: true, tie: true }), note({ degree: 1, type: 'eighth' }), note({ degree: 2 }), note({ degree: 3 })]),
+  ]
+  assertEq('a dotted-quarter tie is written ( 5 | 5. ), not --', bodyOf(dottedTie), '| 1 2 3 ( 5 | 5. ) 1/ 2 3 ||')
+  assertEq('…every bar keeps its length through serialize → parse', barLens(rt(dottedTie)), [4, 4])
+  assertEq('…the notes are the same', notesOf(rt(dottedTie)), notesOf(dottedTie))
+  assertEq('…and so is playback', timeline(rt(dottedTie)), timeline(dottedTie))
+  const dottedHalfTie = [measure([note({ degree: 5 })]), measure([note({ degree: 5, type: 'half', dot: true, tie: true }), note({ degree: 3 })])]
+  assertEq('a whole number of beats (dotted half) keeps its dashes', bodyOf(dottedHalfTie), '| 5 | --- 3 ||')
+
+  // A MusicXML slur (not a tie) over two repeated notes, e.g. a bowing mark: the text writes ( 1 1 ),
+  // which reads back as a tie (the format's rule) — two attacks become one (JIANPU_FORMAT.md)
+  const bowing = `<score-partwise><part-list><score-part id="P1"><part-name>x</part-name></score-part></part-list><part id="P1">
+    <measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><slur type="start" number="1"/></notations></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><slur type="stop" number="1"/></notations></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note></measure>
+  </part></score-partwise>`
+  const bowed = parseXMLToNoteObjects(new DOMParser().parseFromString(bowing, 'text/xml') as unknown as Document)
+  assertEq('MusicXML slur over 1 1: two attacks before 应用', timeline(bowed), [[0, 1], [1, 1], [2, 2]])
+  assertEq('…written ( 1 1 ) and read back as a tie: one attack after (documented behaviour)', [bodyOf(bowed), timeline(rt(bowed))], ['| ( 1 1 ) 2- ||', [[0, 2], [2, 2]]])
 
   // Long notes: 4.5 beats is a whole note and an eighth tie, and keeps being 4.5
   for (const [label, text] of [['1. - - -', '| 1. - - - ||'], ['1/ - - - -', '| 1/ - - - - ||']] as const) {
