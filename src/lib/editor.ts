@@ -484,12 +484,13 @@ type NoteValue = { type: NoteObject['type']; dot: boolean }
  * note; anything else is a whole note followed by what is left (5 = whole + quarter,
  * 7 = whole + dotted half), which the caller ties on. Each dash is one beat, so a note
  * can't be spelled any other way. null when 4 beats or less: those read as before
- * (beatsToType). Capped by splitDuration, so a typo of a million dashes stays small.
+ * (beatsToType). The tail is capped by splitDuration (256 beats), so a typo of a million dashes
+ * stays small.
  */
 function longNoteValues(beats: number): NoteValue[] | null {
   if (beats <= 4 + 1e-6) return null
   if (Math.abs(beats - 6) < 1e-6) return [{ type: 'whole', dot: true }]
-  return [{ type: 'whole', dot: false }, ...splitDuration(Math.min(beats, 260) - 4)]
+  return [{ type: 'whole', dot: false }, ...splitDuration(beats - 4)]
 }
 
 /** 4 beats or less that no single value spells (2.5, 3.5): the values that make it, tied; else null */

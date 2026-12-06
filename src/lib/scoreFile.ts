@@ -189,10 +189,13 @@ export interface ParsedPart {
   tempoStr: string
 }
 
+// What a part with nothing to convert says, whichever file kind it came from
+const EMPTY_PART = '这个声部没有可以转换的小节'
+
 /** One part of a MusicXML document as measures plus its header; throws when it has no measures. */
 export function parseXmlPart(xmlDoc: Document, partIdx: number, fileName: string, parse: XmlParser): ParsedPart {
   const partsList = xmlDoc.getElementsByTagName('part')
-  if (partIdx < 0 || partIdx >= partsList.length) throw new ScoreFileError('这个声部没有可以转换的小节')
+  if (partIdx < 0 || partIdx >= partsList.length) throw new ScoreFileError(EMPTY_PART)
 
   const partDoc = parse('<score-partwise/>')
   // <part-list> is only a name table; a file without one still renders
@@ -224,7 +227,7 @@ export function parseXmlPart(xmlDoc: Document, partIdx: number, fileName: string
   // keyStr is the fallback for a part with no <key> of its own: its degrees must count
   // from the key the header shows, not from C
   const measures = parseXMLToNoteObjects(partDoc, keyStr)
-  if (measures.length === 0) throw new ScoreFileError('这个声部没有可以转换的小节')
+  if (measures.length === 0) throw new ScoreFileError(EMPTY_PART)
 
   return { measures, keyStr, timeStr: `${beats}/${beatType}`, titleStr, tempoStr }
 }
@@ -232,9 +235,9 @@ export function parseXmlPart(xmlDoc: Document, partIdx: number, fileName: string
 /** One track of a MIDI file as measures plus the file's header; `partIdx` indexes `midiParts(midi)`. */
 export function parseMidiPart(midi: Midi, partIdx: number, fileName: string): ParsedPart {
   const part = midiParts(midi)[partIdx]
-  if (!part) throw new ScoreFileError('这个声部没有可以转换的小节')
+  if (!part) throw new ScoreFileError(EMPTY_PART)
   const result = midiToJianpu(midi, part.trackIndex)
-  if (result.measures.length === 0) throw new ScoreFileError('这个声部没有可以转换的小节')
+  if (result.measures.length === 0) throw new ScoreFileError(EMPTY_PART)
   return {
     measures: result.measures,
     keyStr: result.keyStr,
