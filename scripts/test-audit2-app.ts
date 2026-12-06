@@ -10,7 +10,7 @@ import JSZip from 'jszip'
 import midiPackage from '@tonejs/midi'
 import {
   ScoreFileError, loadErrorMessage, scoreKindOf, checkScoreFile, fileBaseName, titleOrFileName, xmlTitle,
-  parseScoreXml, mxlEntryName, parseXmlPart, parseMidiPart, loadScoreFile, transposeOptions, TRANSPOSE_KEYS,
+  parseScoreXml, mxlEntryName, parseXmlPart, parseSourcePart, loadScoreFile, transposeOptions, TRANSPOSE_KEYS,
 } from '../src/lib/scoreFile'
 import type { XmlParser, MidiReader } from '../src/lib/scoreFile'
 import { saveMyPart } from '../src/lib/partMatch'
@@ -174,7 +174,7 @@ suite('loadScoreFile: a multi-part file', async () => {
   )
   const r = await loadScoreFile(textFile(MULTI, 'orch.xml'), parse, readMidi)
   assertEq('melody scoring picks 笛子', [r.selectedPartIdx, r.partNames, r.showPartSelector, r.showAutoDetect], [1, ['大提琴', '笛子'], true, true])
-  assertEq('the document is handed back for later part changes', r.xmlDoc !== null, true)
+  assertEq('the document is handed back for later part changes', r.partSource?.kind, 'xml')
 })
 
 suite('loadScoreFile: .mxl', async () => {
@@ -209,7 +209,7 @@ suite('loadScoreFile: MIDI', async () => {
   const named = await loadScoreFile(midiFile((m) => { m.header.name = '  Song\n One '; m.addTrack().addNote({ midi: 60, time: 0, duration: 0.5 }) }), parse, readMidi)
   assertEq('MIDI title is cleaned', named.titleStr, 'Song One')
   const unnamed = await loadScoreFile(midiFile((m) => { m.addTrack().addNote({ midi: 60, time: 0, duration: 0.5 }) }), parse, readMidi)
-  assertEq('a MIDI without a name takes the file name', [unnamed.titleStr, unnamed.partNames, unnamed.showPartSelector, unnamed.xmlDoc], ['tune', ['自动'], false, null])
+  assertEq('a MIDI without a name takes the file name', [unnamed.titleStr, unnamed.partNames, unnamed.showPartSelector, unnamed.partSource], ['tune', ['自动'], false, null])
   const blank = await loadScoreFile(midiFile((m) => { m.header.name = '   '; m.addTrack().addNote({ midi: 60, time: 0, duration: 0.5 }) }), parse, readMidi)
   assertEq('a blank MIDI name takes the file name', blank.titleStr, 'tune')
 })
@@ -266,7 +266,7 @@ suite('loadScoreFile: MIDI parts', async () => {
     assertEq('every pitched, non-empty track is a part, named by track name, else instrument', r.partNames, ['大提琴', '笛子', 'acoustic grand piano'])
     assertEq('the selector shows with two or more parts', [r.showPartSelector, r.showAutoDetect, r.matchedMyPart], [true, true, false])
     assertEq('melody scoring picks 笛子 by default', r.selectedPartIdx, 1)
-    assertEq('the file is handed back for part changes', [r.midi !== null, r.xmlDoc], [true, null])
+    assertEq('the file is handed back for part changes', r.partSource?.kind, 'midi')
   })
 
   const noName = await read(midiFile((m) => { addTrack(m, '', [60, 62]); addTrack(m, '', [64, 65]) }))
@@ -290,14 +290,15 @@ suite('loadScoreFile: MIDI parts', async () => {
 
   await withMyPart(null, async () => {
     const r = await read(midiFile(ensemble))
-    const other = parseMidiPart(r.midi!, 0, 'tune.mid')
+    const source = r.partSource!
+    const other = parseSourcePart(source, 0, 'tune.mid', parse)
     assertEq('switching part gives the other track\'s notes', other.measures[0].map((n) => [n.degree, n.octave]), [[1, -1], [2, -1], [3, -1]])
     assertEq('the melody track was not that', r.measures[0].map((n) => [n.degree, n.octave]), [[1, 1], [2, 1], [3, 1], [4, 1]])
     assertEq('title, key, meter and tempo stay', [other.titleStr, other.keyStr, other.timeStr, other.tempoStr], [r.titleStr, r.keyStr, r.timeStr, r.tempoStr])
     assertEq('and are the file\'s', [other.titleStr, other.keyStr, other.timeStr, other.tempoStr], ['Ensemble', 'D', '3/4', '90'])
-    assertEq('the third part is the unnamed track', parseMidiPart(r.midi!, 2, 'tune.mid').measures[0].length, 2)
+    assertEq('the third part is the unnamed track', parseSourcePart(source, 2, 'tune.mid', parse).measures[0].length, 2)
     let message = ''
-    try { parseMidiPart(r.midi!, 9, 'tune.mid') } catch (e) { message = e instanceof ScoreFileError ? e.message : 'UNEXPECTED' }
+    try { parseSourcePart(source, 9, 'tune.mid', parse) } catch (e) { message = e instanceof ScoreFileError ? e.message : 'UNEXPECTED' }
     assertEq('a part the file does not have is refused', message, '这个声部没有可以转换的小节')
   })
 
