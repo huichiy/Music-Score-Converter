@@ -7,7 +7,9 @@ import {
   serializeToText, parseFromText, withNoteEdited, editedNote, measureIdxFromOrigIdx, computeOrigIdxMap,
 } from '../src/lib/editor'
 import { renderJianpuSVG } from '../src/lib/renderer'
-import { transposeNoteObjects } from '../src/lib/parser'
+import { DOMParser } from 'linkedom'
+import { transposeNoteObjects, parseXMLToNoteObjects } from '../src/lib/parser'
+import { parseABC } from '../src/lib/abcParser'
 import { buildPlaybackEvents, expandRepeats } from '../src/lib/playback'
 import { isUnpitched } from '../src/types/score'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
@@ -422,6 +424,7 @@ describe('Key change 1=X: typed at the start of a measure', () => {
   assertEq('flats, sharps and the printed forms', ['Bb', 'F#', '♭B', 'bB', '♯F'].map(spell), ['Bb', 'F#', 'Bb', 'Bb', 'F#'])
   assertEq('spaces around =', (ms('| 1 | 1 = D 1 |')[1] as MeasureArray)._key, 'D')
   assertEq('glued to the notes after it', shape(ms('| 1 2 3 4 | 1=D1 2 3 4 |')), ['1234', '1234 1=D'])
+  assertEq('a glued b belongs to the key (1=Db1); spaced it is the note\'s flat (1=D b1)', [ms('| 1 | 1=Db1 |'), ms('| 1 | 1=D b1 |')].map(m => { const b = m[1] as MeasureArray; return `${b._key} ${b[0].accidental}${b[0].degree}` }), ['Db 1', 'D b1'])
   assertEq('a later change back to the header key is kept', shape(ms('| 1 2 3 4 | 1=D 1 2 3 4 | 1=C 1 2 3 4 |')), ['1234', '1234 1=D', '1234 1=C'])
 })
 
@@ -460,6 +463,29 @@ describe('Key change 1=X: round trip through the text editor', () => {
   const fromFile: Measure[] = [bar(), measure([note({ degree: 5, octave: 1 }), note({ degree: 3 })], { _key: 'G' })]
   const after = parseFromText(serializeToText(fromFile, 'F', '4/4', '', ''), 'F', '4/4', '', '')
   assertEq('opening the editor and pressing 应用 leaves later degrees as they were', JSON.stringify(after.measures), JSON.stringify(fromFile))
+})
+
+describe('Key change 1=X: real MusicXML / ABC key changes survive 应用', () => {
+  const keys = (m: Measure[]) => (m as MeasureArray[]).map(x => x._key ?? null)
+  const sounds = (m: Measure[], key: string) => buildPlaybackEvents(expandRepeats(m), m, key, '4/4').map(e => e.midi)
+  const pn = (step: string, oct: number, alter = 0) =>
+    `<note><pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${oct}</octave></pitch><duration>1</duration><type>quarter</type></note>`
+  const xml = `<score-partwise><part-list><score-part id="P1"><part-name>T</part-name></score-part></part-list><part id="P1">
+    <measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${pn('C', 5)}${pn('D', 5)}${pn('E', 5)}${pn('F', 5)}</measure>
+    <measure number="2"><attributes><key><fifths>-2</fifths></key></attributes>${pn('B', 4, -1)}${pn('C', 5)}${pn('E', 5)}${pn('E', 5, -1)}</measure>
+    <measure number="3"><attributes><key><fifths>6</fifths></key></attributes>${pn('F', 4, 1)}${pn('A', 4, 1)}${pn('C', 5, 1)}${pn('C', 5)}</measure>
+    <measure number="4"><attributes><key><fifths>-7</fifths></key></attributes>${pn('C', 5, -1)}${pn('E', 5, -1)}${pn('G', 5, -1)}${pn('G', 5)}</measure>
+  </part></score-partwise>`
+  const fromXml = parseXMLToNoteObjects(new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document)
+  const xmlBack = parseFromText(serializeToText(fromXml, 'C', '4/4', '', ''), 'C', '4/4', '', '')
+  assertEq('MusicXML: Bb, F# and Cb key changes come back on their measures', keys(xmlBack.measures), [null, 'Bb', 'F#', 'Cb'])
+  assertEq('MusicXML: every note, accidentals included, sounds the same', sounds(xmlBack.measures, xmlBack.keyStr), sounds(fromXml, 'C'))
+  assertEq('MusicXML: degrees unchanged', shape(xmlBack.measures), shape(fromXml))
+
+  const abc = parseABC('X:1\nT:t\nM:4/4\nL:1/4\nK:C\nCDEF|[K:D]DEF^c|[K:Bb]B,=Bcd|\nK:F\nFGAB|]', 't.abc')
+  const abcBack = parseFromText(serializeToText(abc.measures, abc.keyStr, abc.timeStr, '', ''), abc.keyStr, abc.timeStr, '', '')
+  assertEq('ABC: inline [K:] and K: field key changes come back', keys(abcBack.measures), [null, 'D', 'Bb', 'F'])
+  assertEq('ABC: every note sounds the same', sounds(abcBack.measures, abcBack.keyStr), sounds(abc.measures, abc.keyStr))
 })
 
 describe('Key change 1=X: transposition', () => {

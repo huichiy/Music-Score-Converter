@@ -90,7 +90,7 @@ Write these only when present in the image:
 - Slurs: ( 1 2 3 )
 - Triplet: ~3 followed by three notes, e.g. ~3 1/ 2/ 3/; when the group holds a different number of notes than N (a triplet written with only 2 notes), write ~3:2 — the number after the colon is the actual note count
 - Mid-piece time signature change: @3/4 at measure start
-- Mid-piece key change: where the page prints a new key (1=D) before a measure, write 1=D at the start of that measure, e.g. | 1 2 3 4 | 1=D 1 2 3 4 | (same key spelling as the Key line; the first measure's key belongs on the Key line, never repeat it; write nothing when the key does not change)
+- Mid-piece key change: where the key signature changes before a measure, write 1= and the new major key at the start of that measure (two sharps = 1=D), e.g. | 1 2 3 4 | 1=D 1 2 3 4 |, and number every note from there on relative to the new key (same key spelling as the Key line; the first measure's key belongs on the Key line, never repeat it; write nothing when the key does not change)
 - Articulations: 1[>] accent, 1[.] staccato, 1[$] fermata
 - Grace notes: 1[2]
 
