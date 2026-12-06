@@ -243,6 +243,21 @@ describe('4b. To Coda / Coda', () => {
   ]
   assertEq('repeats are not retaken before the Coda jump', order(repeated), [0, 1, 0, 1, 2, 0, 1, 3])
 
+  // |: A {1}B :| {2}C(To Coda) D.S. … the To Coda on the last ending is still followed
+  const inVolta: Measure[] = [
+    m1(1, { _repeatStart: true, _direction: 'Segno' }), m1(2, { _volta: 1, _repeatEnd: true }),
+    m1(3, { _volta: 2, _direction: 'To Coda' }), m1(4, dir('D.S. al Coda')), m1(5, dir('Coda')),
+  ]
+  assertEq('a To Coda on the last volta ending: jumps after D.S.', order(inVolta), [0, 1, 0, 2, 3, 0, 2, 4])
+
+  const twice: Measure[] = [
+    m1(1), m1(2, dir('To Coda')), m1(3, dir('D.C.')), m1(4, dir('Coda')), m1(5, dir('To Coda')), m1(6), m1(7, dir('Coda')),
+  ]
+  assertEq('one Coda jump per performance: a To Coda inside the Coda is ignored', order(twice), [0, 1, 2, 0, 1, 3, 4, 5, 6])
+
+  const fineInCoda: Measure[] = [m1(1), m1(2, dir('To Coda')), m1(3, dir('D.C.')), m1(4, dir('Coda')), m1(5, dir('Fine')), m1(6)]
+  assertEq('a Fine inside the Coda still ends the piece', order(fineInCoda), [0, 1, 2, 0, 1, 3, 4])
+
   assertEq('Route B text: &tocoda / &coda drive the jump',
     order(parseFromText('Key: C   Time: 4/4\n| 1 1 1 1 | 2 2 2 2 ||&tocoda | 3 3 3 3 ||&dc | 4 4 4 4 ||&coda').measures), [0, 1, 2, 0, 1, 3])
 

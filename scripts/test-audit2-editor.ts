@@ -515,6 +515,12 @@ describe('Coda / To Coda: a D.S. al Coda piece survives 应用', () => {
   assertEq('…and playback goes the same way round: 0 1 2 0 1 3', expandRepeats(back.measures).map(e => e.measureIdx), [0, 1, 2, 0, 1, 3])
   assertEq('typed &coda / &tocoda with a repeat end', dirs(ms('| 1 :|&tocoda | 2 ||&coda')), ['To Coda', 'Coda'])
   assertEq('positions around ||&coda', positionsAgree('| 1 2 ||&tocoda | 3 4 ||&coda'), true)
+  assertEq('&coda right after [N] goes on the last rest', shape(ms('| [4] ||&coda')), ['[3]', '0 &Coda'])
+  assertEq('&tocoda on an empty bar ends the previous one', shape(ms('| 1 2 3 4 | ||&tocoda')), ['1234 &To Coda'])
+  assertEq('with a volta, a dynamic and a repeat end on the same bar',
+    shape(ms('| {2} &f 1 2 3 4 :|&tocoda | 5 5 5 5 ||&coda')), ['1234 :| &To Coda &f {2}', '5555 &Coda'])
+  const marked = ms('| {2} &f 1 2 3 4 :|&tocoda | 5 5 5 5 ||&coda')
+  assertEq('…and they survive serialize → parse', shape(parseFromText(serializeToText(marked, 'C', '4/4', '', ''), 'C', '4/4', '', '').measures), shape(marked))
 })
 
 // ============================================================================

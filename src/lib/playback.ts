@@ -40,7 +40,8 @@ export interface ExpandedEntry { measureIdx: number }
  *
  * To Coda: only after that jump, at the end of a "To Coda" measure the performance
  * continues at the first "Coda" measure after it (nothing to jump to: it plays on).
- * Before the jump To Coda is ignored. It moves forward, so it fires once.
+ * Before the jump To Coda is ignored. One Coda jump per performance: a To Coda met
+ * after it (one inside the Coda) is ignored.
  */
 export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
   const out: ExpandedEntry[] = []
@@ -88,6 +89,7 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
   // to 1 (which would loop forever).
   let justJumped = false
   let afterJump = false // the D.C. / D.S. jump has been taken
+  let codaTaken = false // the To Coda jump has been taken
 
   while (i < measures.length && out.length < cap) {
     const arr = arrOf(i)
@@ -124,9 +126,10 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
 
     const direction = classifyDirection(arr?._direction)
     if (afterJump && direction === 'fine') break
-    if (afterJump && direction === 'tocoda') {
+    if (afterJump && !codaTaken && direction === 'tocoda') {
       const coda = measures.findIndex((_, k) => k > i && classifyDirection(arrOf(k)?._direction) === 'coda')
       if (coda >= 0) {
+        codaTaken = true
         i = coda
         continue
       }
