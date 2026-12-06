@@ -6,7 +6,7 @@ import { classifyDirection } from './directions'
 import { barBeatsOf } from './meter'
 import { splitDuration } from './parser'
 import { isPitchedTie, sameTiePitch, scoreArcs } from './slurs'
-import { cleanTitle, parseHeaderLine, readKey } from './textHeader'
+import { KEY_CHANGE_SRC, KEY_CHANGE_TOK, cleanTitle, parseHeaderLine, readKey } from './textHeader'
 
 // Compute renderer's origIdx for each measure index in the parsed array.
 // Mirrors collapseRestRuns + the per-measure origIdx incrementing in renderer.ts.
@@ -561,10 +561,9 @@ const NOTE_OCTAVE = "(?:'+|,+)"
 const NOTE_SRC = `(?:[#b]?[0-7]${NOTE_OCTAVE}?(?::[#b]?[1-7]${NOTE_OCTAVE}?)*|[Xx])${NOTE_SUFFIX}`
 const NOTE_AT = new RegExp(NOTE_SRC, 'y')
 const X_NOTE = new RegExp(`^[Xx](${NOTE_SUFFIX})$`)
-const KEY_CHANGE_TOK = /^1\s*=/
 const VOLTA_AT = /\{\d+\}/y
-// A key change `1=D` (spellings of the header's `Key:`, spaces around `=` allowed)
-const KEY_CHANGE_AT = /1\s*=\s*[b♭#♯]?[A-G][b♭#♯]?/y
+// A key change `1=D`: the header's key grammar (textHeader.ts), cut out of the body
+const KEY_CHANGE_AT = new RegExp(KEY_CHANGE_SRC, 'y')
 
 /**
  * A chunk that is ENTIRELY notes written without spaces (`1234`, `1/2/`, `#1b2'`), cut into
