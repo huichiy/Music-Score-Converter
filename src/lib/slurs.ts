@@ -1,5 +1,5 @@
 import type { Measure, NoteObject } from '@/types/score'
-import { durationBeats, noteBeats } from './duration'
+import { durationBeats, noteBeats, tupletFactor } from './duration'
 
 /** The arcs a score can actually show: slurs, and the arcs of ties shorter than one beat. */
 export interface ScoreArcs {
@@ -22,20 +22,29 @@ export interface ScoreArcs {
   textTies: Map<NoteObject, NoteObject>
 }
 
+/** A tie continuation with a pitch to draw again: not a rest, not after an X hit (degree 0) */
+export function isPitchedTie(note: NoteObject): boolean {
+  return note.tie && !note.rest && note.degree !== 0
+}
+
 /**
  * A tie continuation that is drawn as its digit again: shorter than one beat (length, not
  * note type: a dotted eighth or a triplet quarter counts). One beat or longer stays a `-`.
  * An X hit has no pitch to draw again, so it keeps the dash too.
  */
 function isShortTie(note: NoteObject): boolean {
-  return note.tie && !note.rest && note.degree !== 0 && noteBeats(note) < 1 - 1e-9
+  return isPitchedTie(note) && noteBeats(note) < 1 - 1e-9
 }
 
-/** A tie continuation text cannot write as dashes (one beat each): short, or not a whole number of beats */
+/**
+ * A tie continuation text cannot write as dashes: every `-` is one beat of the note before, so
+ * not a short one, not one that is not a whole number of beats, and not a tuplet member (a dash
+ * fills no tuplet slot)
+ */
 function isTextTie(note: NoteObject): boolean {
-  if (isShortTie(note)) return true
+  if (!isPitchedTie(note)) return false
   const beats = durationBeats(note.type, note.dot)
-  return note.tie && !note.rest && note.degree !== 0 && Math.abs(beats - Math.round(beats)) > 1e-9
+  return tupletFactor(note.tuplet) !== 1 || Math.abs(beats - Math.round(beats)) > 1e-9
 }
 
 /**
@@ -83,6 +92,6 @@ export function scoreArcs(measures: Measure[]): ScoreArcs {
   return { slurs, ties, textTies }
 }
 
-function samePitch(a: NoteObject, b: NoteObject): boolean {
+export function samePitch(a: NoteObject, b: NoteObject): boolean {
   return a.degree === b.degree && a.octave === b.octave && a.accidental === b.accidental
 }

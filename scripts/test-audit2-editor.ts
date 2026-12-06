@@ -11,6 +11,7 @@ import { DOMParser } from 'linkedom'
 import { transposeNoteObjects, parseXMLToNoteObjects } from '../src/lib/parser'
 import { parseABC } from '../src/lib/abcParser'
 import { buildPlaybackEvents, expandRepeats } from '../src/lib/playback'
+import { noteBeats } from '../src/lib/duration'
 import { isUnpitched } from '../src/types/score'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
@@ -718,6 +719,50 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   ]
   assertEq('a chain of short ties keeps every bar\'s length', barLens(rt(chain)), [3.5, 4])
   assertEq('…and still plays that 5 once, for 1.5 beats', timeline(rt(chain)), timeline(chain))
+
+  // A chain that no single value spells: every `-` is one beat, so writing a follower as a dash
+  // grew its bar (eighth + eighth + 16th = 1.25 beats read back as 2)
+  const realLens = (measures: Measure[]) => measures.map(m => (m as MeasureArray).reduce((s, n) => s + noteBeats(n), 0))
+  const t5 = (p: Partial<NoteObject>) => note({ degree: 5, tie: true, ...p })
+  const unfoldable = [
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4, type: 'eighth' }), note({ degree: 5, type: 'eighth' })]),
+    measure([t5({ type: 'eighth' }), t5({ type: 'eighth' }), t5({ type: '16th' }), note({ degree: 1, type: '16th' }), note({ degree: 2 }), note({ degree: 3, type: 'eighth' }), note({ degree: 4 })]),
+  ]
+  assertEq('an unfoldable chain (5/ | 5/ 5/ 5//) keeps every bar\'s length', barLens(rt(unfoldable)), [4, 4])
+  assertEq('…and the 5 still sounds once, for 1.75 beats, with every later note on time', timeline(rt(unfoldable)), timeline(unfoldable))
+  // A one-beat tie between two short ones: the short one after it used to become a dash
+  const dashInside = [
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4, type: 'eighth' }), note({ degree: 5, type: 'eighth' })]),
+    measure([t5({ type: 'eighth' }), t5({}), t5({ type: 'eighth' }), note({ degree: 1 }), note({ degree: 2 })]),
+  ]
+  assertEq('5/ | 5/ - 5/ (all tied) keeps every bar\'s length', barLens(rt(dashInside)), [4, 4])
+  assertEq('…and plays the 5 once, for 2.5 beats', timeline(rt(dashInside)), timeline(dashInside))
+  // Inside a triplet: the third tied triplet eighth used to be a dash, which made the next note the triplet
+  const tripletChain = [measure([
+    note({ degree: 5, type: 'eighth', tuplet: 3 }), t5({ type: 'eighth', tuplet: 3 }), t5({ type: 'eighth', tuplet: 3 }),
+    note({ degree: 1 }), note({ degree: 2, type: 'half' }),
+  ])]
+  assertEq('a tie chain inside a triplet keeps the bar\'s length', realLens(rt(tripletChain)), [4])
+  assertEq('…and every note after it starts on time (the 1 on beat 1, the 2 on beat 2)', timeline(rt(tripletChain)).slice(-2), [[1, 1], [2, 2]])
+  // A triplet half tied to a triplet quarter: a dash after a triplet note lengthened the note and
+  // handed its triplet slot to the next one
+  const tripletTie = [measure([
+    note({ degree: 5, tuplet: 3 }), t5({ type: 'half', tuplet: 3 }), note({ degree: 1 }), note({ degree: 2 }),
+  ])]
+  assertEq('a tied triplet half keeps the bar\'s length', realLens(rt(tripletTie)), [4])
+  assertEq('…and plays the 5 once, for two beats', timeline(rt(tripletTie)), timeline(tripletTie))
+  // 32nd fractions no value spells even with dashes (0.625 beats): the bar and every start stay exact,
+  // the 32nd is struck again (the documented loss)
+  const thirtySecond = [
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4, type: 'eighth' }), note({ degree: 5, type: 'eighth' })]),
+    measure([t5({ type: 'eighth' }), t5({ type: '32nd' }), note({ degree: 1, type: '32nd' }), note({ degree: 2, type: '16th' }), note({ degree: 3 }), note({ degree: 4 }), note({ degree: 5 })]),
+  ]
+  assertEq('a 5/ 5/// chain keeps every bar\'s length', barLens(rt(thirtySecond)), [4, 4])
+  assertEq('…every note starts on time; the 32nd is struck again', timeline(rt(thirtySecond)),
+    [[0, 1], [1, 1], [2, 1], [3, 0.5], [3.5, 1], [4.5, 0.125], [4.625, 0.125], [4.75, 0.25], [5, 1], [6, 1], [7, 1]])
+  // A short tie with no digit to continue (after a rest): its own length, not a one-beat dash
+  const afterRest = [measure([note({ degree: 0, rest: true }), t5({ type: 'eighth' }), note({ degree: 1, type: 'eighth' }), note({ degree: 2 }), note({ degree: 3 })])]
+  assertEq('a short tie after a rest keeps the bar\'s length', barLens(rt(afterRest)), [4])
 
   // A one-beat dash tie between the two: the arc spans it
   const overDash = [
