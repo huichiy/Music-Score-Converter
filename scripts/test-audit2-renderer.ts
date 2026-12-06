@@ -489,6 +489,73 @@ describe('17. Articulations clear every octave dot', () => {
   assertEq('fermata follows the same rule', arc && parseFloat(arc[1]) < Math.min(...circles(fermata, '1.5').map(c => c.y)) - 1.5, true)
 })
 
+describe('18. A tie shorter than one beat is the digit again under a tie arc', () => {
+  const q = (d: number, p: Partial<NoteObject> = {}) => note({ degree: d, ...p })
+  const e = (d: number, p: Partial<NoteObject> = {}) => q(d, { type: 'eighth', ...p })
+  // The tie arc is its own path (class jn-tie) so it never counts as a slur
+  const tieArcs = (svg: string) =>
+    [...svg.matchAll(/<path class="jn-tie" d="M ([\d.-]+),([\d.-]+) Q ([\d.-]+),([\d.-]+) ([\d.-]+),([\d.-]+)"/g)]
+      .map(m => ({ x1: parseFloat(m[1]), y: parseFloat(m[2]), x2: parseFloat(m[5]) }))
+  const underlines = (svg: string) => [...svg.matchAll(/<line x1="([\d.]+)" y1="104" x2="([\d.]+)" y2="104"/g)].length
+
+  // 3 quarters + a half-beat 5 | the 5 carried on for half a beat, then 2 quarters and a half
+  const across = [measure([q(1), q(2), q(3), e(5)]), measure([e(5, { tie: true }), q(2), q(3), q(4)])]
+  const svg = render(across)
+  assertEq('across a barline: the continuation is the digit, not a dash', mainNotes(svg).map(t => t.text), ['1', '2', '3', '5', '5', '2', '3', '4'])
+  assertEq('…no "-" anywhere', byText(svg, '-').length, 0)
+  const [from, to] = [mainNotes(svg)[3], mainNotes(svg)[4]]
+  const arc = tieArcs(svg)
+  assertEq('…one tie arc, no slur', [arc.length, arcs(svg).length], [1, 0])
+  assertEq('…from the first 5 to the second (over the barline)', arc[0].x1 > from.x && arc[0].x1 < to.x && arc[0].x2 > to.x && arc[0].x2 < to.x + 12, true)
+  assertEq('…the digit carries its own 减时线 (one underline each; the other eighth has none)', underlines(svg), 2)
+  assertEq('…data-m / data-n are the same a dash would have had', mainNotes(svg).slice(3, 5).map(t => /data-m="(\d+)" data-n="(\d+)"/.exec(t.attrs)!.slice(1).join(':')), ['0:3', '1:0'])
+
+  // within one bar, beamed with the note it continues
+  const within = render([measure([e(5), e(5, { tie: true }), q(2), q(3), q(4)])])
+  assertEq('within a bar: digit again, one arc', [mainNotes(within).map(t => t.text).join(''), tieArcs(within).length, byText(within, '-').length], ['55234', 1, 0])
+  const beams = [...within.matchAll(/<line x1="([\d.]+)" y1="104" x2="([\d.]+)" y2="104"/g)].map(m => [parseFloat(m[1]), parseFloat(m[2])])
+  assertEq('…the two eighths are beamed together (their underlines meet)', [beams.length, beams[0][1] === beams[1][0]], [2, true])
+
+  // across a line break: closed at the line end, resumed right of the measure number
+  const wrapped = tieArcs(render(across, '4/4', 1))
+  assertEq('across a line break: two pieces, one per line', wrapped.map(a => a.y), [76, 156])
+  assertEq('…the second stays right of the barline, at least 8px long, and covers the digit it ends on',
+    [wrapped[1].x1 > 20, wrapped[1].x2 - wrapped[1].x1 >= 8, wrapped[1].x2 > mainNotes(render(across, '4/4', 1))[4].x + 5], [true, true, true])
+  assertEq('…the first runs to the line end', wrapped[0].x2 > wrapped[0].x1, true)
+
+  // dotted and tuplet continuations
+  const dotted = render([measure([q(1), q(2), q(3), q(5)]), measure([q(5, { type: 'eighth', dot: true, tie: true }), e(2), q(3), q(4)])])
+  assertEq('dotted continuation: digit, its duration dot, one underline, one arc', [byText(dotted, '5').length, circles(dotted, '1.5').length, tieArcs(dotted).length, byText(dotted, '-').length], [2, 1, 1, 0])
+  const trip = render([measure([q(1), q(2), q(5, { tuplet: 3 }), q(3, { tuplet: 3 }), q(5, { tuplet: 3 })]), measure([q(5, { tuplet: 3, tie: true }), q(2), q(3)])])
+  assertEq('tuplet continuation: digit again with an arc', [byText(trip, '5').length, tieArcs(trip).length, byText(trip, '-').length], [3, 1, 0])
+
+  // octave dots belong to the digit again; accidentals and grace notes are not repeated
+  const high = render([measure([e(5, { octave: 1, accidental: '#' }), e(5, { octave: 1, accidental: '#', tie: true })])])
+  assertEq('octave dot on both digits, the sharp only on the first', [circles(high, '1.5').length, texts(high).filter(t => t.text === '#').length], [2, 1])
+
+  // one beat or longer keeps the dash, and draws no arc
+  const qtie = render([measure([q(5), q(5, { tie: true })])])
+  assertEq('a one-beat tie is still "-"', [mainNotes(qtie).map(t => t.text).join(''), tieArcs(qtie).length], ['5-', 0])
+  const htie = render([measure([q(5, { type: 'half' }), q(5, { type: 'half', tie: true })])])
+  assertEq('a half-note tie is still one "-" on top of the half\'s own', [byText(htie, '-').length, tieArcs(htie).length], [3, 0])
+  const dhtie = render([measure([q(5, { type: 'half' }), q(5, { type: 'half', dot: true, tie: true })])])
+  assertEq('a dotted-half tie draws its two dashes', [byText(dhtie, '-').length, tieArcs(dhtie).length], [4, 0])
+
+  // a tie with nothing to continue keeps its dash
+  const orphan = render([measure([q(0, { rest: true }), e(5, { tie: true }), q(1)])])
+  assertEq('a short tie after a rest stays a dash', [byText(orphan, '-').length, tieArcs(orphan).length], [1, 0])
+
+  // slurs next to ties draw as before
+  const both = render([measure([q(1, { slurStart: true }), e(5), e(5, { tie: true, slurStop: true }), q(2), q(3)])])
+  assertEq('a slur over a tie: one slur arc and one tie arc', [arcs(both).length, tieArcs(both).length], [1, 1])
+  const chain = render([measure([q(1, { slurStart: true }), q(2, { slurStop: true, slurStart: true }), q(3, { slurStop: true }), q(4)])])
+  assertEq('a note that ends one slur and starts the next draws both, no tie arc', [arcs(chain).length, tieArcs(chain).length], [2, 0])
+
+  // a tied chord draws every row as a digit
+  const chordTie = render([measure([e(5, { chordNotes: [chord(3)] }), e(5, { tie: true, chordNotes: [chord(3)] })])])
+  assertEq('a short tied chord redraws every voice', [byText(chordTie, '5').length, byText(chordTie, '3').length, byText(chordTie, '-').length], [2, 2, 0])
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)
