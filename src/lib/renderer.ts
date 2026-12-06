@@ -1,16 +1,13 @@
 import type { ChordNote, Measure, MeasureArray, NoteObject } from '@/types/score'
 import { isUnpitched } from '../types/score'
 import { parseMeter } from './meter'
-import { slurPairs } from './slurs'
+import { scoreArcs } from './slurs'
+import { noteBeats, tupletFactor } from './duration'
 
 const RENDER_CONFIG = {
   noteWidths: {
     whole: 160, half: 80, quarter: 40,
     eighth: 30, '16th': 16, '32nd': 14,
-  } as Record<string, number>,
-  durationBeats: {
-    whole: 4, half: 2, quarter: 1,
-    eighth: 0.5, '16th': 0.25, '32nd': 0.125,
   } as Record<string, number>,
   lineHeight: 80,
   paddingTopWithTempo: 100,
@@ -33,6 +30,9 @@ const GRACE_ACCIDENTAL_ROOM = 4
 const ACCIDENTAL_ROOM = 8
 // A slur continued onto a new line starts here, right of the measure number it would otherwise run through
 const SLUR_CONTINUE_DX = 22
+// A tie arc leaves the right of its first digit and lands on the left of the digit it continues
+const TIE_START_DX = 8
+const TIE_END_DX = 3
 // A hairpin reaches baseline + 35; the next line's volta bracket sits at its baseline - 44
 const HAIRPIN_CLEARANCE = 8
 
@@ -94,17 +94,6 @@ export function restRunStart(measures: Measure[], i: number): number {
   let s = i
   while (s > 0 && isCollapsibleRest(measures[s - 1])) s--
   return s
-}
-
-// Tuplet duration correction: N notes in the time of pow2floor(N). A power of two can't
-// be that (4 in the time of 4 is no tuplet): those belong to compound meter, where a
-// duplet is 2 in the time of 3, a quadruplet 4 in 3, an octuplet 8 in 6
-export function tupletFactor(n: number | undefined): number {
-  if (!n || n < 2) return 1
-  if (n === 2) return 3 / 2
-  let p = 1
-  while (p * 2 <= n) p *= 2
-  return p === n ? 3 / 4 : p / n
 }
 
 function getBeamingLines(type: string): number {
@@ -300,7 +289,9 @@ function renderTupletBracket(els: string[], x1: number, x2: number, y: number, n
 // What a note draws, as predicates both the drawing and the width/extent maths read
 // (a second copy is how a stale `accidental` on a rest once took up width it never drew)
 const drawsGrace = (n: NoteObject) => !!n.graceNote && !n.rest && !n.tie
-const drawsOctaveDots = (n: NoteObject) => !n.rest && !n.tie && !isUnpitched(n)
+// `redrawn`: a short tie continuation drawn as its digit again (slurs.ts, isShortTie), which is a
+// pitch like any other: octave dots yes, accidental and grace note no (a tie repeats neither)
+const drawsOctaveDots = (n: NoteObject, redrawn = false) => !n.rest && (!n.tie || redrawn) && !isUnpitched(n)
 
 // Room reserved in front of a note for its grace note, inside the note's own width
 function graceRoomOf(note: NoteObject): number {
@@ -322,15 +313,16 @@ interface ChordRow { cn: ChordNote; y: number }
 // stale chordNotes). Rows are 16px apart; octave dots need 6px per dot so they land in the gap
 // between digits instead of on the neighbouring row. Beam underlines (4px each) would run through
 // the first row, and so would the main note's own low-octave dots (first one at +10): start below both.
-function chordRowsOf(note: NoteObject): { rows: ChordRow[]; height: number } {
+function chordRowsOf(note: NoteObject, redrawn = false): { rows: ChordRow[]; height: number } {
   if (note.rest || !note.chordNotes || note.chordNotes.length === 0) return { rows: [], height: 0 }
   let y = getBeamingLines(note.type) * 4
-  if (drawsOctaveDots(note) && note.octave < 0) y += -note.octave * 6 + 4
+  if (drawsOctaveDots(note, redrawn) && note.octave < 0) y += -note.octave * 6 + 4
   const rows: ChordRow[] = []
   for (const cn of note.chordNotes) {
     // A tie's rows are "-": no octave, so no room for dots
-    const above = note.tie ? 0 : Math.max(0, cn.octave)
-    const below = note.tie ? 0 : Math.max(0, -cn.octave)
+    const dash = note.tie && !redrawn
+    const above = dash ? 0 : Math.max(0, cn.octave)
+    const below = dash ? 0 : Math.max(0, -cn.octave)
     y += 16 + above * 6
     rows.push({ cn, y })
     y += below * 6
@@ -340,13 +332,15 @@ function chordRowsOf(note: NoteObject): { rows: ChordRow[]; height: number } {
 
 function renderNote(
   els: string[], note: NoteObject, currentX: number, currentY: number,
-  color: string, mIdx: number, nIdx: number,
+  color: string, mIdx: number, nIdx: number, redrawn = false,
 ): number {
   const graceRoom = graceRoomOf(note)
   const colX = currentX + graceRoom
   // Where the digit sits, relative to the note's left edge (grace room included)
   const numXOffset = graceRoom + (hasStackAccidental(note) ? 10 : 2)
-  const displayStr = note.tie ? '-' : note.rest ? '0' : isUnpitched(note) ? 'X' : note.degree.toString()
+  // A tie is a "-" unless it is shorter than a beat: then it is its digit again (`redrawn`)
+  const dash = note.tie && !redrawn
+  const displayStr = dash ? '-' : note.rest ? '0' : isUnpitched(note) ? 'X' : note.degree.toString()
   if (!note.rest && !note.tie && note.accidental) {
     els.push(`<text x="${colX + 2}" y="${currentY - 8}" font-family="${FONT_FAMILY}" font-size="10" fill="${color}">${note.accidental}</text>`)
   }
@@ -362,15 +356,15 @@ function renderNote(
     renderArticulation(els, noteCenterX, currentY, note.articulation, color, note.octave)
   }
 
-  for (const { cn, y } of chordRowsOf(note).rows) {
+  for (const { cn, y } of chordRowsOf(note, redrawn).rows) {
     const chordY = currentY + y
     const digitX = currentX + numXOffset
-    if (note.tie) {
+    if (dash) {
       // A tied chord continues every voice: a "-" per row, not digits that read as a new attack
       els.push(`<text x="${digitX}" y="${chordY}" font-family="${FONT_FAMILY}" font-size="16" fill="${color}">-</text>`)
       continue
     }
-    if (cn.accidental) {
+    if (cn.accidental && !note.tie) {
       els.push(`<text x="${colX + 2}" y="${chordY - 6}" font-family="${FONT_FAMILY}" font-size="9" fill="${color}">${cn.accidental}</text>`)
     }
     els.push(`<text x="${digitX}" y="${chordY}" font-family="${FONT_FAMILY}" font-size="16" fill="${color}">${cn.degree}</text>`)
@@ -385,8 +379,8 @@ function renderNote(
 }
 
 // Vertical space a note's chord rows take below its baseline
-function chordExtent(note: NoteObject): number {
-  return chordRowsOf(note).height
+function chordExtent(note: NoteObject, redrawn = false): number {
+  return chordRowsOf(note, redrawn).height
 }
 
 function noteWidthOf(note: NoteObject): number {
@@ -464,6 +458,14 @@ function renderSlurArc(els: string[], x1: number, x2: number, y: number, color: 
   els.push(`<path d="M ${x1},${arcY} Q ${midX},${arcY - 12} ${x2},${arcY}" fill="none" stroke="${color}" stroke-width="1.2"/>`)
 }
 
+// The arc of a short tie: lower and flatter than a slur (which may run over it), and lifted above
+// the octave dots of its notes (the 2nd dot up sits at y - 24). Its own class keeps it apart from slurs.
+function renderTieArc(els: string[], x1: number, x2: number, y: number, color: string, lift = 0): void {
+  const arcY = y - 24 - lift
+  const midX = (x1 + x2) / 2
+  els.push(`<path class="jn-tie" d="M ${x1},${arcY} Q ${midX},${arcY - 8} ${x2},${arcY}" fill="none" stroke="${color}" stroke-width="1.2"/>`)
+}
+
 export function renderJianpuSVG(
   measures: Measure[],
   keyStr: string,
@@ -476,7 +478,7 @@ export function renderJianpuSVG(
 ): string {
   const dark = isDark ?? document.documentElement.getAttribute('data-theme') === 'dark'
   const svgColor = dark ? '#FFFFFF' : '#0A0A0A'
-  const { noteWidths, durationBeats, lineHeight, startX } = RENDER_CONFIG
+  const { noteWidths, lineHeight, startX } = RENDER_CONFIG
 
   // Mutable: a measure's _timeSig switches the meter from that measure on
   let meter = parseMeter(timeStr)
@@ -494,11 +496,15 @@ export function renderJianpuSVG(
   let maxTotalWidth = startX
   let maxBottomY = 0
 
-  // The slurs that can actually be drawn (start note → its stop note). A start with no end
-  // never opens an arc, so it cannot trail across every following line.
-  const slurEnds = slurPairs(measures)
-  // The one arc currently open: where it stops, and where its visible piece starts on this line
+  // The arcs that can actually be drawn (slurs: start note → its stop note; ties: note → the short
+  // continuation it joins). A slur start with no end never opens an arc, so it cannot trail across
+  // every following line. A continuation in `tieEnds` is drawn as its digit, not a dash.
+  const { slurs: slurEnds, ties: tieEnds } = scoreArcs(measures)
+  const redrawn = new Set(tieEnds.values())
+  // The one slur / tie arc currently open: where it stops, and where its visible piece starts on
+  // this line (`lift`: the tie arc rides above the octave dots)
   const slur: { stop: NoteObject | null; x: number; y: number } = { stop: null, x: 0, y: 0 }
+  const tie: { stop: NoteObject | null; x: number; y: number; lift: number } = { stop: null, x: 0, y: 0, lift: 0 }
   // Volta continuity: consecutive measures with the same _volta share one bracket
   let prevVoltaNum: number | null = null
 
@@ -539,17 +545,20 @@ export function renderJianpuSVG(
   // Deepest chord stack / hairpin on the current line: the next line starts that much lower
   let lineChordExtra = 0
 
-  // Start a new line. An open slur is closed at the line's end and picks up again after the
-  // measure number (startX + 22 — from startX it ran straight through it). Both the measure and
+  // Start a new line. An open slur or tie arc is closed at the line's end and picks up again after
+  // the measure number (startX + 22 — from startX it ran straight through it). Both the measure and
   // the multi-rest branch wrap through here.
   const wrapLine = () => {
     if (slur.stop) renderSlurArc(svgElements, slur.x, currentX, slur.y, svgColor)
+    if (tie.stop) renderTieArc(svgElements, tie.x, currentX, tie.y, svgColor, tie.lift)
     currentX = startX
     currentY += lineHeight + lineChordExtra
     lineChordExtra = 0
-    if (slur.stop) {
-      slur.x = startX + SLUR_CONTINUE_DX
-      slur.y = currentY
+    for (const arc of [slur, tie]) {
+      if (arc.stop) {
+        arc.x = startX + SLUR_CONTINUE_DX
+        arc.y = currentY
+      }
     }
   }
   // The italic measure number and the barline at a line's start; returns how many digits of
@@ -658,7 +667,7 @@ export function renderJianpuSVG(
       let acc = 0
       for (const note of measureArr) {
         cumulative.push(acc)
-        acc += (durationBeats[note.type] || 1) * (note.dot ? 1.5 : 1) * tupletFactor(note.tuplet)
+        acc += noteBeats(note)
       }
     }
 
@@ -685,7 +694,8 @@ export function renderJianpuSVG(
         tupletLeft = 0
       }
 
-      const numXOffset = renderNote(svgElements, note, currentX, currentY, svgColor, origIdx, j)
+      const isRedrawn = redrawn.has(note)
+      const numXOffset = renderNote(svgElements, note, currentX, currentY, svgColor, origIdx, j, isRedrawn)
 
       // Stop BEFORE start: a note can end one slur and open the next (MusicXML
       // <slur stop/><slur start/>). Starting first overwrote the open arc's
@@ -704,6 +714,23 @@ export function renderJianpuSVG(
         slur.y = currentY
       }
 
+      // A short tie arc closes the same way (stop before start: in a chain 5/ 5/ 5/ the middle note does both)
+      if (tie.stop === note) {
+        const tieEndX = currentX + numXOffset + TIE_END_DX
+        // At least 8px long, and right of the barline: continued from the line above onto a bar's
+        // first digit, the piece is a short arc over that digit
+        const x1 = Math.max(startX + 3, Math.min(tie.x, tieEndX - 8))
+        renderTieArc(svgElements, x1, Math.max(tieEndX, x1 + 8), tie.y, svgColor, tie.lift)
+        tie.stop = null
+      }
+      const tieTo = tieEnds.get(note)
+      if (tieTo) {
+        tie.stop = tieTo
+        tie.x = currentX + numXOffset + TIE_START_DX
+        tie.y = currentY
+        tie.lift = 6 * Math.max(0, note.octave - 1)
+      }
+
       const extraBeats = renderExtensionDashes(svgElements, note, currentX, numXOffset, noteWidth, currentY, svgColor)
 
       if (note.dot && extraBeats === 0) {
@@ -711,7 +738,7 @@ export function renderJianpuSVG(
       }
 
       const cx = currentX + numXOffset + 5.5
-      if (drawsOctaveDots(note)) {
+      if (drawsOctaveDots(note, isRedrawn)) {
         renderOctaveDots(svgElements, cx, currentY, note.octave, svgColor, getBeamingLines(note.type))
       }
 
@@ -751,7 +778,7 @@ export function renderJianpuSVG(
       svgElements.push(`<text x="${currentX - 4}" y="${currentY - 20}" font-family="${FONT_FAMILY}" font-size="11" font-style="italic" font-weight="500" fill="${svgColor}" text-anchor="end">${escapeSVG(measureArr._direction)}</text>`)
     }
 
-    const chordOffset = measureArr.reduce((m, n) => Math.max(m, chordExtent(n)), 0)
+    const chordOffset = measureArr.reduce((m, n) => Math.max(m, chordExtent(n, redrawn.has(n))), 0)
     if (chordOffset > 0) maxBottomY = Math.max(maxBottomY, currentY + chordOffset + 36)
     // A hairpin reaches baseline + 35 + chord stack: the next line's volta bracket (its baseline - 44) needs room
     lineChordExtra = Math.max(lineChordExtra, chordOffset + (measureArr._wedge ? HAIRPIN_CLEARANCE : 0))

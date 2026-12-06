@@ -271,7 +271,7 @@ describe('10. repeat end + direction on one measure', () => {
   assertEq('positions around :|&fine', positionsAgree('| 1 2 :|&fine | 3 4 ||'), true)
 })
 
-describe('11. slurs are written from slurPairs', () => {
+describe('11. slurs are written from scoreArcs', () => {
   const dangling = measure([note({ degree: 1, slurStart: true }), note({ degree: 2 })])
   const closed = measure([note({ degree: 3, slurStart: true }), note({ degree: 4, slurStop: true })])
   assertEq('a start that never closes is not written, the next slur is', bodyOf([dangling, closed]), '| 1 2 | ( 3 4 ) ||')

@@ -1,10 +1,11 @@
 import type { Articulation, ChordNote, GraceNote, Measure, MeasureArray, NoteObject } from '@/types/score'
 import { isUnpitched } from '../types/score'
-import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, restRunStart, tupletFactor } from './renderer'
+import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, restRunStart } from './renderer'
+import { durationBeats, tupletFactor } from './duration'
 import { classifyDirection } from './directions'
 import { barBeatsOf } from './meter'
 import { splitDuration } from './parser'
-import { slurPairs } from './slurs'
+import { scoreArcs } from './slurs'
 import { cleanTitle, parseHeaderLine, readKey } from './textHeader'
 
 // Compute renderer's origIdx for each measure index in the parsed array.
@@ -225,8 +226,9 @@ export function serializeToText(
   const header = `${titleLine}Key: ${keyStr}   Time: ${timeStr}${tempoStr ? '   Tempo: ' + tempoStr : ''}`
   let body = ''
   let prevWedge: 'cresc' | 'dim' | null = null
-  // Only slurs that close are written: an open start with no end would swallow the next one
-  const pairs = slurPairs(measures)
+  // Only slurs that close are written: an open start with no end would swallow the next one.
+  // (scoreArcs also pairs short ties; those are still written as `-`)
+  const { slurs: pairs } = scoreArcs(measures)
   const slurEnds = new Set(pairs.values())
 
   // A block of rests carries no hairpin. One still open before it is closed right here: read
@@ -396,12 +398,6 @@ function parseDurationSuffix(suffix: string): NoteValue & { tail?: NoteValue[] }
   if (suffix === '///') return { type: '32nd', dot: false }
   if (suffix === './//') return { type: '32nd', dot: true }
   return { type: 'quarter', dot: false }
-}
-
-export function durationBeats(type: NoteObject['type'], dot: boolean): number {
-  const base: Record<string, number> = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 }
-  const b = base[type] || 1
-  return dot ? b * 1.5 : b
 }
 
 function beatsToType(b: number): { type: NoteObject['type']; dot: boolean } {

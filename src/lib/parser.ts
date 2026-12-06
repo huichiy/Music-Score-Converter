@@ -1,7 +1,7 @@
 import type { NoteObject, MeasureArray, Measure, ChordNote, GraceNote, Articulation } from '@/types/score'
 import type { Midi } from '@tonejs/midi'
 import { classifyDirection } from './directions'
-import { durationBeats } from './editor'
+import { durationBeats } from './duration'
 import { barBeatsOf } from './meter'
 
 export function pitchToSemitones(step: string, alter: number, octave: number): number {
@@ -378,7 +378,7 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
   let pendingKey = null as string | null
   let pendingTime = null as string | null
 
-  // Slurs are tracked by `number`. The model draws one arc at a time (see slurPairs), so
+  // Slurs are tracked by `number`. The model draws one arc at a time (see scoreArcs), so
   // when a slur starts on a later note while another is open the earlier one is dropped
   // (nested 1..5 with 2..3 inside shows 2..3); two starts on one note are one arc that
   // ends at the first stop. A grace note's slur opens its number as null: nothing drawn,

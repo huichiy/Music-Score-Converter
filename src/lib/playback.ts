@@ -11,8 +11,8 @@
 import type { Measure, MeasureArray, MultiRestBlock } from '@/types/score'
 import { isUnpitched } from '../types/score'
 import { noteToMidi } from './parser'
-import { tupletFactor } from './renderer'
-import { computeOrigIdxMap, durationBeats } from './editor'
+import { durationBeats, tupletFactor } from './duration'
+import { computeOrigIdxMap } from './editor'
 import { classifyDirection } from './directions'
 import { barBeatsOf } from './meter'
 

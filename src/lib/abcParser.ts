@@ -1,8 +1,8 @@
 import type { GraceNote, MeasureArray, NoteObject } from '@/types/score'
 import { keyMap, pitchToJianpu, pitchToSemitones, splitDuration } from './parser'
-import { durationBeats } from './editor'
 import { barBeatsOf, parseMeter } from './meter'
-import { isWholeRestMeasure, tupletFactor } from './renderer'
+import { isWholeRestMeasure } from './renderer'
+import { durationBeats, tupletFactor } from './duration'
 
 // Sharps (+) / flats (-) of each major key, and how far a mode's signature sits
 // from the major key on the same tonic (Dorian = two flats fewer)
