@@ -7,6 +7,10 @@ import {
   serializeToText, parseFromText, withNoteEdited, editedNote, measureIdxFromOrigIdx, computeOrigIdxMap,
 } from '../src/lib/editor'
 import { renderJianpuSVG } from '../src/lib/renderer'
+import { DOMParser } from 'linkedom'
+import { transposeNoteObjects, parseXMLToNoteObjects } from '../src/lib/parser'
+import { parseABC } from '../src/lib/abcParser'
+import { buildPlaybackEvents, expandRepeats } from '../src/lib/playback'
 import { isUnpitched } from '../src/types/score'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
@@ -60,7 +64,7 @@ function shape(measures: Measure[]): string[] {
     const marks = [
       m._repeatStart && '|:', m._repeatEnd && ':|', m._direction && `&${m._direction}`,
       m._dynamic && `&${m._dynamic}`, m._wedge && m._wedge, m._volta !== undefined && `{${m._volta}}`,
-      m._timeSig && `@${m._timeSig}`, m._pickup && 'pickup',
+      m._timeSig && `@${m._timeSig}`, m._key && `1=${m._key}`, m._pickup && 'pickup',
     ].filter(Boolean).join(' ')
     return marks ? `${notes} ${marks}` : notes
   })
@@ -403,6 +407,93 @@ describe('Review: editing an X keeps only its length', () => {
   assertEq('withNoteEdited does the same', [viaMeasure[0].octave, viaMeasure[0].accidental], [0, ''])
   assertEq('a pitched note keeps its octave and accidental', (({ octave, accidental }) => [octave, accidental])(editedNote(note({ degree: 4 }), { octave: 1, accidental: '#' })), [1, '#'])
   assertEq('a rest turned into an X starts clean', (({ octave, accidental, rest }) => [octave, accidental, rest])(editedNote(note({ degree: 0, rest: true }), { rest: false, degree: 0, octave: 1, accidental: 'b' })), [0, '', false])
+})
+
+
+describe('Key change 1=X: typed at the start of a measure', () => {
+  const typed = parse('Key: C   Time: 4/4\n| 1 2 3 4 | 1=D 1 2 3 4 | 5 6 7 1 ||')
+  assertEq('1=D sets that measure\'s key and makes no note', shape(typed.measures), ['1234', '1234 1=D', '5671'])
+  assertEq('the header key stays the opening key', typed.keyStr, 'C')
+  assertEq('the score draws the bold 1=D label once, on the measure', (renderJianpuSVG(typed.measures, 'C', '4/4', 'T', 600, '', false).match(/>1=D</g) ?? []).length, 1)
+  const evs = buildPlaybackEvents(expandRepeats(typed.measures), typed.measures, 'C', '4/4').filter(e => e.midi !== null)
+  assertEq('playback: the same degree sounds a tone higher from the change on (1 in C = 60, 1 in D = 62, 5 in D = 69)', [evs[0].midi, evs[4].midi, evs[8].midi], [60, 62, 69])
+  assertEq('positions still land on the notes', positionsAgree('Key: C   Time: 4/4\n| 1 2 3 4 | 1=D 1 2 3 4 | 5 6 7 1 ||'), true)
+
+  // Spellings: the header's, written glued or spaced
+  const spell = (k: string) => (ms(`| 1 | 1=${k} 1 |`)[1] as MeasureArray)._key
+  assertEq('flats, sharps and the printed forms', ['Bb', 'F#', '♭B', 'bB', '♯F'].map(spell), ['Bb', 'F#', 'Bb', 'Bb', 'F#'])
+  assertEq('spaces around =', (ms('| 1 | 1 = D 1 |')[1] as MeasureArray)._key, 'D')
+  assertEq('glued to the notes after it', shape(ms('| 1 2 3 4 | 1=D1 2 3 4 |')), ['1234', '1234 1=D'])
+  assertEq('a glued b belongs to the key (1=Db1); spaced it is the note\'s flat (1=D b1)', [ms('| 1 | 1=Db1 |'), ms('| 1 | 1=D b1 |')].map(m => { const b = m[1] as MeasureArray; return `${b._key} ${b[0].accidental}${b[0].degree}` }), ['Db 1', 'D b1'])
+  assertEq('a later change back to the header key is kept', shape(ms('| 1 2 3 4 | 1=D 1 2 3 4 | 1=C 1 2 3 4 |')), ['1234', '1234 1=D', '1234 1=C'])
+})
+
+describe('Key change 1=X: waits for the notes of its bar', () => {
+  assertEq('before a barline it lands on the measure that follows', shape(ms('| 1 2 3 4 | 1=D | 5 6 7 1 |')), ['1234', '5671 1=D'])
+  assertEq('before a [N] block it lands on the first rest, and the key stays', shape(ms('| 1 2 3 4 | 1=D [2] | 5 6 7 1 |')), ['1234', '0 1=D', '0', '5671'])
+  assertEq('after |: and {1} and @3/4 in any order', shape(ms('|: 1 2 3 4 | {1} @3/4 1=G 1 2 3 :|')), ['1234 |:', '123 :| {1} @3/4 1=G'])
+  assertEq('1=D | in the middle of two markings', shape(ms('| 1 2 3 4 | &f 1=D | 5 6 7 1 |')), ['1234', '5671 &f 1=D'])
+  assertEq('a rest bar with a key change is not collapsed away', shape(ms('| 1 2 3 4 | 0 --- | 1=D 0 --- | 0 --- | 1 2 3 4 |')), ['1234', '0', '0 1=D', '0', '1234'])
+  assertEq('positions agree with the measure array', positionsAgree('| 1 2 3 4 | 1=D | 5 6 7 1 |'), true)
+})
+
+describe('Key change 1=X: the key already in force', () => {
+  assertEq('1=D repeating the header key changes nothing', shape(ms('Key: D\n| 1=D 1 2 3 4 | 1=D 5 6 7 1 |')), ['1234', '5671'])
+  assertEq('1=C in C on a later bar changes nothing', shape(ms('| 1 2 3 4 | 1=C 5 6 7 1 |')), ['1234', '5671'])
+  assertEq('a second 1=D after the change changes nothing', shape(ms('| 1 2 3 4 | 1=D 1 2 3 4 | 1=D 1 2 3 4 | 1=C 1 2 3 4 |')), ['1234', '1234 1=D', '1234', '1234 1=C'])
+  assertEq('on the first measure it is the opening key (the header covers it): no label, key = D', [shape(ms('Key: C\n| 1=D 1 2 3 4 |'))[0], parse('Key: C\n| 1=D 1 2 3 4 |').keyStr], ['1234', 'D'])
+  assertEq('a repeat in the middle draws no label', (renderJianpuSVG(ms('Key: D\n| 1 | 1=D 1 |'), 'D', '4/4', 'T', 600, '', false).match(/>1=D</g) ?? []).length, 0)
+})
+
+describe('Key change 1=X: round trip through the text editor', () => {
+  const m0 = bar()
+  const m1 = bar({ _key: 'D' })
+  const m2 = measure([note({ degree: 0, rest: true, type: 'whole' })], { _key: 'Bb' })
+  const m3 = bar({ _volta: 1, _timeSig: '4/4', _dynamic: 'f', _key: 'C' })
+  const m4 = bar()
+  const input: Measure[] = [m0, m1, m2, m3, m4]
+  const text = serializeToText(input, 'C', '4/4', '', '')
+  assertEq('written at the start of the measure, never on the first', text.split('\n')[1], '| 1 2 3 4 | 1=D 1 2 3 4 | 1=Bb 0--- | {1} 1=C @4/4 &f 1 2 3 4 | 1 2 3 4 ||')
+  const back = parseFromText(text, 'C', '4/4', '', '')
+  assertEq('every measure, degree and key change unchanged', shape(back.measures), shape(input))
+  assertEq('the key changes themselves', back.measures.map(m => (m as MeasureArray)._key ?? null), [null, 'D', 'Bb', 'C', null])
+  assertEq('serializing again gives the same text', serializeToText(back.measures, 'C', '4/4', '', ''), text)
+
+  // A score whose key change came from a file (the model MusicXML / ABC / MIDI give) keeps its later degrees
+  const fromFile: Measure[] = [bar(), measure([note({ degree: 5, octave: 1 }), note({ degree: 3 })], { _key: 'G' })]
+  const after = parseFromText(serializeToText(fromFile, 'F', '4/4', '', ''), 'F', '4/4', '', '')
+  assertEq('opening the editor and pressing 应用 leaves later degrees as they were', JSON.stringify(after.measures), JSON.stringify(fromFile))
+})
+
+describe('Key change 1=X: real MusicXML / ABC key changes survive 应用', () => {
+  const keys = (m: Measure[]) => (m as MeasureArray[]).map(x => x._key ?? null)
+  const sounds = (m: Measure[], key: string) => buildPlaybackEvents(expandRepeats(m), m, key, '4/4').map(e => e.midi)
+  const pn = (step: string, oct: number, alter = 0) =>
+    `<note><pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${oct}</octave></pitch><duration>1</duration><type>quarter</type></note>`
+  const xml = `<score-partwise><part-list><score-part id="P1"><part-name>T</part-name></score-part></part-list><part id="P1">
+    <measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${pn('C', 5)}${pn('D', 5)}${pn('E', 5)}${pn('F', 5)}</measure>
+    <measure number="2"><attributes><key><fifths>-2</fifths></key></attributes>${pn('B', 4, -1)}${pn('C', 5)}${pn('E', 5)}${pn('E', 5, -1)}</measure>
+    <measure number="3"><attributes><key><fifths>6</fifths></key></attributes>${pn('F', 4, 1)}${pn('A', 4, 1)}${pn('C', 5, 1)}${pn('C', 5)}</measure>
+    <measure number="4"><attributes><key><fifths>-7</fifths></key></attributes>${pn('C', 5, -1)}${pn('E', 5, -1)}${pn('G', 5, -1)}${pn('G', 5)}</measure>
+  </part></score-partwise>`
+  const fromXml = parseXMLToNoteObjects(new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document)
+  const xmlBack = parseFromText(serializeToText(fromXml, 'C', '4/4', '', ''), 'C', '4/4', '', '')
+  assertEq('MusicXML: Bb, F# and Cb key changes come back on their measures', keys(xmlBack.measures), [null, 'Bb', 'F#', 'Cb'])
+  assertEq('MusicXML: every note, accidentals included, sounds the same', sounds(xmlBack.measures, xmlBack.keyStr), sounds(fromXml, 'C'))
+  assertEq('MusicXML: degrees unchanged', shape(xmlBack.measures), shape(fromXml))
+
+  const abc = parseABC('X:1\nT:t\nM:4/4\nL:1/4\nK:C\nCDEF|[K:D]DEF^c|[K:Bb]B,=Bcd|\nK:F\nFGAB|]', 't.abc')
+  const abcBack = parseFromText(serializeToText(abc.measures, abc.keyStr, abc.timeStr, '', ''), abc.keyStr, abc.timeStr, '', '')
+  assertEq('ABC: inline [K:] and K: field key changes come back', keys(abcBack.measures), [null, 'D', 'Bb', 'F'])
+  assertEq('ABC: every note sounds the same', sounds(abcBack.measures, abcBack.keyStr), sounds(abc.measures, abc.keyStr))
+})
+
+describe('Key change 1=X: transposition', () => {
+  const typed = ms('Key: C\n| 1 2 3 4 | 1=D 1 2 3 4 |')
+  const read = (m: Measure[]) => (m as MeasureArray[]).map(x => x._key ?? null)
+  const fromFile: Measure[] = [bar(), bar({ _key: 'D' })]
+  assertEq('C → G moves the key change D → A', read(transposeNoteObjects(typed, 'C', 'G')), [null, 'A'])
+  assertEq('…the same as one that came from a file', read(transposeNoteObjects(typed, 'C', 'G')), read(transposeNoteObjects(fromFile, 'C', 'G')))
 })
 
 // ============================================================================

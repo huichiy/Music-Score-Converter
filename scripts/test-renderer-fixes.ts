@@ -309,9 +309,9 @@ describe('12. A mid-piece key change draws a 1=X label', () => {
   const both = render([bar(), bar({ _key: 'D', _timeSig: '3/4' })])
   assertEq('1=D drawn before 3/4', both.indexOf('>1=D<') < both.indexOf('>3/4<'), true)
 
-  // Route B has no syntax for it: the serializer must not invent one or crash
+  // Route B writes it as 1=D at the start of that measure (never on the first one)
   const text = serializeToText(ms, 'C', '4/4', '')
-  assertEq('no key-change token in the text', /1=D|\bD\b/.test(text.split('\n')[1]), false)
+  assertEq('the text carries the key change on the second measure', text.split('\n')[1], '| 1 2 3 4 | 1=D 1 2 3 4 ||')
 })
 
 describe('13. Export font has fallbacks', () => {

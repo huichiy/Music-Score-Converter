@@ -141,13 +141,13 @@ measure._dynamic: string        // e.g. "mf", "ff"
 measure._wedge: 'cresc' | 'dim' | null
 measure._volta: number | undefined    // 跳房子 ending number; Route B `{N}`
 measure._timeSig: string | undefined  // temp time signature from this measure on, e.g. '3/4'; Route B `@N/M`
-measure._key: string | undefined      // mid-piece key change: degrees from this measure on are relative to this key, e.g. 'D'. No Route B syntax yet
+measure._key: string | undefined      // mid-piece key change: degrees from this measure on are relative to this key, e.g. 'D'. Route B: `1=D` at the start of a measure
 measure._pickup: boolean | undefined  // 弱起: an incomplete first measure
 ```
 
 `_pickup` contract: only ever on measure 0. Producers: MusicXML (first `<measure>` is `implicit="yes"` or numbered `0`), MIDI (a first one-bar segment shorter than the meter that follows), and ABC / Route B text (first measure shorter than its bar, with more measures after it — read off the lengths, there is no syntax). The renderer draws it but does not count it: numbering starts at 0 and the first measure's number is not printed. `serializeToText` does not write it (the text re-infers it); transposition copies it.
 
-`_key` contract: set only on the measure where the key actually changes (never repeated, never on measure 0 — the header key covers that). Producers: MusicXML `<fifths>`, ABC `K:` (field line or inline `[K:]`), MIDI key-signature events. Consumers: `transposeNoteObjects` (switches source key, shifts the label by the same interval), renderer (bold `1=X` label, +32px fixed width), playback (key resolved per measure), `isCollapsibleRest` (a `_key` rest never merges). `serializeToText` **drops** it — opening such a score in the text editor and applying re-reads every degree in the header key.
+`_key` contract: set only on the measure where the key actually changes (never repeated, never on measure 0 — the header key covers that). Producers: MusicXML `<fifths>`, ABC `K:` (field line or inline `[K:]`), MIDI key-signature events. Consumers: `transposeNoteObjects` (switches source key, shifts the label by the same interval), renderer (bold `1=X` label, +32px fixed width), playback (key resolved per measure), `isCollapsibleRest` (a `_key` rest never merges). Route B writes and reads it as `1=X` at the measure start (`serializeToText` writes it on exactly the `_key` measures, never on the first; `parseFromText` drops a `1=X` equal to the key in force and turns one on the first measure into the opening key), so a text-editor round trip keeps every later degree.
 
 Articulations and grace notes are rendered by `src/lib/renderer.ts` (small text/circle/path above the note number) and round-tripped through Route B as `1[>]`, `1[2]`, etc. — see `docs/JIANPU_FORMAT.md`.
 
