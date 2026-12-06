@@ -3,6 +3,7 @@ import type { Midi } from '@tonejs/midi'
 import { classifyDirection } from './directions'
 import { durationBeats } from './duration'
 import { barBeatsOf } from './meter'
+import { isGenericPartName } from './partMatch'
 
 export function pitchToSemitones(step: string, alter: number, octave: number): number {
   const stepMap: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
@@ -832,11 +833,85 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
 export const NO_MIDI_NOTES = '这个 MIDI 里没有可转换的音符（打击乐轨不算）'
 
 /**
- * A MIDI file → Jianpu measures. Takes the pitched track with the most notes,
- * snaps onsets to a grid, and writes each note from its onset to the next one,
- * so the bars add up; real silences become rests.
+ * @tonejs/midi reads a text event (track name, title) one byte per character, so a Chinese name
+ * arrives as mojibake. Put the bytes back and read them as UTF-8, else GBK (older Chinese
+ * software); text that is plain ASCII, or fits neither, stays as it was.
+ *
+ * GBK is believed only where it can't be a Latin-1 name. A GBK lead byte swallows the byte after
+ * it, so "Flûte" and "Für Elise" read as GBK become "Fl鹴e" and "F黵 Elise": an accented letter
+ * (0xA1–0xFE) followed by an ASCII letter or digit is never GBK. Two accented letters in a row
+ * do pair up ("Introdução" → one Han character), so the result must be CJK only, with at least
+ * two CJK characters or no ASCII letters at all (a lone "笙" still reads).
  */
-export function midiToJianpu(midi: Midi): {
+export function decodeMidiText(text: string): string {
+  if (!/[\u0080-\u00ff]/.test(text) || /[^\u0000-\u00ff]/.test(text)) return text
+  const bytes = Uint8Array.from(text, (c) => c.charCodeAt(0))
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { /* not UTF-8 */ }
+  if (!couldBeGbk(bytes)) return text
+  let decoded: string
+  try { decoded = new TextDecoder('gbk', { fatal: true }).decode(bytes) } catch { return text }
+  const wide = [...decoded].filter((c) => c > '\u007f')
+  if (!wide.every((c) => CJK_CHAR.test(c))) return text
+  return wide.length >= 2 || !/[A-Za-z]/.test(decoded) ? decoded : text
+}
+
+const CJK_CHAR = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/
+
+/** Byte pairs GBK could have written that a Latin-1 name could not (see decodeMidiText). */
+function couldBeGbk(bytes: Uint8Array): boolean {
+  for (let i = 0; i < bytes.length; i++) {
+    const lead = bytes[i]
+    if (lead < 0x80) continue
+    const trail = bytes[++i]
+    if (trail === undefined) return false
+    // An ASCII-range trail (GBK's extension rows, 揚 = 0x93 0x50) is fine after 0x81–0xA0, which are
+    // control codes in Latin-1, but after an accented letter only when it is no letter or digit
+    if (trail < 0x80 && lead >= 0xa1 && /[A-Za-z0-9]/.test(String.fromCharCode(trail))) return false
+  }
+  return true
+}
+
+/** One track of a MIDI file a player could read: pitched and not empty (a drum track is never one). */
+export interface MidiPart {
+  trackIndex: number   // index into midi.tracks
+  name: string         // track name, else instrument name, else a numbered fallback
+  noteCount: number
+  pitchSum: number     // semitones, C4 = 48 (the space MusicXML melody scoring counts in)
+}
+
+/** The tracks of a MIDI file that can be read as a part, in file order. */
+export function midiParts(midi: Midi): MidiPart[] {
+  const parts: MidiPart[] = []
+  midi.tracks.forEach((track, trackIndex) => {
+    // A drum track's "pitches" pick sounds, not notes
+    if (track.instrument.percussion || track.channel === 9 || track.notes.length === 0) return
+    parts.push({
+      trackIndex,
+      name: decodeMidiText(track.name).trim() || track.instrument.name?.trim() || `音轨 ${trackIndex + 1}`,
+      noteCount: track.notes.length,
+      pitchSum: track.notes.reduce((sum, n) => sum + n.midi - 12, 0),
+    })
+  })
+  // Two unnamed tracks both read "acoustic grand piano": a selector can't tell them apart, and a
+  // remembered name would always pick the first. Each such name gets its track number; a slot
+  // name ("Track 1" twice) becomes plain `音轨 N`, so it stays one that is never remembered
+  const count = new Map<string, number>()
+  const key = (name: string) => name.toLowerCase()
+  for (const p of parts) count.set(key(p.name), (count.get(key(p.name)) ?? 0) + 1)
+  for (const p of parts) {
+    if (count.get(key(p.name))! < 2) continue
+    p.name = isGenericPartName(p.name) ? `音轨 ${p.trackIndex + 1}` : `${p.name} (音轨 ${p.trackIndex + 1})`
+  }
+  return parts
+}
+
+/**
+ * A MIDI file → Jianpu measures. Reads one track (`trackIndex`, one of midiParts'; default: the
+ * pitched track with the most notes), snaps onsets to a grid, and writes each note from its onset
+ * to the next one, so the bars add up; real silences become rests. Key, meter and tempo come from
+ * the file, so every track of it shares them.
+ */
+export function midiToJianpu(midi: Midi, trackIndex?: number): {
   measures: MeasureArray[]
   keyStr: string
   timeStr: string
@@ -847,14 +922,12 @@ export function midiToJianpu(midi: Midi): {
   const keySigs = (midi.header.keySignatures || []).slice().sort((a, b) => a.ticks - b.ticks)
   const keyStr = keySigs[0]?.key || 'C'
 
-  let bestTrack = null
-  let maxNotes = 0
-  for (const track of midi.tracks) {
-    // A drum track's "pitches" pick sounds, not notes
-    if (track.instrument.percussion || track.channel === 9) continue
-    if (track.notes.length > maxNotes) { maxNotes = track.notes.length; bestTrack = track }
-  }
-  if (!bestTrack) throw new Error(NO_MIDI_NOTES)
+  const parts = midiParts(midi)
+  const part = trackIndex === undefined
+    ? parts.reduce<MidiPart | null>((best, p) => (!best || p.noteCount > best.noteCount ? p : best), null)
+    : parts.find((p) => p.trackIndex === trackIndex)
+  if (!part) throw new Error(NO_MIDI_NOTES)
+  const bestTrack = midi.tracks[part.trackIndex]
 
   // Chords keep their highest pitch per tick
   const TICK_SNAP = Math.max(2, Math.round(ppq / 120))
@@ -992,7 +1065,7 @@ export function midiToJianpu(midi: Midi): {
     keyStr,
     timeStr,
     tempoStr: midi.header.tempos?.length > 0 ? Math.round(midi.header.tempos[0].bpm).toString() : '',
-    titleStr: midi.header.name || '',
+    titleStr: decodeMidiText(midi.header.name || ''),
   }
 }
 

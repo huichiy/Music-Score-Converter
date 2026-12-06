@@ -4,7 +4,7 @@ import { useScoreStore } from '@/store/scoreStore'
 import { transposeNoteObjects } from '@/lib/parser'
 import { renderJianpuSVG } from '@/lib/renderer'
 import { parseFromText } from '@/lib/editor'
-import { loadScoreFile, parseXmlPart, ScoreFileError } from '@/lib/scoreFile'
+import { loadScoreFile, parseXmlPart, parseMidiPart, ScoreFileError } from '@/lib/scoreFile'
 import type { XmlParser, MidiReader } from '@/lib/scoreFile'
 import type { Measure } from '@/types/score'
 
@@ -74,6 +74,7 @@ export function useFileHandler(mainContentRef: React.RefObject<HTMLElement | nul
       transposeKey: '',
       currentFile: loaded.file,
       parsedXmlDoc: loaded.xmlDoc,
+      parsedMidi: loaded.midi,
       partNames: loaded.partNames,
       selectedPartIdx: loaded.selectedPartIdx,
       matchedMyPart: loaded.matchedMyPart,
@@ -111,15 +112,18 @@ export function useFileHandler(mainContentRef: React.RefObject<HTMLElement | nul
   }, [convert])
 
   // ──────────────────────────────────────────────────────────
-  // Part change (XML only). Throws a ScoreFileError when the part has nothing to show;
+  // Part change (MusicXML or MIDI). Re-reads the part from the file as already parsed, then
+  // takes the same one-commit path as a load. Throws a ScoreFileError when the part has nothing to show;
   // nothing is committed then, so the selector falls back to the part still on screen.
   // ──────────────────────────────────────────────────────────
   const changePartAndRender = useCallback(async (partIdx: number): Promise<string | null> => {
-    const { parsedXmlDoc, currentFile, transposeKey } = useScoreStore.getState()
-    if (!parsedXmlDoc) return null
+    const { parsedXmlDoc, parsedMidi, currentFile, transposeKey } = useScoreStore.getState()
+    if (!parsedXmlDoc && !parsedMidi) return null
     let part
     try {
-      part = parseXmlPart(parsedXmlDoc, partIdx, currentFile?.name ?? '', parseXml)
+      part = parsedMidi
+        ? parseMidiPart(parsedMidi, partIdx, currentFile?.name ?? '')
+        : parseXmlPart(parsedXmlDoc!, partIdx, currentFile?.name ?? '', parseXml)
     } catch (err) {
       throw err instanceof ScoreFileError ? err : new ScoreFileError('这个声部无法转换，请换一个声部')
     }
@@ -175,6 +179,7 @@ export function useFileHandler(mainContentRef: React.RefObject<HTMLElement | nul
       ...(fresh ? {
         currentFile: null,
         parsedXmlDoc: null,
+        parsedMidi: null,
         partNames: [],
         selectedPartIdx: 0,
         showPartSelector: false,

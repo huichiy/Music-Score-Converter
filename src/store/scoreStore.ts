@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { Midi } from '@tonejs/midi'
 import type { Measure, NoteObject } from '@/types/score'
 import { loadMeasuresPerLine } from '@/lib/layoutPrefs'
 
@@ -8,12 +9,13 @@ type ScoreCore = Pick<ScoreStore,
   'originalMeasures' | 'originalKeyStr' | 'originalTimeStr' | 'originalTitleStr' | 'originalTempoStr' |
   'currentMeasures' | 'currentKeyStr' | 'transposeKey'>
 export type ScorePatch = ScoreCore & Partial<Pick<ScoreStore,
-  'currentFile' | 'parsedXmlDoc' | 'partNames' | 'selectedPartIdx' | 'showPartSelector' | 'showAutoDetect' | 'matchedMyPart'>>
+  'currentFile' | 'parsedXmlDoc' | 'parsedMidi' | 'partNames' | 'selectedPartIdx' | 'showPartSelector' | 'showAutoDetect' | 'matchedMyPart'>>
 
 interface ScoreStore {
   // File
   currentFile: File | null
   parsedXmlDoc: Document | null
+  parsedMidi: Midi | null   // a multi-part MIDI file as read, so a part change need not read it again
 
   // Score state (mirrors old state.* globals)
   originalMeasures: Measure[] | null
@@ -24,7 +26,7 @@ interface ScoreStore {
   currentMeasures: Measure[] | null
   currentKeyStr: string
 
-  // Parts (XML only)
+  // Parts (MusicXML parts, or the tracks of a MIDI file)
   partNames: string[]
   selectedPartIdx: number
   showPartSelector: boolean
@@ -93,6 +95,7 @@ interface ScoreStore {
 const initialState = {
   currentFile: null,
   parsedXmlDoc: null,
+  parsedMidi: null,
   originalMeasures: null,
   originalKeyStr: 'C',
   originalTimeStr: '4/4',
