@@ -35,6 +35,7 @@ Local OCR dev: put `VITE_OCR_WORKER_URL=<worker url>` in `.env.local` (gitignore
 Music-Score-Converter/
 ├── docs/JIANPU_FORMAT.md            — Route B text editor format spec
 ├── docs/agents/                     — subsystem reference (parsers / renderer / playback / ocr .md, see below) + issue-tracker / triage-label / domain-doc setup for the engineering skills
+├── docs/adr/                        — decisions that look wrong without their reason (e.g. why `( 1 1 )` is a tie); read the ones touching the area you change
 ├── .scratch/                        — local issue tracker: `<feature>/issues/NN-*.md` tickets (tracked in git)
 ├── scripts/test-*.ts                — the unit tests `npm run test` runs, in the order of its `test` script:
 │   ├── test-shared.ts               — directions, meter, header lines, tuplet factors, scoreArcs (slurs + short ties), X in playback
@@ -253,8 +254,10 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/d
 ```
 type(scope): description
 ```
-Types: `feat`, `fix`, `refactor`, `docs`, `style`
-Scopes: `renderer`, `parser`, `app`, `downloader`, `ui`
+Types: `feat`, `fix`, `refactor`, `docs`, `style`, `test`, `chore`, `ci`
+Scope: optional, one lowercase word naming the area: `app`, `parser`, `renderer`, `playback`, `editor`, `ocr`, `ui`, `downloader`
+
+`.githooks/commit-msg` rejects any other subject (merges and reverts pass). It runs once a clone has `git config core.hooksPath .githooks`.
 
 ## What's Next (Roadmap)
 
