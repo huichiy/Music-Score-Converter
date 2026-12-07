@@ -1,0 +1,18 @@
+#!/bin/sh
+# Checks the commit subject against CLAUDE.md's Commit Convention.
+# Enabled once per clone with: git config core.hooksPath .githooks
+subject=$(grep -v '^#' "$1" | sed -n '/[^[:space:]]/{p;q;}')
+
+case "$subject" in
+  "Merge "* | "Revert "* | "fixup! "* | "squash! "* | "amend! "*) exit 0 ;;
+esac
+
+if printf '%s\n' "$subject" | grep -Eq '^(feat|fix|refactor|docs|style|test|chore|ci)(\([a-z0-9-]+\))?: [^ ]'; then
+  exit 0
+fi
+
+echo "commit-msg: the subject must be 'type(scope): description'" >&2
+echo "  type:  feat fix refactor docs style test chore ci" >&2
+echo "  scope: optional, lowercase, e.g. (app) (parser) (renderer) (playback) (editor) (ocr) (ui)" >&2
+echo "  got:   $subject" >&2
+exit 1

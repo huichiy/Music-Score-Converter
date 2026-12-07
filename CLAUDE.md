@@ -254,8 +254,10 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/d
 ```
 type(scope): description
 ```
-Types: `feat`, `fix`, `refactor`, `docs`, `style`
-Scopes: `renderer`, `parser`, `app`, `downloader`, `ui`
+Types: `feat`, `fix`, `refactor`, `docs`, `style`, `test`, `chore`, `ci`
+Scope: optional, one lowercase word naming the area: `app`, `parser`, `renderer`, `playback`, `editor`, `ocr`, `ui`, `downloader`
+
+`.githooks/commit-msg` rejects any other subject (merges and reverts pass). It runs once a clone has `git config core.hooksPath .githooks`.
 
 ## What's Next (Roadmap)
 
