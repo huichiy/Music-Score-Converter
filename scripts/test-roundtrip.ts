@@ -586,6 +586,22 @@ describe('OCR prompts teach the Route B format', () => {
     assertEq(`${name}: teaches volta {1}`, p.includes('{1}'), true)
     assertEq(`${name}: teaches tuplet ~3`, p.includes('~3'), true)
     assertEq(`${name}: teaches temp time sig @`, p.includes('@3/4') || p.includes('@2/4'), true)
+    // The key-change line the prompt shows must read back as a key change on its 2nd measure
+    const shown = p.match(/\| 1 2 3 4 \| 1=D [^\n]*/)?.[0]
+    assertEq(`${name}: teaches the 1=D key change with an example line`, shown !== undefined, true)
+    const keyed = parseFromText(`Key: C   Time: 4/4\n${shown ?? ''}`).measures.map(m => (m as MeasureArray)._key ?? null)
+    assertEq(`${name}: …and that line parses to a key change on measure 2`, keyed.slice(0, 2), [null, 'D'])
+    // The jump-sign line the prompt shows must read back as To Coda / D.S. / Coda markings
+    const jumps = p.match(/\| 1 2 3 4 \|\|&tocoda [^\n]*?\|\|&coda/)?.[0]
+    assertEq(`${name}: teaches &tocoda / &coda with an example line`, jumps !== undefined, true)
+    const dirs = parseFromText(`Key: C   Time: 4/4\n${jumps ?? ''}`).measures.map(m => (m as MeasureArray)._direction)
+    assertEq(`${name}: …and that line parses to To Coda, D.S., Coda`, dirs, ['To Coda', 'D.S.', 'Coda'])
+    // The tie line the prompt shows must read back as a tie shorter than a beat across a barline
+    const tie = p.match(/\| 1 2 3 4\/ \( 5\/ \| 5\/ \) 1 2 3 4\/ \|\|/)?.[0]
+    assertEq(`${name}: teaches the tie arc ( 5/ 5/ ) with an example line`, tie !== undefined && p.includes('( 5/ 5/ )'), true)
+    const tied = parseFromText(`Key: C   Time: 4/4\n${tie ?? ''}`).measures.map(m => (m as MeasureArray).map(n => (n.tie ? 'T' : '') + n.degree + n.type[0]).join(' '))
+    assertEq(`${name}: …and that line parses to a half-beat tie into the next bar`, tied, ['1q 2q 3q 4e 5e', 'T5e 1q 2q 3q 4e'])
+    assertEq(`${name}: Key: header still forbids 1=Bb spelling`, /never write 1=Bb|不要写成 1=Bb/.test(p), true)
   }
   assertEq('jianpu: keeps 错误 sentinel rule', JIANPU_OCR_PROMPT.includes('[错误：'), true)
   assertEq('western: keeps Error sentinel rule', WESTERN_TO_JIANPU_PROMPT.includes('[Error:'), true)
@@ -684,13 +700,14 @@ describe('expandRepeats: repeats and voltas unroll into a linear measure list', 
   ]
   assertEq('multi-measure volta', idxs(multiVolta), [0, 1, 2, 0, 3])
 
-  // volta 3 never matches either pass → skipped (documented v1 limitation)
+  // {1} then {3} with no {2} (an import's shared "1, 2" ending): three passes,
+  // pass 2 takes the nearest lower ending
   const volta3: Measure[] = [
     measure([note({ degree: 1 })], { _repeatStart: true }),
     measure([note({ degree: 2 })], { _volta: 1, _repeatEnd: true }),
     measure([note({ degree: 3 })], { _volta: 3 }),
   ]
-  assertEq('volta 3 is skipped', idxs(volta3), [0, 1, 0])
+  assertEq('volta 3 after {1}: {1}, {1}, {3}', idxs(volta3), [0, 1, 0, 1, 0, 2])
 
   // multiRest blocks pass through
   const withMultiRest: Measure[] = [

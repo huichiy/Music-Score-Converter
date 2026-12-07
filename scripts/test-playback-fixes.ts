@@ -6,6 +6,7 @@
 // Self-contained on purpose: scripts/test-roundtrip.ts keeps its helpers private.
 
 import { parseFromText } from '../src/lib/editor'
+import { parseABC } from '../src/lib/abcParser'
 import { expandRepeats, buildPlaybackEvents, nearestNoteStart } from '../src/lib/playback'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
@@ -212,6 +213,146 @@ describe('4. D.C. / D.S. / Fine', () => {
   // Events: the replay is laid out in time
   const ms: Measure[] = [m1(1), m1(2, { _direction: 'Fine' }), m1(3, { _direction: 'D.C.' })]
   assertEq('events follow the D.C. performance order', build(ms).map((e) => e.midi), [60, 62, 64, 60, 62])
+})
+
+describe('4b. To Coda / Coda', () => {
+  const dir = (d: string) => ({ _direction: d })
+  // A(0) B(1: To Coda) C(2: D.S. al Coda) D(3: Coda), Segno on A
+  const piece: Measure[] = [m1(1, dir('Segno')), m1(2, dir('To Coda')), m1(3, dir('D.S. al Coda')), m1(4, dir('Coda'))]
+  assertEq('To Coda is ignored the first time through, followed after D.S.', order(piece), [0, 1, 2, 0, 1, 3])
+
+  const dc: Measure[] = [m1(1), m1(2, dir('To Coda')), m1(3, dir('D.C. al Coda')), m1(4, dir('Coda'))]
+  assertEq('…and after D.C.', order(dc), [0, 1, 2, 0, 1, 3])
+
+  const more: Measure[] = [...piece, m1(5)]
+  assertEq('the Coda plays on to the end of the score', order(more), [0, 1, 2, 0, 1, 3, 4])
+
+  const noCoda: Measure[] = [m1(1), m1(2, dir('To Coda')), m1(3, dir('D.C.')), m1(4)]
+  assertEq('a To Coda with no Coda after it plays on to the end', order(noCoda), [0, 1, 2, 0, 1, 2, 3])
+
+  const codaBefore: Measure[] = [m1(1, dir('Coda')), m1(2, dir('To Coda')), m1(3, dir('D.C.')), m1(4)]
+  assertEq('only a Coda AFTER the To Coda counts', order(codaBefore), [0, 1, 2, 0, 1, 2, 3])
+
+  const noJump: Measure[] = [m1(1), m1(2, dir('To Coda')), m1(3), m1(4, dir('Coda'))]
+  assertEq('with no D.C. / D.S. nothing jumps', order(noJump), [0, 1, 2, 3])
+
+  const withFine: Measure[] = [m1(1), m1(2, dir('To Coda')), m1(3, dir('Fine')), m1(4, dir('D.C.')), m1(5, dir('Coda'))]
+  assertEq('a Fine before the To Coda is not reached: To Coda leaves first', order(withFine), [0, 1, 2, 3, 0, 1, 4])
+
+  const repeated: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _repeatEnd: true, _direction: 'To Coda' }), m1(3, dir('D.C.')), m1(4, dir('Coda')),
+  ]
+  assertEq('repeats are not retaken before the Coda jump', order(repeated), [0, 1, 0, 1, 2, 0, 1, 3])
+
+  // |: A {1}B :| {2}C(To Coda) D.S. … the To Coda on the last ending is still followed
+  const inVolta: Measure[] = [
+    m1(1, { _repeatStart: true, _direction: 'Segno' }), m1(2, { _volta: 1, _repeatEnd: true }),
+    m1(3, { _volta: 2, _direction: 'To Coda' }), m1(4, dir('D.S. al Coda')), m1(5, dir('Coda')),
+  ]
+  assertEq('a To Coda on the last volta ending: jumps after D.S.', order(inVolta), [0, 1, 0, 2, 3, 0, 2, 4])
+
+  const twice: Measure[] = [
+    m1(1), m1(2, dir('To Coda')), m1(3, dir('D.C.')), m1(4, dir('Coda')), m1(5, dir('To Coda')), m1(6), m1(7, dir('Coda')),
+  ]
+  assertEq('one Coda jump per performance: a To Coda inside the Coda is ignored', order(twice), [0, 1, 2, 0, 1, 3, 4, 5, 6])
+
+  const fineInCoda: Measure[] = [m1(1), m1(2, dir('To Coda')), m1(3, dir('D.C.')), m1(4, dir('Coda')), m1(5, dir('Fine')), m1(6)]
+  assertEq('a Fine inside the Coda still ends the piece', order(fineInCoda), [0, 1, 2, 0, 1, 3, 4])
+
+  assertEq('Route B text: &tocoda / &coda drive the jump',
+    order(parseFromText('Key: C   Time: 4/4\n| 1 1 1 1 | 2 2 2 2 ||&tocoda | 3 3 3 3 ||&dc | 4 4 4 4 ||&coda').measures), [0, 1, 2, 0, 1, 3])
+
+  const events: Measure[] = piece
+  assertEq('events follow it too', build(events).map((e) => e.measureIdx), [0, 1, 2, 0, 1, 3])
+})
+
+describe('4c. Third endings: a bracket plays as many passes as its highest ending', () => {
+  const dir = (d: string) => ({ _direction: d })
+  // |: A | {1} B :| {2} C | {3} D ||
+  const three: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, { _volta: 3 }),
+  ]
+  assertEq('{1} {2} {3}: three passes, each with its own ending', order(three), [0, 1, 0, 2, 0, 3])
+
+  assertEq('…and the music after the bracket plays once, after pass 3', order([...three, m1(5)]), [0, 1, 0, 2, 0, 3, 4])
+
+  const noStart: Measure[] = [m1(1), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, { _volta: 3 })]
+  assertEq('with no `|:` the passes start from the beginning', order(noStart), [0, 1, 0, 2, 0, 3])
+
+  // ABC style: every ending but the last closes with its own `:|`
+  const eachClosed: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2, _repeatEnd: true }), m1(4, { _volta: 3 }),
+  ]
+  assertEq('a `:|` on each ending gives the same order', order(eachClosed), [0, 1, 0, 2, 0, 3])
+
+  // |: A | {1} B | {1} C :| {2} D | {2} E | {3} F | G
+  const multi: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1 }), m1(3, { _volta: 1, _repeatEnd: true }),
+    m1(4, { _volta: 2 }), m1(5, { _volta: 2 }), m1(6, { _volta: 3 }), m1(7),
+  ]
+  assertEq('endings of several measures each play whole', order(multi), [0, 1, 2, 0, 3, 4, 0, 5, 6])
+
+  const four: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, { _volta: 3 }), m1(5, { _volta: 4 }),
+  ]
+  assertEq('a fourth ending gets a fourth pass', order(four), [0, 1, 0, 2, 0, 3, 0, 4])
+
+  const twoSections: Measure[] = [
+    ...three, m1(5, { _repeatStart: true, _repeatEnd: true }),
+  ]
+  assertEq('a repeat after the bracket starts over with two passes', order(twoSections), [0, 1, 0, 2, 0, 3, 4, 4])
+
+  // two endings: same as before
+  const two: Measure[] = [m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4)]
+  assertEq('two endings: two passes, as before', order(two), [0, 1, 0, 2, 3])
+
+  // after D.C. only the last ending plays (now the {3})
+  const dc: Measure[] = [...three, m1(5, dir('D.C.'))]
+  assertEq('after D.C. only the last ending of the bracket plays', order(dc), [0, 1, 0, 2, 0, 3, 4, 0, 3, 4])
+
+  const ds: Measure[] = [
+    m1(1, { _repeatStart: true, _direction: 'Segno' }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, { _volta: 3 }),
+    m1(5, dir('D.S. al Fine')), m1(6, dir('Fine')),
+  ]
+  assertEq('after D.S. too: the jump is at measure 4, and Fine (5) ends the piece', order(ds), [0, 1, 0, 2, 0, 3, 4, 0, 3, 4, 5])
+
+  const wide: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }),
+    ...Array.from({ length: 98 }, (_, k) => m1(3, { _volta: k + 2 })),
+  ]
+  assertEq('a run of many endings stays inside the runaway guard', order(wide).length <= wide.length * 4, true)
+
+  assertEq('Route B text: {1} {2} {3} play three times',
+    order(parseFromText('Key: C   Time: 4/4\n|: 1 1 1 1 | {1} 2 2 2 2 :| {2} 3 3 3 3 | {3} 4 4 4 4 |').measures), [0, 1, 0, 2, 0, 3])
+
+  // A shared ending "1, 2" is read as {1}: the pass with no ending of its own takes
+  // the nearest lower one, so `{1} {3}` plays {1}, {1}, {3}
+  const shared: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 3 }), m1(4),
+  ]
+  assertEq('{1} {3} (no {2}): pass 2 replays {1}', order(shared), [0, 1, 0, 1, 0, 2, 3])
+  const sharedFour: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 4 }), m1(5),
+  ]
+  assertEq('{1} {4} ("1, 2, 3" then "4"): four passes', order(sharedFour), [0, 1, 0, 1, 0, 1, 0, 2, 3])
+  assertEq('ABC |1,2 … :|3 plays three passes and what follows',
+    order(parseABC('X:1\nM:4/4\nL:1/4\nK:C\n|: CCCC |1,2 DDDD :|3 EEEE || FFFF |]', 'x.abc').measures), [0, 1, 0, 1, 0, 2, 3])
+  assertEq('a lone {1} is still played once (no second pass through it)',
+    order([m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3)]), [0, 1, 0, 2])
+
+  // An absurd ending number from a file: at most MAX_PASSES (8) passes
+  const huge: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 99999999 }), m1(4), m1(5), m1(6),
+  ]
+  assertEq('{99999999}: capped at 8 passes, then the piece goes on', order(huge),
+    [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 3, 4, 5])
+
+  // To Coda after the D.C. jumps from the {3} ending's bar
+  const coda: Measure[] = [
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, { _volta: 3, _direction: 'To Coda' }),
+    m1(5, dir('D.C. al Coda')), m1(6, dir('Coda')),
+  ]
+  assertEq('To Coda on the {3}: ignored on the way down, taken after D.C.', order(coda), [0, 1, 0, 2, 0, 3, 4, 0, 3, 5])
 })
 
 describe('8. nearestNoteStart: a note that sounds twice seeks to the closer occurrence', () => {

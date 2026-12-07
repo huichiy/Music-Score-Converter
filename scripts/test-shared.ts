@@ -5,8 +5,8 @@
 import { classifyDirection } from '../src/lib/directions'
 import { parseMeter, barBeatsOf } from '../src/lib/meter'
 import { HEADER_LINE_RE, cleanTitle, parseHeaderLine } from '../src/lib/textHeader'
-import { tupletFactor } from '../src/lib/renderer'
-import { slurPairs } from '../src/lib/slurs'
+import { tupletFactor } from '../src/lib/duration'
+import { scoreArcs } from '../src/lib/slurs'
 import { buildPlaybackEvents, expandRepeats, nearestNoteStart, totalBeatsOf } from '../src/lib/playback'
 import { isUnpitched } from '../src/types/score'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
@@ -89,9 +89,9 @@ describe('tupletFactor: powers of two are compound-meter groups', () => {
   assertEq('a 4:3 group fills three eighths', 4 * 0.5 * tupletFactor(4), 1.5)
 })
 
-describe('slurPairs: only slurs that can be drawn', () => {
+describe('scoreArcs().slurs: only slurs that can be drawn', () => {
   const n = (d: number, p: Partial<NoteObject> = {}) => note({ degree: d, ...p })
-  const pairs = (...ms: NoteObject[][]) => [...slurPairs(ms.map(m => measure(m)))].map(([a, b]) => `${a.degree}-${b.degree}`)
+  const pairs = (...ms: NoteObject[][]) => [...scoreArcs(ms.map(m => measure(m))).slurs].map(([a, b]) => `${a.degree}-${b.degree}`)
   assertEq('a plain slur', pairs([n(1, { slurStart: true }), n(2), n(3, { slurStop: true })]), ['1-3'])
   assertEq('across a barline', pairs([n(1, { slurStart: true })], [n(2, { slurStop: true })]), ['1-2'])
   assertEq('chained on one note', pairs([n(1, { slurStart: true }), n(2, { slurStart: true, slurStop: true }), n(3, { slurStop: true })]), ['1-2', '2-3'])
@@ -99,6 +99,44 @@ describe('slurPairs: only slurs that can be drawn', () => {
   assertEq('…and does not swallow the next one', pairs([n(1, { slurStart: true }), n(2)], [n(3, { slurStart: true }), n(4, { slurStop: true })]), ['3-4'])
   assertEq('a stop with no start is nothing', pairs([n(1), n(2, { slurStop: true })]), [])
   assertEq('rests carry no slur', pairs([n(1, { slurStart: true }), n(0, { rest: true, slurStop: true }), n(3)]), [])
+})
+
+describe('scoreArcs: slurs and short-tie arcs from one pairing', () => {
+  const n = (d: number, p: Partial<NoteObject> = {}) => note({ degree: d, ...p })
+  const e = (d: number, p: Partial<NoteObject> = {}) => n(d, { type: 'eighth', ...p })
+  const tied = (d: number, p: Partial<NoteObject> = {}) => e(d, { tie: true, ...p })
+  const ties = (...ms: Measure[]) => [...scoreArcs(ms).ties].map(([a, b]) => `${a.degree}${a.type[0]}-${b.degree}${b.type[0]}`)
+  const bar = (...ns: NoteObject[]) => measure(ns)
+  assertEq('a half-beat tie across a barline joins the note it continues',
+    ties(bar(n(1), n(5, { type: 'eighth' })), bar(tied(5), n(2))), ['5e-5e'])
+  assertEq('…within one bar', ties(bar(e(5), tied(5), n(2))), ['5e-5e'])
+  assertEq('a one-beat tie is a dash, not an arc', ties(bar(n(5)), bar(n(5, { tie: true }))), [])
+  assertEq('…and so is a longer one', ties(bar(n(5, { type: 'half' }), n(5, { type: 'half', dot: true, tie: true }))), [])
+  assertEq('a dotted-eighth continuation is short (0.75 beat)', ties(bar(n(5), n(5, { type: 'eighth', dot: true, tie: true }))), ['5q-5e'])
+  assertEq('a triplet quarter (2/3 beat) is short', ties(bar(n(5, { tuplet: 3 }), n(5, { tuplet: 3, tie: true }))), ['5q-5q'])
+  assertEq('a note that is not a tie draws no arc', ties(bar(e(5), e(5))), [])
+  assertEq('a chain of short ties joins each to the one before', ties(bar(e(5), tied(5), tied(5))), ['5e-5e', '5e-5e'])
+  assertEq('a tie after a rest has nothing to continue', ties(bar(n(0, { rest: true }), tied(5))), [])
+  assertEq('…nor at the very start', ties(bar(tied(5))), [])
+  assertEq('…nor after a multi-rest block', ties(bar(e(5)), { _multiRest: 2 } as unknown as Measure, bar(tied(5))), [])
+  assertEq('an X hit has no pitch to draw again', ties(bar(e(0), tied(0))), [])
+  const slurAndTie = [bar(n(1, { slurStart: true }), e(5), tied(5, { slurStop: true }))]
+  assertEq('slurs come out of the same pairing, unchanged', [...scoreArcs(slurAndTie).slurs].map(([a, b]) => `${a.degree}-${b.degree}`), ['1-5'])
+  assertEq('a slur and a tie on the same notes are both kept', ties(...slurAndTie), ['5e-5e'])
+  assertEq('16th and 32nd continuations are short (type initial: 1 = 16th, 3 = 32nd)',
+    ties(bar(n(5, { type: '16th' }), n(5, { type: '16th', tie: true }), n(5, { type: '32nd', tie: true }))), ['51-51', '51-53'])
+  assertEq('a short tie after a one-beat "-" joins the digit before the dash',
+    ties(bar(n(1), n(2), n(3), n(5)), bar(n(5, { tie: true }), tied(5), n(2, { type: 'eighth' }), n(3), n(4))), ['5q-5e'])
+  const head = n(5)
+  assertEq('…that digit is the key', scoreArcs([bar(n(1), n(2), n(3), head), bar(n(5, { tie: true }), tied(5), n(2))]).ties.has(head), true)
+  assertEq('a continuation whose note before was edited to another pitch stays a dash',
+    ties(bar(e(3), tied(5)), bar(e(5), tied(5, { octave: 1 })), bar(e(5, { accidental: '#' }), tied(5))), [])
+  // Chords: the same rule as the text reader's ( 5:3 5:3/ ) (sameTiePitch)
+  const c3 = [{ degree: 3, octave: 0, accidental: '' as const }]
+  const c2 = [{ degree: 2, octave: 0, accidental: '' as const }]
+  assertEq('a continuation with the same chord notes is a tie arc', ties(bar(e(5, { chordNotes: c3 }), tied(5, { chordNotes: c3 }))), ['5e-5e'])
+  assertEq('…one that names no chord carries the chord on (a long note\'s pieces)', ties(bar(e(5, { chordNotes: c3 }), tied(5))), ['5e-5e'])
+  assertEq('…one that names another chord is not drawn as this chord\'s tie', ties(bar(e(5, { chordNotes: c3 }), tied(5, { chordNotes: c2 }))), [])
 })
 
 describe('Unpitched notes', () => {

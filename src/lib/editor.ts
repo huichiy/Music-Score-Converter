@@ -1,10 +1,12 @@
 import type { Articulation, ChordNote, GraceNote, Measure, MeasureArray, NoteObject } from '@/types/score'
 import { isUnpitched } from '../types/score'
-import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, restRunStart, tupletFactor } from './renderer'
+import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, restRunStart } from './renderer'
+import { durationBeats, tupletFactor } from './duration'
 import { classifyDirection } from './directions'
 import { barBeatsOf } from './meter'
-import { slurPairs } from './slurs'
-import { cleanTitle, parseHeaderLine } from './textHeader'
+import { splitDuration } from './parser'
+import { isPitchedTie, sameTiePitch, scoreArcs } from './slurs'
+import { KEY_CHANGE_SRC, KEY_CHANGE_TOK, cleanTitle, parseHeaderLine, readKey } from './textHeader'
 
 // Compute renderer's origIdx for each measure index in the parsed array.
 // Mirrors collapseRestRuns + the per-measure origIdx incrementing in renderer.ts.
@@ -129,8 +131,8 @@ const SYM_TO_ARTIC: Record<string, Articulation> = {
 function durationSuffix(type: NoteObject['type'], dot: boolean): string {
   if (type === 'quarter') return dot ? '.' : ''
   if (type === 'half') return dot ? '--' : '-'
-  // Dotted whole (6 beats) doesn't fit in standard meters — fall back to whole
-  if (type === 'whole') return '---'
+  // Dotted whole = 6 beats (6/4, 3/2): five dashes, one beat each
+  if (type === 'whole') return dot ? '-----' : '---'
   if (type === 'eighth') return dot ? './' : '/'
   if (type === '16th') return dot ? './/' : '//'
   if (type === '32nd') return dot ? './//' : '///'
@@ -156,10 +158,17 @@ function graceNoteToText(g: GraceNote): string {
   return s
 }
 
-function serializeNote(note: NoteObject): string {
-  // Tie continuation: one dash per beat so the duration survives round-trip
-  // (parse rebuilds the tie note from the dash count at measure start)
-  if (note.tie) return '-'.repeat(Math.max(1, Math.round(durationBeats(note.type, note.dot))))
+function serializeNote(tied: NoteObject): string {
+  let note = tied
+  if (note.tie) {
+    // Tie continuation: one dash per beat so the duration survives round-trip
+    // (parse rebuilds the tie note from the dash count at measure start)
+    const beats = durationBeats(note.type, note.dot)
+    if (tupletFactor(note.tuplet) === 1 && Math.abs(beats - Math.round(beats)) < 1e-9) return '-'.repeat(Math.max(1, Math.round(beats)))
+    // A dash is one beat and fills no tuplet slot, so a tie no arc carries (writableArcs) is written
+    // as its own digit and length: struck again, but its bar and every note after it keep their time
+    note = { ...note, tie: false }
+  }
 
   // A percussion hit has a length and nothing else: X, no octave / accidental / chord.
   // It used to be written 0 and came back as a rest
@@ -196,7 +205,7 @@ function serializeNote(note: NoteObject): string {
   return tok
 }
 
-// Only the directions Route B has a tag for; Coda / "To Coda" / free text have none.
+// Only the directions Route B has a tag for; free text ("rit.") has none.
 // Goes through the shared classifier so "Da Capo al Fine" is written, not dropped.
 function directionToTag(dir: string): string {
   switch (classifyDirection(dir)) {
@@ -204,8 +213,101 @@ function directionToTag(dir: string): string {
     case 'dc': return '&dc'
     case 'ds': return '&ds'
     case 'segno': return '&segno'
+    case 'coda': return '&coda'
+    case 'tocoda': return '&tocoda'
     default: return ''
   }
+}
+
+type TieValue = { type: NoteObject['type']; dot: boolean }
+
+/**
+ * The arcs the text can write, from the one pairing (`scoreArcs`): slurs, and the ties a dash
+ * cannot write (`textTies`: shorter than one beat, not a whole number of beats, or in a tuplet),
+ * each written as the digit again inside an arc with the note it continues: `( 5/ | 5/ )`,
+ * `( 5 | 5. )`.
+ *
+ * Two things the text form cannot say are settled here. A chain `5/ 5/ 5/` has no arc that
+ * joins three notes (that is a slur), so the tie notes right after an arc's continuation in its
+ * bar (its run) are written inside that continuation: as one longer value when the run adds up
+ * to one, else as a value and whole-beat dashes that the reader re-spells exactly
+ * (`( 5/ | 5// ) -` is 1.25 beats). A run no value and dashes can spell (a 32nd fraction such as
+ * 0.625 beats, a tuplet) is left to `serializeNote`, which strikes its notes again at their own
+ * lengths: every bar and every start stays exact. And the model holds one arc at a time, so a
+ * slur that begins or ends BETWEEN a tie's two notes cannot nest with the tie's arc: the tie is
+ * written and that slur is left out (the known limit). A slur that runs through both notes,
+ * starts on the first or ends on the last nests cleanly and is kept.
+ */
+function writableArcs(measures: Measure[]) {
+  const { slurs, textTies: ties } = scoreArcs(measures)
+  const tieEnds = new Set(ties.values())
+  const order = new Map<NoteObject, number>()
+  const barOf = new Map<NoteObject, MeasureArray>()
+  for (const m of measures) {
+    if (!Array.isArray(m)) continue
+    for (const n of m) { order.set(n, order.size); barOf.set(n, m) }
+  }
+
+  // Notes written inside the continuation before them, and that continuation's written value
+  const folded = new Set<NoteObject>()
+  const foldedValue = new Map<NoteObject, TieValue>()
+  const dashesAfter = new Map<NoteObject, number>()
+  const tieOpens = new Set<NoteObject>()
+  const tieHeads = new Map<NoteObject, NoteObject>()
+  const tieEndOf = new Map<NoteObject, NoteObject>()
+  const written: Array<[number, number]> = []
+  for (const [from, to] of ties) {
+    // A link further down a chain is part of its head's run
+    if (tieEnds.has(from)) continue
+    const bar = barOf.get(to)!
+    const run = [to]
+    for (let i = bar.indexOf(to) + 1; i < bar.length && isPitchedTie(bar[i]) && sameTiePitch(to, bar[i]); i++) run.push(bar[i])
+    const spelled = run.length > 1 ? runValue(run) : null
+    let end = to
+    if (spelled) {
+      for (const n of run.slice(1)) folded.add(n)
+      foldedValue.set(to, spelled.value)
+      if (spelled.dashes > 0) dashesAfter.set(to, spelled.dashes)
+      end = run[run.length - 1]
+    }
+    tieOpens.add(from)
+    tieHeads.set(to, from)
+    if (end !== to) tieEndOf.set(to, end)
+    written.push([order.get(from)!, order.get(end)!])
+  }
+
+  // A slur crosses a tie's arc when one of its ends falls between the tie's notes
+  const pairs = new Map(slurs)
+  for (const [start, stop] of slurs) {
+    const s = order.get(start)!
+    const e = order.get(stop)!
+    for (const [i, j] of written) {
+      if (e < i || s > j || (s <= i && e >= j)) continue
+      pairs.delete(start)
+      break
+    }
+  }
+  return { pairs, slurEnds: new Set(pairs.values()), tieOpens, tieHeads, tieEndOf, folded, foldedValue, dashesAfter }
+}
+
+/**
+ * A run of tied notes (no tuplets) as one continuation: one value when its total is one; else a
+ * value under a beat (a quarter for a whole number) and whole-beat dashes, which the reader adds
+ * up and re-spells (longNoteValues / unspellableValues). null when that reading would not come
+ * back to the same total: the run's notes are then written one by one.
+ */
+function runValue(run: NoteObject[]): { value: TieValue; dashes: number } | null {
+  if (run.some(n => tupletFactor(n.tuplet) !== 1)) return null
+  const total = run.reduce((s, n) => s + durationBeats(n.type, n.dot), 0)
+  const one = beatsToType(total)
+  if (Math.abs(durationBeats(one.type, one.dot) - total) < 1e-6) return { value: one, dashes: 0 }
+  const whole = Math.floor(total + 1e-6)
+  const value: TieValue = total - whole < 1e-6 ? { type: 'quarter', dot: false } : beatsToType(total - whole)
+  const dashes = Math.round(total - durationBeats(value.type, value.dot))
+  if (dashes < 1 || Math.abs(durationBeats(value.type, value.dot) + dashes - total) > 1e-6) return null
+  const read = longNoteValues(total) ?? unspellableValues(total) ?? [beatsToType(total)]
+  if (Math.abs(read.reduce((s, v) => s + durationBeats(v.type, v.dot), 0) - total) > 1e-6) return null
+  return { value, dashes }
 }
 
 export function serializeToText(
@@ -222,9 +324,8 @@ export function serializeToText(
   const header = `${titleLine}Key: ${keyStr}   Time: ${timeStr}${tempoStr ? '   Tempo: ' + tempoStr : ''}`
   let body = ''
   let prevWedge: 'cresc' | 'dim' | null = null
-  // Only slurs that close are written: an open start with no end would swallow the next one
-  const pairs = slurPairs(measures)
-  const slurEnds = new Set(pairs.values())
+  // Only slurs that close are written: an open start with no end would swallow the next one.
+  const { pairs, slurEnds, tieOpens, tieHeads, tieEndOf, folded, foldedValue, dashesAfter } = writableArcs(measures)
 
   // A block of rests carries no hairpin. One still open before it is closed right here: read
   // back inside an open hairpin, `[N]` would come out as N rests each drawn with it
@@ -257,11 +358,14 @@ export function serializeToText(
     const m = measure as MeasureArray
     body += m._repeatStart ? '|: ' : '| '
 
-    // v3 measure-head markers, fixed order: {N} → @N/M → &dyn → wedge
-    // (a mid-piece key change `_key` has no Route B syntax yet, so it is not
-    // written out; the header `Key:` is the only key the text can express)
+    // v3 measure-head markers, fixed order: {N} → 1=X → @N/M → &dyn → wedge
+    // (`1=X` is the mid-piece key change `_key`; never on the first measure, the
+    // header `Key:` covers it)
     if (m._volta !== undefined) {
       body += `{${m._volta}} `
+    }
+    if (m._key) {
+      body += `1=${m._key} `
     }
     if (m._timeSig) {
       body += `@${m._timeSig} `
@@ -289,6 +393,8 @@ export function serializeToText(
 
     for (let ni = 0; ni < m.length; ni++) {
       const note = m[ni]
+      // Folded into the continuation before it (written as one longer value there)
+      if (folded.has(note)) continue
       if (note.tuplet) {
         if (tupletRemaining === 0 || note.tuplet !== tupletN) {
           tupletN = note.tuplet
@@ -311,10 +417,26 @@ export function serializeToText(
       // A slur is written from its pair: start before the note, end after it. A note
       // that ends one slur and opens the next gets both: `( 2 )` inside `( 1 ... 3 )`
       if (pairs.has(note)) body += '( '
+      // A tie a dash can't write (shorter than a beat, or 1.5 beats): the arc opens on the note it
+      // continues and closes after the continuation, inside any slur that runs through both
+      if (tieOpens.has(note)) body += '( '
 
-      body += serializeNote(note) + ' '
+      if (tieHeads.has(note)) {
+        const from = tieHeads.get(note)!
+        const value = foldedValue.get(note) ?? note
+        // The digit again with its own length: pitch and chord of the note it continues
+        body += serializeNote({
+          ...note, type: value.type, dot: value.dot, tie: false, chordNotes: from.chordNotes,
+          graceNote: null, articulation: '',
+        }) + ' ) '
+        // The rest of its run as whole beats, which the reader adds to it (runValue)
+        const dashes = dashesAfter.get(note)
+        if (dashes) body += '-'.repeat(dashes) + ' '
+      } else {
+        body += serializeNote(note) + ' '
+      }
 
-      if (slurEnds.has(note)) body += ') '
+      if (slurEnds.has(tieEndOf.get(note) ?? note)) body += ') '
     }
 
     const tag = m._direction ? directionToTag(m._direction) : ''
@@ -355,16 +477,42 @@ type Parsed = {
   positions: NotePosition[]
 }
 
-function parseDurationSuffix(suffix: string): { type: NoteObject['type']; dot: boolean } {
+type NoteValue = { type: NoteObject['type']; dot: boolean }
+
+/**
+ * A length past four beats as the note values that make it: six beats are one dotted whole
+ * note; anything else is a whole note followed by what is left (5 = whole + quarter,
+ * 7 = whole + dotted half), which the caller ties on. Each dash is one beat, so a note
+ * can't be spelled any other way. null when 4 beats or less: those read as before
+ * (beatsToType). The tail is capped by splitDuration (256 beats), so a typo of a million dashes
+ * stays small.
+ */
+function longNoteValues(beats: number): NoteValue[] | null {
+  if (beats <= 4 + 1e-6) return null
+  if (Math.abs(beats - 6) < 1e-6) return [{ type: 'whole', dot: true }]
+  return [{ type: 'whole', dot: false }, ...splitDuration(beats - 4)]
+}
+
+/** 4 beats or less that no single value spells (2.5, 3.5): the values that make it, tied; else null */
+function unspellableValues(beats: number): NoteValue[] | null {
+  const one = beatsToType(beats)
+  if (Math.abs(durationBeats(one.type, one.dot) - beats) < 1e-6) return null
+  const cut = splitDuration(beats)
+  return cut.length > 1 ? cut : null
+}
+
+function parseDurationSuffix(suffix: string): NoteValue & { tail?: NoteValue[] } {
   if (suffix === '') return { type: 'quarter', dot: false }
   if (suffix === '.') return { type: 'quarter', dot: true }
   if (/^-+$/.test(suffix)) {
     const n = suffix.length
     if (n === 1) return { type: 'half', dot: false }
     if (n === 2) return { type: 'half', dot: true }
-    // 3+ dashes → whole note (4 beats). More dashes don't add anything since
-    // 附点全音符 (6 beats) doesn't fit in standard 4/4 — treat extras as no-op.
-    return { type: 'whole', dot: false }
+    if (n === 3) return { type: 'whole', dot: false }
+    // 4+ dashes: past a whole note. Five dashes (6 beats) are one dotted whole note, other
+    // lengths a whole note and a tail of ties (longNoteValues)
+    const [first, ...tail] = longNoteValues(n + 1)!
+    return { ...first, tail }
   }
   if (suffix === '/') return { type: 'eighth', dot: false }
   if (suffix === './') return { type: 'eighth', dot: true }
@@ -375,14 +523,7 @@ function parseDurationSuffix(suffix: string): { type: NoteObject['type']; dot: b
   return { type: 'quarter', dot: false }
 }
 
-export function durationBeats(type: NoteObject['type'], dot: boolean): number {
-  const base: Record<string, number> = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 }
-  const b = base[type] || 1
-  return dot ? b * 1.5 : b
-}
-
 function beatsToType(b: number): { type: NoteObject['type']; dot: boolean } {
-  if (b >= 5.5) return { type: 'whole', dot: true }
   if (b >= 3.75) return { type: 'whole', dot: false }
   if (b >= 2.75) return { type: 'half', dot: true }
   if (b >= 1.75) return { type: 'half', dot: false }
@@ -422,6 +563,8 @@ const NOTE_SRC = `(?:[#b]?[0-7]${NOTE_OCTAVE}?(?::[#b]?[1-7]${NOTE_OCTAVE}?)*|[X
 const NOTE_AT = new RegExp(NOTE_SRC, 'y')
 const X_NOTE = new RegExp(`^[Xx](${NOTE_SUFFIX})$`)
 const VOLTA_AT = /\{\d+\}/y
+// A key change `1=D`: the header's key grammar (textHeader.ts), cut out of the body
+const KEY_CHANGE_AT = new RegExp(KEY_CHANGE_SRC, 'y')
 
 /**
  * A chunk that is ENTIRELY notes written without spaces (`1234`, `1/2/`, `#1b2'`), cut into
@@ -453,7 +596,7 @@ function tupletNumberEnd(text: string, from: number): number {
 
 // Where a closing barline's direction tag (`&fine`) ends, or `from` when there is none. Only
 // the known tags belong to the barline: in `:|&mf 1 2` the `&mf` is the next bar's dynamic.
-const DIRECTION_OF_TAG: Record<string, string> = { fine: 'Fine', dc: 'D.C.', ds: 'D.S.', segno: 'Segno' }
+const DIRECTION_OF_TAG: Record<string, string> = { fine: 'Fine', dc: 'D.C.', ds: 'D.S.', segno: 'Segno', coda: 'Coda', tocoda: 'To Coda' }
 const DIRECTION_TAG_AT = /&([a-zA-Z]+)/y
 function directionTagEnd(text: string, from: number): number {
   DIRECTION_TAG_AT.lastIndex = from
@@ -508,6 +651,17 @@ function tokenize(text: string, offset: number = 0): TokenWithPos[] {
       if (vm) {
         push(vm[0], i, i + vm[0].length)
         i += vm[0].length
+        continue
+      }
+    }
+
+    // Key change 1=X is a token of its own even when notes are glued to it: `1=D1 2 3 4`
+    if (ch === '1') {
+      KEY_CHANGE_AT.lastIndex = i
+      const km = KEY_CHANGE_AT.exec(text)
+      if (km) {
+        push(km[0], i, i + km[0].length)
+        i += km[0].length
         continue
       }
     }
@@ -650,7 +804,13 @@ export function parseFromText(
   let lastRealNote: NoteObject | null = null
   let lastNotePos: { measureIdx: number; noteIdx: number } | null = null
   let activeWedge: 'cresc' | 'dim' | null = null
-  let pendingSlurStart = false
+  // Open `(` arcs, outermost first. An arc starts on the next pitched note after its `(`, and
+  // counts every note written inside it. When it closes it is a tie (延音线) if it enclosed exactly
+  // two notes of the same pitch, a slur otherwise (closeArc)
+  type Arc = { start: NoteObject | null; digits: number; last: NoteObject | null }
+  const arcs: Arc[] = []
+  // How many arcs start on a note: a tie takes back only its own arc's `slurStart`
+  const startsOn = new Map<NoteObject, number>()
   // Tuplet marker ~N (or ~N:K): the following K notes (N when there is no :K; rests
   // included) get tuplet = N, and the first of them tupletLen = K when K isn't N
   let pendingTupletN = 0
@@ -708,9 +868,67 @@ export function parseFromText(
       }
       pendingTupletRemaining--
     }
-    if (pendingSlurStart && !isRest) {
-      note.slurStart = true
-      pendingSlurStart = false
+    if (!isRest) {
+      for (const arc of arcs) {
+        if (arc.start) continue
+        arc.start = note
+        note.slurStart = true
+        startsOn.set(note, (startsOn.get(note) ?? 0) + 1)
+      }
+    }
+  }
+
+  // `(1 1)` / `(5/ | 5/)`: an arc around exactly two adjacent notes of one pitch is a tie, the
+  // mirror of the MusicXML rule that a tie only continues into the same pitch. "One pitch" is
+  // `sameTiePitch`, the test the score's pairing uses too (degree, octave, accidental; the chord
+  // notes when the second names any). Anything else, three notes included, is a slur.
+  const isTiePair = (arc: Arc): boolean => {
+    const a = arc.start
+    const b = arc.last
+    if (arc.digits !== 2 || !a || !b || a === b) return false
+    if (a.rest || b.rest || a.degree === 0 || b.degree === 0 || a.tie || b.tie) return false
+    return sameTiePitch(a, b)
+  }
+
+  const closeArc = () => {
+    const top = arcs.length > 0 ? arcs[arcs.length - 1] : null
+    if (top && top.start) {
+      arcs.pop()
+      if (isTiePair(top)) {
+        // The second note continues the first with its own written length; the arc was no slur
+        top.last!.tie = true
+        const left = (startsOn.get(top.start) ?? 1) - 1
+        startsOn.set(top.start, left)
+        if (left <= 0) top.start.slurStart = false
+        return
+      }
+    }
+    if (lastNote) lastNote.slurStop = true
+  }
+
+  // The note and tie pieces `appendTail` made last. A dash after the last piece (`1---- -`,
+  // `0 - - - - -`) lengthens the whole run, not just its tail, so six beats come out as one
+  // dotted whole whichever way they are written
+  let longRun: NoteObject[] = []
+  // The rest of a note longer than a whole note, after its first value: a rest goes on as
+  // rests, anything else as tie continuations of the same pitch (the playback scheduler
+  // lengthens the sounding note, a chord's other voices included). A continuation may last
+  // several beats (7 = whole + dotted half): the renderer draws it one `-` per beat and the
+  // serializer writes one dash per beat, so the page and the text are the same as one-beat
+  // pieces. The last piece becomes lastNote, so a `)` or a further dash lands on the end
+  const appendTail = (from: NoteObject, tail: NoteValue[], start: number, end: number) => {
+    longRun = [from]
+    for (const v of tail) {
+      const piece = emptyNote(from.degree, from.octave, from.accidental, v.type, v.dot, from.rest)
+      piece.tie = !from.rest
+      const measureIdx = measures.length
+      const noteIdx = current!.length
+      current!.push(piece)
+      lastNote = piece
+      if (!from.rest) lastRealNote = piece
+      lastNotePos = { measureIdx, noteIdx }
+      positions.push({ measureIdx, noteIdx, start, end })
+      longRun.push(piece)
     }
   }
 
@@ -760,11 +978,16 @@ export function parseFromText(
 
     // X is degree 0 without being a rest: an unpitched hit
     const isRest = deg === 0 && !xm
-    const { type, dot } = parseDurationSuffix(suffix)
+    const { type, dot, tail } = parseDurationSuffix(suffix)
 
     const note = emptyNote(deg, oct, acc, type, dot, isRest)
     if (chordNotes && chordNotes.length > 0) note.chordNotes = chordNotes
     takePendings(note, isRest)
+    // Every note inside the arc counts, a rest before its first pitched note too: ( 0 1 1 ) is three
+    for (const arc of arcs) {
+      arc.digits++
+      if (arc.start) arc.last = note
+    }
     // measureIdx here is the ORIGINAL array index of current (which is what
     // measures.length will be when current gets flushed). Remapped to renderer's
     // origIdx in the post-processing step below.
@@ -775,6 +998,7 @@ export function parseFromText(
     if (!isRest) lastRealNote = note
     lastNotePos = { measureIdx, noteIdx }
     positions.push({ measureIdx, noteIdx, start, end })
+    if (tail) appendTail(note, tail, start, end)
   }
 
   // True when the token before this one was a `[N]` rest block
@@ -843,12 +1067,13 @@ export function parseFromText(
       if (current && current.length > 0) measures.push(current)
       else head = current
       const spansEvery = !!head && (head._volta !== undefined || !!head._wedge)
-      const marksFirst = !!head && (head._repeatStart || !!head._timeSig || !!head._dynamic)
+      const marksFirst = !!head && (head._repeatStart || !!head._timeSig || !!head._dynamic || !!head._key)
       if (head && (spansEvery || marksFirst)) {
         const first = wholeRestMeasure()
         if (head._repeatStart) first._repeatStart = true
         if (head._timeSig) first._timeSig = head._timeSig
         if (head._dynamic) first._dynamic = head._dynamic
+        if (head._key) first._key = head._key
         if (head._volta !== undefined) first._volta = head._volta
         if (head._wedge) first._wedge = head._wedge
         measures.push(first)
@@ -877,11 +1102,11 @@ export function parseFromText(
     if (tok.startsWith('[') && tok.endsWith(']')) continue
 
     if (tok === '(') {
-      pendingSlurStart = true
+      arcs.push({ start: null, digits: 0, last: null })
       continue
     }
     if (tok === ')') {
-      if (lastNote) lastNote.slurStop = true
+      closeArc()
       continue
     }
 
@@ -914,6 +1139,16 @@ export function parseFromText(
       continue
     }
 
+    // Key change 1=X: from this measure on (a bar with no notes yet takes it, like the markings above)
+    if (KEY_CHANGE_TOK.test(tok)) {
+      const k = readKey(tok)
+      if (k) {
+        if (!current) current = freshMeasure()
+        current._key = k
+      }
+      continue
+    }
+
     // v3: temp time signature @N/M (applies from this measure on)
     const timeSigM = tok.match(/^@(\d+\/\d+)$/)
     if (timeSigM) {
@@ -943,11 +1178,30 @@ export function parseFromText(
 
     // Extension token (standalone dashes)
     if (/^-+$/.test(tok)) {
+      let extraBeats = 0
       if (lastNote) {
         // Extend the previous note or rest by one beat per dash
-        const curBeats = durationBeats(lastNote.type, lastNote.dot)
+        const headIdx = current.indexOf(longRun[0])
+        if (longRun.length > 1 && longRun[longRun.length - 1] === lastNote && headIdx >= 0
+          && current.length === headIdx + longRun.length) {
+          // Take the pieces back into one note, then cut the longer total up again below
+          const total = longRun.reduce((sum, n) => sum + durationBeats(n.type, n.dot), 0)
+          current.length = headIdx + 1
+          positions.length -= longRun.length - 1
+          const merged = beatsToType(Math.min(total, 4))
+          longRun[0].type = merged.type
+          longRun[0].dot = merged.dot
+          lastNote = longRun[0]
+          lastNotePos = { measureIdx: measures.length, noteIdx: headIdx }
+          extraBeats = total - durationBeats(merged.type, merged.dot)
+        }
+        const curBeats = durationBeats(lastNote.type, lastNote.dot) + extraBeats
         const newBeats = curBeats + tok.length
-        const { type, dot } = beatsToType(newBeats)
+        // A dotted quarter plus a dash is 2.5 beats, which no one value spells: a half note and
+        // an eighth tied on, not a half note that lost the eighth
+        const long = longNoteValues(newBeats) ?? unspellableValues(newBeats)
+        const { type, dot } = long ? long[0] : beatsToType(newBeats)
+        const from = lastNote
         lastNote.type = type
         lastNote.dot = dot
         // Extend last note's text range to include this extension
@@ -957,11 +1211,13 @@ export function parseFromText(
             lastPos.end = end
           }
         }
+        if (long && long.length > 1) appendTail(from, long.slice(1), start, end)
       } else {
         // Dash(es) at measure start = tie continuation of the previous measure's
         // last pitched note, one beat per dash
         const src = lastRealNote
-        const { type, dot } = beatsToType(tok.length)
+        const long = longNoteValues(tok.length)
+        const { type, dot } = long ? long[0] : beatsToType(tok.length)
         const note = emptyNote(src?.degree ?? 1, src?.octave ?? 0, src?.accidental ?? '', type, dot, false)
         note.tie = true
         // It is a note like any other: it fills a tuplet slot and takes a pending `(`
@@ -973,6 +1229,7 @@ export function parseFromText(
         lastRealNote = note
         lastNotePos = { measureIdx, noteIdx }
         positions.push({ measureIdx, noteIdx, start, end })
+        if (long && long.length > 1) appendTail(note, long.slice(1), start, end)
       }
       continue
     }
@@ -987,6 +1244,17 @@ export function parseFromText(
   }
 
   if (current && current.length > 0) measures.push(current)
+
+  // Key changes: `_key` means "the key changes HERE" (CLAUDE.md), so a `1=X` on the first
+  // measure is the opening key (the header's job), and one repeating the key already in
+  // force is no change at all: no label, same degrees, same sound.
+  let runKey = keyStr
+  measures.forEach((m, i) => {
+    if (!Array.isArray(m) || !m._key) return
+    if (i === 0) { keyStr = m._key; runKey = keyStr; delete m._key }
+    else if (m._key === runKey) delete m._key
+    else runKey = m._key
+  })
 
   // 弱起: a first measure shorter than its bar. Route B has no syntax for it, so it is read
   // off the lengths. A whole rest, a [N] block and a lone measure are not a pickup.

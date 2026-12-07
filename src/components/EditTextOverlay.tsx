@@ -40,6 +40,7 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
       ['1-', '二分'],
       ['1--', '附点二分'],
       ['1---', '全音符'],
+      ['1-----', '附点全音符'],
       ['1/', '八分'],
       ['1//', '十六分'],
       ['1.', '附点四分'],
@@ -93,6 +94,7 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
     label: '连线',
     items: [
       ['(1 2 3)', '括号内连奏'],
+      ['(5/ 5/)', '相同两音 = 延音线（只发一次声）'],
     ],
   },
   {
@@ -106,7 +108,9 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
       ['||&dc', 'D.C. 从头反复'],
       ['||&ds', 'D.S. 从记号反复'],
       ['||&segno', 'Segno 记号'],
-      [':|&fine', '反复结束 + Fine（dc / ds / segno 同理）'],
+      ['||&tocoda', 'To Coda（D.C. / D.S. 之后跳到 Coda）'],
+      ['||&coda', 'Coda 记号'],
+      [':|&fine', '反复结束 + Fine（dc / ds / segno / coda / tocoda 同理）'],
     ],
   },
   {
@@ -116,12 +120,13 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
     ],
   },
   {
-    label: '跳房子 / 连音 / 变拍号',
+    label: '跳房子 / 连音 / 变拍号 / 变调',
     items: [
       ['{1}', '第 1 遍结尾（跳房子），写在小节线后'],
       ['~3', '三连音：其后 3 个音一组'],
       ['~3:2', '三连音只含其后 2 个音（四分+八分）'],
       ['@3/4', '从本小节起变拍号'],
+      ['1=D', '从本小节起变调，写在小节开头'],
     ],
   },
 ]

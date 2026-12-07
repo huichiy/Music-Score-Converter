@@ -12,9 +12,25 @@ export function cleanTitle(title: string): string {
   return title.replace(/\s+/g, ' ').trim()
 }
 
-// "G", "Bb", "B♭", "F♯", and the printed forms "1=G", "♭B", "bB", "#F"
-function readKey(s: string): string | undefined {
-  const m = s.match(/^\s*(?:1\s*=\s*)?([b♭#♯]?)\s*([A-G])([b♭#♯]?)/)
+// The key grammar, in one place: `1=` (spaces allowed around `=`), an accidental before or after
+// the letter. The header's `Key:` and the body's key-change token are both built from it.
+const KEY_PREFIX = '1\\s*=\\s*'
+const KEY_ACC = '[b♭#♯]'
+const KEY_RE = new RegExp(`^\\s*(?:${KEY_PREFIX})?(${KEY_ACC}?)\\s*([A-G])(${KEY_ACC}?)`)
+
+/**
+ * The key-change token as the text body writes it (`1=D`, `1 = Bb`, `1=♭B`), for the tokenizer
+ * (editor.ts) to cut out of a chunk. Nothing may sit between a leading accidental and the letter,
+ * and a trailing one must be glued: `1=Db1` is D♭ then 1, `1=D b1` is D then ♭1.
+ */
+export const KEY_CHANGE_SRC = `${KEY_PREFIX}${KEY_ACC}?[A-G]${KEY_ACC}?`
+/** Whether a body token is a key change (`1=…`), before readKey says which key */
+export const KEY_CHANGE_TOK = new RegExp(`^${KEY_PREFIX}`)
+
+// "G", "Bb", "B♭", "F♯", and the printed forms "1=G", "♭B", "bB", "#F". Also reads the `1=X`
+// key-change token in the body (editor.ts), so a key is spelled the same in both places.
+export function readKey(s: string): string | undefined {
+  const m = s.match(KEY_RE)
   if (!m) return undefined
   const acc = m[1] || m[3]
   return m[2] + (acc === 'b' || acc === '♭' ? 'b' : acc === '#' || acc === '♯' ? '#' : '')

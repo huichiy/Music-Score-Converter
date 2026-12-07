@@ -7,6 +7,11 @@ import {
   serializeToText, parseFromText, withNoteEdited, editedNote, measureIdxFromOrigIdx, computeOrigIdxMap,
 } from '../src/lib/editor'
 import { renderJianpuSVG } from '../src/lib/renderer'
+import { DOMParser } from 'linkedom'
+import { transposeNoteObjects, parseXMLToNoteObjects } from '../src/lib/parser'
+import { parseABC } from '../src/lib/abcParser'
+import { buildPlaybackEvents, expandRepeats } from '../src/lib/playback'
+import { noteBeats } from '../src/lib/duration'
 import { isUnpitched } from '../src/types/score'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
@@ -60,7 +65,7 @@ function shape(measures: Measure[]): string[] {
     const marks = [
       m._repeatStart && '|:', m._repeatEnd && ':|', m._direction && `&${m._direction}`,
       m._dynamic && `&${m._dynamic}`, m._wedge && m._wedge, m._volta !== undefined && `{${m._volta}}`,
-      m._timeSig && `@${m._timeSig}`, m._pickup && 'pickup',
+      m._timeSig && `@${m._timeSig}`, m._key && `1=${m._key}`, m._pickup && 'pickup',
     ].filter(Boolean).join(' ')
     return marks ? `${notes} ${marks}` : notes
   })
@@ -242,15 +247,18 @@ describe('9. directions go through classifyDirection', () => {
   assertEq('Dal Segno', tag('Dal Segno'), '| 1 2 3 4 ||&ds | 1 2 3 4 ||')
   assertEq('Fine.', tag('Fine.'), '| 1 2 3 4 ||&fine | 1 2 3 4 ||')
   assertEq('Segno', tag('Segno'), '| 1 2 3 4 ||&segno | 1 2 3 4 ||')
-  assertEq('Coda has no syntax', tag('Coda'), '| 1 2 3 4 | 1 2 3 4 ||')
+  assertEq('Coda', tag('Coda'), '| 1 2 3 4 ||&coda | 1 2 3 4 ||')
+  assertEq('To Coda', tag('To Coda'), '| 1 2 3 4 ||&tocoda | 1 2 3 4 ||')
+  assertEq('To Coda', tag('to coda'), '| 1 2 3 4 ||&tocoda | 1 2 3 4 ||')
   assertEq('free text has no syntax', tag('rit.'), '| 1 2 3 4 | 1 2 3 4 ||')
   assertEq('||&segno parses to Segno', (ms('| 1 2 3 4 ||&segno')[0] as MeasureArray)._direction, 'Segno')
   assertEq('||&fine, ||&dc, ||&ds still parse', ['fine', 'dc', 'ds'].map(t => (ms(`| 1 ||&${t}`)[0] as MeasureArray)._direction), ['Fine', 'D.C.', 'D.S.'])
-  assertEq('an unknown tag is just a double bar', (ms('| 1 ||&coda')[0] as MeasureArray)._direction, '')
+  assertEq('||&coda / ||&tocoda parse to Coda / To Coda', ['coda', 'tocoda'].map(t => (ms(`| 1 ||&${t}`)[0] as MeasureArray)._direction), ['Coda', 'To Coda'])
+  assertEq('an unknown tag is just a double bar', (ms('| 1 ||&xyz')[0] as MeasureArray)._direction, '')
 })
 
 describe('10. repeat end + direction on one measure', () => {
-  for (const [dir, tag] of [['Fine', 'fine'], ['D.C.', 'dc'], ['D.S.', 'ds'], ['Segno', 'segno']] as const) {
+  for (const [dir, tag] of [['Fine', 'fine'], ['D.C.', 'dc'], ['D.S.', 'ds'], ['Segno', 'segno'], ['Coda', 'coda'], ['To Coda', 'tocoda']] as const) {
     const text = bodyOf([bar({ _repeatEnd: true, _direction: dir }), bar()])
     assertEq(`write :|&${tag}`, text, `| 1 2 3 4 :|&${tag} | 1 2 3 4 ||`)
     const back = ms(text)[0] as MeasureArray
@@ -264,7 +272,7 @@ describe('10. repeat end + direction on one measure', () => {
   assertEq('positions around :|&fine', positionsAgree('| 1 2 :|&fine | 3 4 ||'), true)
 })
 
-describe('11. slurs are written from slurPairs', () => {
+describe('11. slurs are written from scoreArcs', () => {
   const dangling = measure([note({ degree: 1, slurStart: true }), note({ degree: 2 })])
   const closed = measure([note({ degree: 3, slurStart: true }), note({ degree: 4, slurStop: true })])
   assertEq('a start that never closes is not written, the next slur is', bodyOf([dangling, closed]), '| 1 2 | ( 3 4 ) ||')
@@ -403,6 +411,390 @@ describe('Review: editing an X keeps only its length', () => {
   assertEq('withNoteEdited does the same', [viaMeasure[0].octave, viaMeasure[0].accidental], [0, ''])
   assertEq('a pitched note keeps its octave and accidental', (({ octave, accidental }) => [octave, accidental])(editedNote(note({ degree: 4 }), { octave: 1, accidental: '#' })), [1, '#'])
   assertEq('a rest turned into an X starts clean', (({ octave, accidental, rest }) => [octave, accidental, rest])(editedNote(note({ degree: 0, rest: true }), { rest: false, degree: 0, octave: 1, accidental: 'b' })), [0, '', false])
+})
+
+
+describe('Key change 1=X: typed at the start of a measure', () => {
+  const typed = parse('Key: C   Time: 4/4\n| 1 2 3 4 | 1=D 1 2 3 4 | 5 6 7 1 ||')
+  assertEq('1=D sets that measure\'s key and makes no note', shape(typed.measures), ['1234', '1234 1=D', '5671'])
+  assertEq('the header key stays the opening key', typed.keyStr, 'C')
+  assertEq('the score draws the bold 1=D label once, on the measure', (renderJianpuSVG(typed.measures, 'C', '4/4', 'T', 600, '', false).match(/>1=D</g) ?? []).length, 1)
+  const evs = buildPlaybackEvents(expandRepeats(typed.measures), typed.measures, 'C', '4/4').filter(e => e.midi !== null)
+  assertEq('playback: the same degree sounds a tone higher from the change on (1 in C = 60, 1 in D = 62, 5 in D = 69)', [evs[0].midi, evs[4].midi, evs[8].midi], [60, 62, 69])
+  assertEq('positions still land on the notes', positionsAgree('Key: C   Time: 4/4\n| 1 2 3 4 | 1=D 1 2 3 4 | 5 6 7 1 ||'), true)
+
+  // Spellings: the header's, written glued or spaced
+  const spell = (k: string) => (ms(`| 1 | 1=${k} 1 |`)[1] as MeasureArray)._key
+  assertEq('flats, sharps and the printed forms', ['Bb', 'F#', '♭B', 'bB', '♯F'].map(spell), ['Bb', 'F#', 'Bb', 'Bb', 'F#'])
+  assertEq('spaces around =', (ms('| 1 | 1 = D 1 |')[1] as MeasureArray)._key, 'D')
+  assertEq('glued to the notes after it', shape(ms('| 1 2 3 4 | 1=D1 2 3 4 |')), ['1234', '1234 1=D'])
+  assertEq('a glued b belongs to the key (1=Db1); spaced it is the note\'s flat (1=D b1)', [ms('| 1 | 1=Db1 |'), ms('| 1 | 1=D b1 |')].map(m => { const b = m[1] as MeasureArray; return `${b._key} ${b[0].accidental}${b[0].degree}` }), ['Db 1', 'D b1'])
+  assertEq('a later change back to the header key is kept', shape(ms('| 1 2 3 4 | 1=D 1 2 3 4 | 1=C 1 2 3 4 |')), ['1234', '1234 1=D', '1234 1=C'])
+})
+
+describe('Key change 1=X: waits for the notes of its bar', () => {
+  assertEq('before a barline it lands on the measure that follows', shape(ms('| 1 2 3 4 | 1=D | 5 6 7 1 |')), ['1234', '5671 1=D'])
+  assertEq('before a [N] block it lands on the first rest, and the key stays', shape(ms('| 1 2 3 4 | 1=D [2] | 5 6 7 1 |')), ['1234', '0 1=D', '0', '5671'])
+  assertEq('after |: and {1} and @3/4 in any order', shape(ms('|: 1 2 3 4 | {1} @3/4 1=G 1 2 3 :|')), ['1234 |:', '123 :| {1} @3/4 1=G'])
+  assertEq('1=D | in the middle of two markings', shape(ms('| 1 2 3 4 | &f 1=D | 5 6 7 1 |')), ['1234', '5671 &f 1=D'])
+  assertEq('a rest bar with a key change is not collapsed away', shape(ms('| 1 2 3 4 | 0 --- | 1=D 0 --- | 0 --- | 1 2 3 4 |')), ['1234', '0', '0 1=D', '0', '1234'])
+  assertEq('positions agree with the measure array', positionsAgree('| 1 2 3 4 | 1=D | 5 6 7 1 |'), true)
+})
+
+describe('Key change 1=X: the key already in force', () => {
+  assertEq('1=D repeating the header key changes nothing', shape(ms('Key: D\n| 1=D 1 2 3 4 | 1=D 5 6 7 1 |')), ['1234', '5671'])
+  assertEq('1=C in C on a later bar changes nothing', shape(ms('| 1 2 3 4 | 1=C 5 6 7 1 |')), ['1234', '5671'])
+  assertEq('a second 1=D after the change changes nothing', shape(ms('| 1 2 3 4 | 1=D 1 2 3 4 | 1=D 1 2 3 4 | 1=C 1 2 3 4 |')), ['1234', '1234 1=D', '1234', '1234 1=C'])
+  assertEq('on the first measure it is the opening key (the header covers it): no label, key = D', [shape(ms('Key: C\n| 1=D 1 2 3 4 |'))[0], parse('Key: C\n| 1=D 1 2 3 4 |').keyStr], ['1234', 'D'])
+  assertEq('a repeat in the middle draws no label', (renderJianpuSVG(ms('Key: D\n| 1 | 1=D 1 |'), 'D', '4/4', 'T', 600, '', false).match(/>1=D</g) ?? []).length, 0)
+})
+
+describe('Key change 1=X: round trip through the text editor', () => {
+  const m0 = bar()
+  const m1 = bar({ _key: 'D' })
+  const m2 = measure([note({ degree: 0, rest: true, type: 'whole' })], { _key: 'Bb' })
+  const m3 = bar({ _volta: 1, _timeSig: '4/4', _dynamic: 'f', _key: 'C' })
+  const m4 = bar()
+  const input: Measure[] = [m0, m1, m2, m3, m4]
+  const text = serializeToText(input, 'C', '4/4', '', '')
+  assertEq('written at the start of the measure, never on the first', text.split('\n')[1], '| 1 2 3 4 | 1=D 1 2 3 4 | 1=Bb 0--- | {1} 1=C @4/4 &f 1 2 3 4 | 1 2 3 4 ||')
+  const back = parseFromText(text, 'C', '4/4', '', '')
+  assertEq('every measure, degree and key change unchanged', shape(back.measures), shape(input))
+  assertEq('the key changes themselves', back.measures.map(m => (m as MeasureArray)._key ?? null), [null, 'D', 'Bb', 'C', null])
+  assertEq('serializing again gives the same text', serializeToText(back.measures, 'C', '4/4', '', ''), text)
+
+  // A score whose key change came from a file (the model MusicXML / ABC / MIDI give) keeps its later degrees
+  const fromFile: Measure[] = [bar(), measure([note({ degree: 5, octave: 1 }), note({ degree: 3 })], { _key: 'G' })]
+  const after = parseFromText(serializeToText(fromFile, 'F', '4/4', '', ''), 'F', '4/4', '', '')
+  assertEq('opening the editor and pressing 应用 leaves later degrees as they were', JSON.stringify(after.measures), JSON.stringify(fromFile))
+})
+
+describe('Key change 1=X: real MusicXML / ABC key changes survive 应用', () => {
+  const keys = (m: Measure[]) => (m as MeasureArray[]).map(x => x._key ?? null)
+  const sounds = (m: Measure[], key: string) => buildPlaybackEvents(expandRepeats(m), m, key, '4/4').map(e => e.midi)
+  const pn = (step: string, oct: number, alter = 0) =>
+    `<note><pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${oct}</octave></pitch><duration>1</duration><type>quarter</type></note>`
+  const xml = `<score-partwise><part-list><score-part id="P1"><part-name>T</part-name></score-part></part-list><part id="P1">
+    <measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${pn('C', 5)}${pn('D', 5)}${pn('E', 5)}${pn('F', 5)}</measure>
+    <measure number="2"><attributes><key><fifths>-2</fifths></key></attributes>${pn('B', 4, -1)}${pn('C', 5)}${pn('E', 5)}${pn('E', 5, -1)}</measure>
+    <measure number="3"><attributes><key><fifths>6</fifths></key></attributes>${pn('F', 4, 1)}${pn('A', 4, 1)}${pn('C', 5, 1)}${pn('C', 5)}</measure>
+    <measure number="4"><attributes><key><fifths>-7</fifths></key></attributes>${pn('C', 5, -1)}${pn('E', 5, -1)}${pn('G', 5, -1)}${pn('G', 5)}</measure>
+  </part></score-partwise>`
+  const fromXml = parseXMLToNoteObjects(new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document)
+  const xmlBack = parseFromText(serializeToText(fromXml, 'C', '4/4', '', ''), 'C', '4/4', '', '')
+  assertEq('MusicXML: Bb, F# and Cb key changes come back on their measures', keys(xmlBack.measures), [null, 'Bb', 'F#', 'Cb'])
+  assertEq('MusicXML: every note, accidentals included, sounds the same', sounds(xmlBack.measures, xmlBack.keyStr), sounds(fromXml, 'C'))
+  assertEq('MusicXML: degrees unchanged', shape(xmlBack.measures), shape(fromXml))
+
+  const abc = parseABC('X:1\nT:t\nM:4/4\nL:1/4\nK:C\nCDEF|[K:D]DEF^c|[K:Bb]B,=Bcd|\nK:F\nFGAB|]', 't.abc')
+  const abcBack = parseFromText(serializeToText(abc.measures, abc.keyStr, abc.timeStr, '', ''), abc.keyStr, abc.timeStr, '', '')
+  assertEq('ABC: inline [K:] and K: field key changes come back', keys(abcBack.measures), [null, 'D', 'Bb', 'F'])
+  assertEq('ABC: every note sounds the same', sounds(abcBack.measures, abcBack.keyStr), sounds(abc.measures, abc.keyStr))
+})
+
+describe('Key change 1=X: transposition', () => {
+  const typed = ms('Key: C\n| 1 2 3 4 | 1=D 1 2 3 4 |')
+  const read = (m: Measure[]) => (m as MeasureArray[]).map(x => x._key ?? null)
+  const fromFile: Measure[] = [bar(), bar({ _key: 'D' })]
+  assertEq('C → G moves the key change D → A', read(transposeNoteObjects(typed, 'C', 'G')), [null, 'A'])
+  assertEq('…the same as one that came from a file', read(transposeNoteObjects(typed, 'C', 'G')), read(transposeNoteObjects(fromFile, 'C', 'G')))
+})
+
+describe('Coda / To Coda: a D.S. al Coda piece survives 应用', () => {
+  const words = (t: string) => `<direction><direction-type><words>${t}</words></direction-type></direction>`
+  const pn = (step: string) => `<note><pitch><step>${step}</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>`
+  const xml = `<score-partwise><part-list><score-part id="P1"><part-name>x</part-name></score-part></part-list><part id="P1">
+    <measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${words('Segno')}${pn('C')}</measure>
+    <measure number="2">${words('To Coda')}${pn('D')}</measure>
+    <measure number="3">${words('D.S. al Coda')}${pn('E')}</measure>
+    <measure number="4"><direction><direction-type><coda/></direction-type></direction>${pn('F')}</measure>
+  </part></score-partwise>`
+  const fromXml = parseXMLToNoteObjects(new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document)
+  const dirs = (m: Measure[]) => (m as MeasureArray[]).map(x => x._direction)
+  const back = parseFromText(serializeToText(fromXml, 'C', '4/4', '', ''), 'C', '4/4', '', '')
+  assertEq('MusicXML: Segno, To Coda, D.S. and Coda come back on their measures', dirs(back.measures), ['Segno', 'To Coda', 'D.S.', 'Coda'])
+  assertEq('…and playback goes the same way round: 0 1 2 0 1 3', expandRepeats(back.measures).map(e => e.measureIdx), [0, 1, 2, 0, 1, 3])
+  assertEq('typed &coda / &tocoda with a repeat end', dirs(ms('| 1 :|&tocoda | 2 ||&coda')), ['To Coda', 'Coda'])
+  assertEq('positions around ||&coda', positionsAgree('| 1 2 ||&tocoda | 3 4 ||&coda'), true)
+  assertEq('&coda right after [N] goes on the last rest', shape(ms('| [4] ||&coda')), ['[3]', '0 &Coda'])
+  assertEq('&tocoda on an empty bar ends the previous one', shape(ms('| 1 2 3 4 | ||&tocoda')), ['1234 &To Coda'])
+  assertEq('with a volta, a dynamic and a repeat end on the same bar',
+    shape(ms('| {2} &f 1 2 3 4 :|&tocoda | 5 5 5 5 ||&coda')), ['1234 :| &To Coda &f {2}', '5555 &Coda'])
+  const marked = ms('| {2} &f 1 2 3 4 :|&tocoda | 5 5 5 5 ||&coda')
+  assertEq('…and they survive serialize → parse', shape(parseFromText(serializeToText(marked, 'C', '4/4', '', ''), 'C', '4/4', '', '').measures), shape(marked))
+})
+
+describe('Long notes: more than a whole note survives the text editor', () => {
+  const pitch = (m: Measure) => (m as MeasureArray).filter(n => !n.rest).map(n => n.degree)
+  // one [beats, tie?] per note: 'T' marks a tie continuation
+  const lens = (m: Measure) => (m as MeasureArray).map(n => `${durationBeatsOf(n)}${n.tie ? 'T' : ''}${n.rest ? 'R' : ''}`)
+  const durationBeatsOf = (n: NoteObject) => ({ whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 }[n.type]) * (n.dot ? 1.5 : 1)
+  const sixFour = (body: string) => parseFromText(`Time: 6/4\n${body}`, 'C', '6/4', '', '')
+  const play = (measures: Measure[], time = '6/4') => buildPlaybackEvents(expandRepeats(measures), measures, 'C', time)
+  const timeline = (measures: Measure[]) => play(measures).map(e => [e.startBeat, e.durBeats])
+
+  // slice 1: six beats is a dotted whole note
+  const six = sixFour('| 1----- | 2----- |')
+  assertEq('typed 1----- is one dotted whole note', six.measures.map(lens), [['6'], ['6']])
+  assertEq('…a dotted whole, not a plain whole', (six.measures[0] as MeasureArray)[0].dot, true)
+  assertEq('a dotted whole serializes as 1-----', serializeToText(six.measures, 'C', '6/4', '', '').includes('1-----'), true)
+  const sixBack = parseFromText(serializeToText(six.measures, 'C', '6/4', '', ''), 'C', '6/4', '', '')
+  assertEq('…and comes back with its dot (serialize → parse)', sixBack.measures.map(lens), [['6'], ['6']])
+  assertEq('a dotted whole note plays for six beats', timeline(six.measures), [[0, 6], [6, 6]])
+
+  // slice 2: five beats is a whole note tied to one more beat
+  const five = parseFromText('| 1---- | 2 3 4 5 |', 'C', '4/4', '', '')
+  assertEq('typed 1---- is a whole note and a one-beat tie', lens(five.measures[0]), ['4', '1T'])
+  assertEq('…the tie continues the same pitch', pitch(five.measures[0]), [1, 1])
+  assertEq('…and plays as one five-beat note', play(five.measures, '4/4').slice(0, 2).map(e => [e.startBeat, e.durBeats]), [[0, 5], [5, 1]])
+  const fiveBack = parseFromText(serializeToText(five.measures, 'C', '4/4', '', ''), 'C', '4/4', '', '')
+  assertEq('a note tied past the whole survives serialize → parse', fiveBack.measures.map(lens), five.measures.map(lens))
+  assertEq('1 - - - - (standalone dashes) reads the same as 1----', lens(parseFromText('| 1 - - - - |', 'C', '4/4', '', '').measures[0]), ['4', '1T'])
+  assertEq('seven beats is a whole note and a dotted half tie', lens(parseFromText('| 1------ |', 'C', '4/4', '', '').measures[0]), ['4', '3T'])
+  assertEq('eight beats is two whole notes', lens(parseFromText('| 1------- |', 'C', '4/4', '', '').measures[0]), ['4', '4T'])
+  assertEq('a tie at the start of a bar, five dashes long, also splits', lens(parseFromText('| 1--- | ----- |', 'C', '4/4', '', '').measures[1]), ['4T', '1T'])
+  assertEq('…and six dashes at a bar start are one dotted whole tie', lens(parseFromText('| 1--- | ------ |', 'C', '6/4', '', '').measures[1]), ['6T'])
+
+  // slice 3: neighbours of the change
+  assertEq('four beats or less read exactly as before', ['1', '1-', '1--', '1---'].map(t => lens(parseFromText(`| ${t} |`, 'C', '4/4', '', '').measures[0])), [['1'], ['2'], ['3'], ['4']])
+  assertEq('four beats or less still write as before', serializeToText(parseFromText('| 1--- | 2-- 3 | 4- 5- |', 'C', '4/4', '', '').measures, 'C', '4/4', '', '').includes('| 1--- | 2-- 3 | 4- 5- |'), true)
+  assertEq('a dotted whole rest 0----- keeps its length', lens(sixFour('| 0----- |').measures[0]), ['6R'])
+  assertEq('0 - - - - - (rest extension) is a dotted whole rest', lens(sixFour('| 0 - - - - - |').measures[0]), ['6R'])
+  assertEq('a five-beat rest is rests, never a tie', lens(parseFromText('| 0---- |', 'C', '5/4', '', '').measures[0]), ['4R', '1R'])
+  const restBack = parseFromText(serializeToText(sixFour('| 0----- | 1----- |').measures, 'C', '6/4', '', ''), 'C', '6/4', '', '')
+  assertEq('a dotted whole rest round-trips', restBack.measures.map(lens), [['6R'], ['6']])
+  assertEq('a dotted whole rest bar is silent for the bar (6/4)', timeline(sixFour('| 0----- | 1 |').measures), [[6, 1]])
+  const chord = parseFromText('| 1:3----- | 2 3 4 |', 'C', '6/4', '', '')
+  assertEq('a dotted whole chord keeps both notes', (chord.measures[0] as MeasureArray)[0].chordNotes?.length, 1)
+  assertEq('…and sounds both for six beats', play(chord.measures, '6/4').slice(0, 2).map(e => e.durBeats), [6, 6])
+  const chord5 = parseFromText('| 1:3---- |', 'C', '5/4', '', '')
+  assertEq('a five-beat chord: both voices last five beats', play(chord5.measures, '5/4').map(e => e.durBeats), [5, 5])
+  assertEq('standalone dashes add up to the dotted whole: 1 - - - - -', lens(sixFour('| 1 - - - - - |').measures[0]), ['6'])
+  assertEq('…whichever way they are split: 1---- -', lens(sixFour('| 1---- - |').measures[0]), ['6'])
+  assertEq('…and one dash past six beats: 1 - - - - - -', lens(sixFour('| 1 - - - - - - |').measures[0]), ['4', '3T'])
+  assertEq('a long note followed by a note keeps the bar full: 1---- 2', sixFour('| 1---- 2 |').measures.map(m => lens(m).join(' ')), ['4 1T 1'])
+  const slurred = parseFromText('| (1---- 2) 3 4 |', 'C', '6/4', '', '')
+  assertEq('a slur over a long note and the next one is kept through serialize → parse', shape(parseFromText(serializeToText(slurred.measures, 'C', '6/4', '', ''), 'C', '6/4', '', '').measures), shape(slurred.measures))
+  const crossBar = sixFour('| 1----- | ------ | 2 |')
+  assertEq('a dotted whole tied across a barline stays six beats on each side', crossBar.measures.map(lens), [['6'], ['6T'], ['1']])
+  assertEq('…and sounds once for twelve beats', play(crossBar.measures).slice(0, 2).map(e => [e.startBeat, e.durBeats]), [[0, 12], [12, 1]])
+  assertEq('…and survives serialize → parse', parseFromText(serializeToText(crossBar.measures, 'C', '6/4', '', ''), 'C', '6/4', '', '').measures.map(lens), [['6'], ['6T'], ['1']])
+  assertEq('a 3/2 bar of three half notes is unchanged', lens(parseFromText('| 1-  2- 3- |', 'C', '3/2', '', '').measures[0]), ['2', '2', '2'])
+  const huge = parseFromText(`| 1${'-'.repeat(5000)} |`, 'C', '4/4', '', '').measures
+  assertEq('a huge dash run is capped (no hang): the whole note plus at most 256 tied beats',
+    huge.length === 1 && (huge[0] as MeasureArray).reduce((s, n) => s + durationBeatsOf(n), 0) <= 260, true)
+
+  // On the page: one symbol per beat, whatever the pieces are (a dotted-half continuation draws three dashes)
+  const drawn = (body: string, time: string) => {
+    const svg = renderJianpuSVG(parseFromText(body, 'C', time, '', '').measures, 'C', time, 'T', 1200, '', false)
+    return [...svg.matchAll(/font-size="18"[^>]*>([-0-7])</g)].map(m => m[1]).join('')
+  }
+  assertEq('a dotted whole draws its digit and five dashes', drawn('| 1----- |', '6/4'), '1-----')
+  assertEq('…and no duration dot', /<circle/.test(renderJianpuSVG(six.measures, 'C', '6/4', 'T', 1200, '', false)), false)
+  assertEq('five beats draw 1 and four dashes', drawn('| 1---- |', '5/4'), '1----')
+  assertEq('seven beats draw 1 and six dashes (a whole + a dotted-half tie)', drawn('| 1------ |', '7/4'), '1------')
+  assertEq('a seven-beat rest draws seven 0s', drawn('| 0------ |', '7/4'), '0000000')
+
+  // slice 4: a real score — a dotted whole from MusicXML keeps its dot through 应用
+  const xml = `<score-partwise><part-list><score-part id="P1"><part-name>x</part-name></score-part></part-list><part id="P1">
+    <measure number="1"><attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>6</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>12</duration><type>whole</type><dot/></note></measure>
+    <measure number="2"><note><pitch><step>D</step><octave>4</octave></pitch><duration>8</duration><type>whole</type></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>half</type><tie type="stop"/></note></measure>
+  </part></score-partwise>`
+  const fromXml = parseXMLToNoteObjects(new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document)
+  const xmlBack = parseFromText(serializeToText(fromXml, 'C', '6/4', '', ''), 'C', '6/4', '', '')
+  assertEq('MusicXML dotted whole: the bar is still six beats after 应用', xmlBack.measures.map(m => (m as MeasureArray).reduce((s, n) => s + durationBeatsOf(n), 0)), [6, 6])
+  assertEq('MusicXML dotted whole: same events before and after 应用', timeline(xmlBack.measures), timeline(fromXml))
+})
+
+describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
+  const beatsOf = (n: NoteObject) => ({ whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 }[n.type]) * (n.dot ? 1.5 : 1)
+  const barLens = (measures: Measure[]) => measures.map(m => (m as MeasureArray).reduce((s, n) => s + beatsOf(n), 0))
+  // What a user could notice about each note: degree, length, tie, slur flags (not object identity)
+  const notesOf = (measures: Measure[]) => measures.map(m => (m as MeasureArray).map(n => [n.degree, beatsOf(n), n.tie, n.slurStart, n.slurStop]))
+  const flags = (measures: Measure[]) => measures.map(m => (m as MeasureArray).map(n => `${n.degree}${n.tie ? 'T' : ''}${n.slurStart ? '(' : ''}${n.slurStop ? ')' : ''}`).join(' '))
+  const rt = (measures: Measure[], time = '4/4') => parseFromText(serializeToText(measures, 'C', time, '', ''), 'C', time, '', '').measures
+  const events = (measures: Measure[], time = '4/4') => buildPlaybackEvents(expandRepeats(measures), measures, 'C', time)
+  const timeline = (measures: Measure[], time = '4/4') => events(measures, time).map(e => [e.startBeat, e.durBeats])
+
+  // Typed across a barline
+  const typed = ms('| 1 2 3 4/ ( 5/ | 5/ ) 1 2 3 4/ ||')
+  assertEq('typed (5/ | 5/): both bars stay four beats', barLens(typed), [4, 4])
+  assertEq('…the second 5/ is a half-beat tie continuation, with no slur flags anywhere', flags(typed), ['1 2 3 4 5', '5T 1 2 3 4'])
+  assertEq('…its own length is kept', (typed[1] as MeasureArray)[0].type, 'eighth')
+  const ev = events(typed)
+  assertEq('a tied note sounds once: the first 5 lasts a beat, the tie adds no attack', timeline(typed), [[0, 1], [1, 1], [2, 1], [3, 0.5], [3.5, 1], [4.5, 1], [5.5, 1], [6.5, 1], [7.5, 0.5]])
+  assertEq('…and the follow highlight stays on the first 5 (bar 0, note 4)', ev[4].measureIdx === 0 && ev[4].noteIdx === 4 && !ev.some(e => e.measureIdx === 1 && e.noteIdx === 0), true)
+  assertEq('(5/ | 5/) glued to the parentheses reads the same', notesOf(ms('| 1 2 3 4/ (5/ | 5/) 1 2 3 4/ ||')), notesOf(typed))
+
+  // Across a barline: serialize → parse
+  assertEq('a half-beat tie across a barline is written (5/ | 5/), not a dash', bodyOf(typed), '| 1 2 3 4/ ( 5/ | 5/ ) 1 2 3 4/ ||')
+  assertEq('…and every bar keeps its length through serialize → parse', barLens(rt(typed)), [4, 4])
+  assertEq('…the notes are the same', notesOf(rt(typed)), notesOf(typed))
+  assertEq('…and so is playback', timeline(rt(typed)), timeline(typed))
+
+  // Inside one bar
+  const inBar = ms('| 1 2 ( 5/ 5/ ) 3 | 4 ||')
+  assertEq('a tie inside one bar: (5/ 5/) is one 5 of a whole beat', barLens(inBar), [4, 1])
+  assertEq('…written the same way', bodyOf(inBar), '| 1 2 ( 5/ 5/ ) 3 | 4 ||')
+  assertEq('…and the notes survive serialize → parse', notesOf(rt(inBar)), notesOf(inBar))
+  assertEq('…it plays 5 once, for a beat', timeline(inBar), [[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]])
+
+  // The slur / tie boundary
+  const slur = (text: string) => flags(ms(text))[0]
+  assertEq('(1 2) stays a slur', slur('| ( 1 2 ) 3 4 |'), '1( 2) 3 4')
+  assertEq('(1 1 2) stays a slur', slur('| ( 1 1 2 ) 4 |'), '1( 1 2) 4')
+  assertEq('(1 1 1) stays a slur: three notes are never a tie', slur('| ( 1 1 1 ) 4 |'), '1( 1 1) 4')
+  assertEq('(1 1) becomes a tie (it used to be two notes)', slur('| ( 1 1 ) 3 4 |'), '1 1T 3 4')
+  assertEq('…which plays once, for two beats', timeline(ms('| ( 1 1 ) 3 4 |')), [[0, 2], [2, 1], [3, 1]])
+  assertEq('…and is written 1 -, a whole beat is a dash', bodyOf(ms('| ( 1 1 ) 3 4 |')), '| 1 - 3 4 ||')
+  assertEq('a rest in the arc: a slur', slur('| ( 1 0 ) 3 4 |'), '1( 0) 3 4')
+  assertEq('same degree, other octave: a slur', slur("| ( 1 1' ) 3 4 |"), '1( 1) 3 4')
+  assertEq('same degree, other accidental: a slur', slur('| ( 4 #4 ) 3 4 |'), '4( 4) 3 4')
+  assertEq('same chord: a tie', slur('| ( 5:3 5:3 ) 3 4 |'), '5 5T 3 4')
+  assertEq('other chord notes: a slur', slur('| ( 5:3 5:2 ) 3 4 |'), '5( 5) 3 4')
+  assertEq('a second note naming no chord continues the chord: a tie (the score pairs it the same way)', slur('| ( 5:3 5 ) 3 4 |'), '5 5T 3 4')
+  assertEq('a second note naming a chord the first lacks: a slur', slur('| ( 5 5:3 ) 3 4 |'), '5( 5) 3 4')
+  // A model tie whose continuation names another chord: the score draws no arc for it, so the text
+  // writes no arc either; it is its own digit and chord, and the bar keeps its length
+  const otherChord = [measure([
+    note({ degree: 5, type: 'eighth', chordNotes: [{ degree: 3, octave: 0, accidental: '' }] }),
+    note({ degree: 5, type: 'eighth', tie: true, chordNotes: [{ degree: 2, octave: 0, accidental: '' }] }),
+    note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }),
+  ])]
+  assertEq('a tie onto another chord is written as its own chord, no arc', bodyOf(otherChord), '| 5:3/ 5:2/ 1 2 3 ||')
+  assertEq('a slur on a pair of different notes still round-trips', notesOf(rt(ms('| ( 1 2 ) 3 4 ||'))), notesOf(ms('| ( 1 2 ) 3 4 ||')))
+  assertEq('( 1 ( 2 ) 3 ) (the chain notation) is still two slurs on one note', slur('| ( 1 ( 2 ) 3 ) 4 |'), '1( 2() 3) 4')
+  assertEq('an unclosed ( still marks its note', slur('| ( 1 2 3 4 |'), '1( 2 3 4')
+  assertEq('a stray ) still ends a slur on the note before it', slur('| 1 2 ) 3 4 |'), '1 2) 3 4')
+
+  // A tie inside / around an open slur
+  const inSlur = ms('| ( 1 2 3 4/ ( 5/ | 5/ ) 1 2 3 4/ ) ||')
+  assertEq('a tie inside an open slur: bars keep their length', barLens(inSlur), [4, 4])
+  assertEq('…the slur runs from the first note to the last, the tie is a tie', flags(inSlur), ['1( 2 3 4 5', '5T 1 2 3 4)'])
+  assertEq('…and the round trip leaves the score unchanged', notesOf(rt(inSlur)), notesOf(inSlur))
+  assertEq('…written as an arc inside the arc', bodyOf(inSlur), '| ( 1 2 3 4/ ( 5/ | 5/ ) 1 2 3 4/ ) ||')
+  const slurOnPair = ms('| 1 2 3 4/ ( ( 5/ | 5/ ) ) 1 2 3 ||')
+  assertEq('a slur and a tie on the same two notes: both arcs read back', flags(slurOnPair), ['1 2 3 4 5(', '5T) 1 2 3'])
+  assertEq('…and survive serialize → parse', notesOf(rt(slurOnPair)), notesOf(slurOnPair))
+  // A slur that ends on the tied-from note cannot be nested with the tie's arc: the tie is written
+  // and that slur is dropped from the text (the known limit); every bar keeps its length
+  const endsOnFrom = [
+    measure([note({ degree: 1, slurStart: true }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 5, type: 'eighth', slurStop: true })]),
+    measure([note({ degree: 5, type: 'eighth', tie: true }), note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4, type: 'eighth' })]),
+  ]
+  assertEq('a slur ending on the tied-from note: the tie wins, the bars keep their length', barLens(rt(endsOnFrom)), [3.5, 4])
+  assertEq('…the continuation is still a tie', (rt(endsOnFrom)[1] as MeasureArray)[0].tie, true)
+  assertEq('…the slur is the known loss: not written, so not read back', flags(rt(endsOnFrom)), ['1 2 3 5', '5T 1 2 3 4'])
+  assertEq('…and playback does not change', timeline(rt(endsOnFrom)), timeline(endsOnFrom))
+  assertEq('a rest inside the arc counts: ( 0 1 1 ) is three notes, a slur', slur('| ( 0 1 1 ) 4 |'), '0 1( 1) 4')
+
+  // A continuation of 1.5 beats: dashes would round it to two beats, so it is the digit in an arc too
+  const dottedTie = [
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 5 })]),
+    measure([note({ degree: 5, dot: true, tie: true }), note({ degree: 1, type: 'eighth' }), note({ degree: 2 }), note({ degree: 3 })]),
+  ]
+  assertEq('a dotted-quarter tie is written ( 5 | 5. ), not --', bodyOf(dottedTie), '| 1 2 3 ( 5 | 5. ) 1/ 2 3 ||')
+  assertEq('…every bar keeps its length through serialize → parse', barLens(rt(dottedTie)), [4, 4])
+  assertEq('…the notes are the same', notesOf(rt(dottedTie)), notesOf(dottedTie))
+  assertEq('…and so is playback', timeline(rt(dottedTie)), timeline(dottedTie))
+  const dottedHalfTie = [measure([note({ degree: 5 })]), measure([note({ degree: 5, type: 'half', dot: true, tie: true }), note({ degree: 3 })])]
+  assertEq('a whole number of beats (dotted half) keeps its dashes', bodyOf(dottedHalfTie), '| 5 | --- 3 ||')
+
+  // A MusicXML slur (not a tie) over two repeated notes, e.g. a bowing mark: the text writes ( 1 1 ),
+  // which reads back as a tie (the format's rule) — two attacks become one (JIANPU_FORMAT.md)
+  const bowing = `<score-partwise><part-list><score-part id="P1"><part-name>x</part-name></score-part></part-list><part id="P1">
+    <measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><slur type="start" number="1"/></notations></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><slur type="stop" number="1"/></notations></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note></measure>
+  </part></score-partwise>`
+  const bowed = parseXMLToNoteObjects(new DOMParser().parseFromString(bowing, 'text/xml') as unknown as Document)
+  assertEq('MusicXML slur over 1 1: two attacks before 应用', timeline(bowed), [[0, 1], [1, 1], [2, 2]])
+  assertEq('…written ( 1 1 ) and read back as a tie: one attack after (documented behaviour)', [bodyOf(bowed), timeline(rt(bowed))], ['| ( 1 1 ) 2- ||', [[0, 2], [2, 2]]])
+
+  // Long notes: 4.5 beats is a whole note and an eighth tie, and keeps being 4.5
+  for (const [label, text] of [['1. - - -', '| 1. - - - ||'], ['1/ - - - -', '| 1/ - - - - ||']] as const) {
+    const m = parseFromText(text, 'C', '9/8', '', '').measures
+    assertEq(`${label} is a whole note and an eighth tie`, notesOf(m)[0].map(f => [f[1], f[2]]), [[4, false], [0.5, true]])
+    assertEq(`${label} is written as an arc, not a dash`, serializeToText(m, 'C', '9/8', '', '').includes('( 1--- 1/ )'), true)
+    assertEq(`${label} keeps its 4.5 beats through serialize → parse`, notesOf(rt(m, '9/8')), notesOf(m))
+  }
+
+  // A chain of short ties: written as one continuation, the bar keeps its length and the note sounds once
+  const chain = [
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 5, type: 'eighth' })]),
+    measure([note({ degree: 5, type: 'eighth', tie: true }), note({ degree: 5, type: 'eighth', tie: true }), note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 })]),
+  ]
+  assertEq('a chain of short ties keeps every bar\'s length', barLens(rt(chain)), [3.5, 4])
+  assertEq('…and still plays that 5 once, for 1.5 beats', timeline(rt(chain)), timeline(chain))
+
+  // A chain that no single value spells: every `-` is one beat, so writing a follower as a dash
+  // grew its bar (eighth + eighth + 16th = 1.25 beats read back as 2)
+  const realLens = (measures: Measure[]) => measures.map(m => (m as MeasureArray).reduce((s, n) => s + noteBeats(n), 0))
+  const t5 = (p: Partial<NoteObject>) => note({ degree: 5, tie: true, ...p })
+  const unfoldable = [
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4, type: 'eighth' }), note({ degree: 5, type: 'eighth' })]),
+    measure([t5({ type: 'eighth' }), t5({ type: 'eighth' }), t5({ type: '16th' }), note({ degree: 1, type: '16th' }), note({ degree: 2 }), note({ degree: 3, type: 'eighth' }), note({ degree: 4 })]),
+  ]
+  assertEq('an unfoldable chain (5/ | 5/ 5/ 5//) keeps every bar\'s length', barLens(rt(unfoldable)), [4, 4])
+  assertEq('…and the 5 still sounds once, for 1.75 beats, with every later note on time', timeline(rt(unfoldable)), timeline(unfoldable))
+  // A one-beat tie between two short ones: the short one after it used to become a dash
+  const dashInside = [
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4, type: 'eighth' }), note({ degree: 5, type: 'eighth' })]),
+    measure([t5({ type: 'eighth' }), t5({}), t5({ type: 'eighth' }), note({ degree: 1 }), note({ degree: 2 })]),
+  ]
+  assertEq('5/ | 5/ - 5/ (all tied) keeps every bar\'s length', barLens(rt(dashInside)), [4, 4])
+  assertEq('…and plays the 5 once, for 2.5 beats', timeline(rt(dashInside)), timeline(dashInside))
+  // Inside a triplet: the third tied triplet eighth used to be a dash, which made the next note the triplet
+  const tripletChain = [measure([
+    note({ degree: 5, type: 'eighth', tuplet: 3 }), t5({ type: 'eighth', tuplet: 3 }), t5({ type: 'eighth', tuplet: 3 }),
+    note({ degree: 1 }), note({ degree: 2, type: 'half' }),
+  ])]
+  assertEq('a tie chain inside a triplet keeps the bar\'s length', realLens(rt(tripletChain)), [4])
+  assertEq('…and every note after it starts on time (the 1 on beat 1, the 2 on beat 2)', timeline(rt(tripletChain)).slice(-2), [[1, 1], [2, 2]])
+  // A triplet half tied to a triplet quarter: a dash after a triplet note lengthened the note and
+  // handed its triplet slot to the next one
+  const tripletTie = [measure([
+    note({ degree: 5, tuplet: 3 }), t5({ type: 'half', tuplet: 3 }), note({ degree: 1 }), note({ degree: 2 }),
+  ])]
+  assertEq('a tied triplet half keeps the bar\'s length', realLens(rt(tripletTie)), [4])
+  assertEq('…and plays the 5 once, for two beats', timeline(rt(tripletTie)), timeline(tripletTie))
+  // 32nd fractions no value spells even with dashes (0.625 beats): the bar and every start stay exact,
+  // the 32nd is struck again (the documented loss)
+  const thirtySecond = [
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4, type: 'eighth' }), note({ degree: 5, type: 'eighth' })]),
+    measure([t5({ type: 'eighth' }), t5({ type: '32nd' }), note({ degree: 1, type: '32nd' }), note({ degree: 2, type: '16th' }), note({ degree: 3 }), note({ degree: 4 }), note({ degree: 5 })]),
+  ]
+  assertEq('a 5/ 5/// chain keeps every bar\'s length', barLens(rt(thirtySecond)), [4, 4])
+  assertEq('…every note starts on time; the 32nd is struck again', timeline(rt(thirtySecond)),
+    [[0, 1], [1, 1], [2, 1], [3, 0.5], [3.5, 1], [4.5, 0.125], [4.625, 0.125], [4.75, 0.25], [5, 1], [6, 1], [7, 1]])
+  // A short tie with no digit to continue (after a rest): its own length, not a one-beat dash
+  const afterRest = [measure([note({ degree: 0, rest: true }), t5({ type: 'eighth' }), note({ degree: 1, type: 'eighth' }), note({ degree: 2 }), note({ degree: 3 })])]
+  assertEq('a short tie after a rest keeps the bar\'s length', barLens(rt(afterRest)), [4])
+
+  // A one-beat dash tie between the two: the arc spans it
+  const overDash = [
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 5 })]),
+    measure([note({ degree: 5, tie: true }), note({ degree: 5, type: 'eighth', tie: true }), note({ degree: 1 }), note({ degree: 2 }), note({ degree: 4, type: 'eighth' })]),
+  ]
+  assertEq('5 | - 5/: the arc runs from the first 5 over the dash', bodyOf(overDash), '| 1 2 3 ( 5 | - 5/ ) 1 2 4/ ||')
+  assertEq('…every bar keeps its length', barLens(rt(overDash)), [4, 4])
+  assertEq('…and the 5 still sounds once, for 2.5 beats', timeline(rt(overDash)), timeline(overDash))
+  const sameBar = [measure([note({ degree: 5 }), note({ degree: 5, tie: true }), note({ degree: 5, type: 'eighth', tie: true }), note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3, type: 'eighth' })])]
+  assertEq('5 - 5/ inside one bar keeps the bar and the sound', [barLens(rt(sameBar)), timeline(rt(sameBar))], [barLens(sameBar), timeline(sameBar)])
+
+  // A tie that is a whole number of beats stays a dash
+  const wholeBeat = [
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 5 })]),
+    measure([note({ degree: 5, tie: true, type: 'half' }), note({ degree: 1, type: 'half' })]),
+  ]
+  assertEq('whole-beat continuations keep being written -', bodyOf(wholeBeat), '| 1 2 3 5 | -- 1- ||')
+
+  // On the page: a digit and an arc
+  const svg = renderJianpuSVG(typed, 'C', '4/4', 'T', 1200, '', false)
+  assertEq('typed (5/ | 5/) draws a tie arc', /class="jn-tie"/.test(svg), true)
 })
 
 // ============================================================================

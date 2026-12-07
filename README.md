@@ -48,17 +48,17 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | Feature | Details |
 |---|---|
 | **MusicXML, MIDI & ABC Support** | Accepts `.xml`, `.musicxml`, `.mxl`, `.mid`, `.midi`, `.abc` |
-| **Auto Melody Detection** | Scores multi-part files by instrument name keywords, note density, and average pitch. Recognises winds (笛, 箫, 唢呐, 笙, 管子), bowed strings (二胡, 高胡, 中胡, 板胡, 京胡) and plucked strings (琵琶, 柳琴, 古筝, 三弦), and deprioritises typical accompaniment parts (大阮, 中阮, 扬琴, 革胡, 低音, 打击). **Playing one of the deprioritised parts?** Pick it once from the part selector and the app remembers your instrument — every later score defaults to your part instead of the melody |
+| **Auto Melody Detection** | Scores multi-part files (MusicXML parts, or the tracks of a MIDI file) by instrument name keywords, note density, and average pitch. Recognises winds (笛, 箫, 唢呐, 笙, 管子), bowed strings (二胡, 高胡, 中胡, 板胡, 京胡) and plucked strings (琵琶, 柳琴, 古筝, 三弦), and deprioritises typical accompaniment parts (大阮, 中阮, 扬琴, 革胡, 低音, 打击). **Playing one of the deprioritised parts?** Pick it once from the part selector and the app remembers your instrument — every later score defaults to your part instead of the melody |
 | **Accurate Music Theory** | Handles key signatures, mid-piece key changes, accidentals, flat/sharp contexts, ties across measures, dotted notes, and all standard rhythmic durations |
-| **Authentic Jianpu Output** | Renders proper 延音线 (extension dashes), 减时线 (beaming underlines with beat-boundary grouping), and octave dots above/below numbers |
+| **Authentic Jianpu Output** | Renders proper 增时线 (extension dashes, one beat each), 减时线 (beaming underlines with beat-boundary grouping), and octave dots above/below numbers; a tie shorter than one beat is drawn the jianpu way, the digit again under a tie arc |
 | **Tempo & Dynamic Markings** | Extracts BPM from MusicXML `<metronome>` and MIDI header; renders fixed dynamics (`p`, `f`, `mf`, `ff`, `sfz`, etc.) and hairpin dynamics (cresc/dim) |
-| **Repeat & Direction Markings** | Renders `\|:` and `:\|` repeat barlines; extracts and displays D.C., D.S., Fine, and al Coda direction text |
+| **Repeat & Direction Markings** | Renders `\|:` and `:\|` repeat barlines; extracts and displays D.C., D.S., Fine, Segno, Coda and To Coda; playback jumps to the Coda after D.S. / D.C. and plays every ending of a volta, a third ending included |
 | **Slurs & Chord Stacks** | Curved slur lines above connected notes; double-stop chord notes stacked under the melody |
 | **Articulations & Grace Notes** | Renders accent, staccato, tenuto, marcato, fermata, and grace notes (倚音) above the corresponding number |
 | **Transposition** | Dropdown selector transposes the score to any target key — essential for 笛子 players switching instrument lengths |
 | **Measures per Line** | Four measures per line by default, the way Chinese orchestra parts are printed (or 2 / 3 / 5 / 6, or auto-wrap by width). Lines are stretched edge to edge so barlines line up; on a narrow screen a line holds fewer measures instead of shrinking the score. Your choice is remembered |
 | **Click-to-Edit (Route A)** | Click any number in the rendered score to open a popup and change pitch, duration, accidental, or octave; re-renders instantly |
-| **Text Editor (Route B)** | Toolbar `≡` button opens a dedicated full-screen editor with a 番茄简谱-aligned text format, live preview underneath, and bidirectional cursor sync between text and rendered notes |
+| **Text Editor (Route B)** | Toolbar `≡` button opens a dedicated full-screen editor with a 番茄简谱-aligned text format, live preview underneath, and bidirectional cursor sync between text and rendered notes. Opening a score and pressing 应用 keeps its notes, lengths and playback: mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties (`( 5/ \| 5/ )`) all round-trip |
 | **PDF Input + Page Picker** | Drop a multi-page PDF into the OCR drop zone — page thumbnails appear; click a page, then box-select the part you want or use the whole page for OCR |
 | **Box-Select Crop** | On a 总谱 (full score) page or photo, drag a box around one instrument's row (e.g. 笛子) and send just that strip to OCR — crop images too via the 框选区域 button; iterate row by row into the editable result box |
 | **Playback** | Hear the converted score: repeats and voltas are expanded like a real performance, the sounding note is highlighted as it plays, and you get pause/resume, a draggable progress bar, click-a-note-to-start-there, and a 0.5×–1.5× speed slider for checking dense passages. Percussion `X` notes play as a short drum hit, a little quieter than the melody |
@@ -125,7 +125,7 @@ Music-Score-Converter/
 │   │   ├── OcrSection.tsx        — AI image OCR panel
 │   │   ├── OcrSettings.tsx       — BYOK provider / model / API key modal
 │   │   ├── MeasuresPerLineSelect.tsx — Measures-per-line selector
-│   │   ├── PartSelector.tsx      — Multi-part MusicXML selector
+│   │   ├── PartSelector.tsx      — Part selector (MusicXML parts, MIDI tracks)
 │   │   ├── PdfPagePicker.tsx     — PDF thumbnail grid for picking a page
 │   │   ├── PlaybackBar.tsx       — Transport strip (play/pause/stop, seek, speed)
 │   │   ├── ScoreOutput.tsx       — Rendered SVG container
@@ -180,7 +180,7 @@ Music-Score-Converter/
 ### 1. File Parsing
 
 - **MusicXML / MXL** — The `.mxl` container is decompressed via JSZip, reading `META-INF/container.xml` to locate the root XML file. The XML is then parsed with the browser's native `DOMParser` to extract key signature (`<fifths>`), time signature (`<beats>`, `<beat-type>`), tempo (`<per-minute>`), dynamics (`<dynamics>`), hairpins (`<wedge>`), repeat barlines, slurs, direction markings, and all `<note>` elements per measure.
-- **MIDI** — Parsed via `@tonejs/midi`. Key signature and tempo are read from the header. The track with the highest note count is selected as the melody line. Simultaneous notes (chords) are deduplicated by keeping the highest pitch. Notes are mapped to measures using tick position and PPQ.
+- **MIDI** — Parsed via `@tonejs/midi`. Key signature and tempo are read from the header. Every pitched, non-empty track is a part, named by its track name (else its instrument): the default is your remembered part, else the melody by the same scoring as MusicXML, and the part selector switches tracks without reading the file again. Simultaneous notes (chords) are deduplicated by keeping the highest pitch. Notes are mapped to measures using tick position and PPQ.
 - **ABC** — Custom ABC notation parser handles header fields (`K:`, `M:`, `Q:`, `T:`), accidentals (`^`, `_`, `=`), octave markers (`'`, `,`), and standard durations.
 
 ### 2. Pitch Conversion
@@ -273,8 +273,8 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **Single melody line only** | Chord voices and harmony notes are intentionally folded into stacked chord notes; full multi-voice rendering is not yet supported |
 | **MIDI triplets approximate** | MIDI has no semantic triplet encoding; durations are snapped to nearest binary value |
 | **MIDI key detection** | Relies on the key signature event in the MIDI header; files exported without this metadata default to C major |
-| **Third endings and Coda** | Playback follows first / second endings, D.C., D.S. and Fine; a third ending and To Coda are drawn but not followed |
 | **Flute-specific ornaments** | 颤音 / 波音 / 叠音 / 打音 / 花舌 etc. are intentionally not rendered — most are inferred by performers from context |
+| **Text editor keeps the notes, not every printed word** | Pressing 应用 changes no pitch, length or playback order, but free-text directions (rit.) are dropped, "D.S. al Coda" prints as "D.S.", and a slur that starts or ends between two tied notes is dropped — see `docs/JIANPU_FORMAT.md` |
 
 ---
 
@@ -306,6 +306,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - [x] Playback (Tone.js) — repeat expansion, follow highlight, seek, speed control
 - [x] Measures-per-line setting (default 4, lines justified) and an export hint on the upload area — from orchestra pilot feedback
 - [x] Percussion `X` notes sound in playback — one drum hit for every instrument, quieter than the melody
+- [x] Score fidelity — the text editor keeps mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties; To Coda and third endings play; short ties drawn as digit + arc; MIDI tracks selectable as parts
 - [ ] Flute-specific ornaments — 颤音 / 波音 / 叠音 / 打音 / 花舌
 - [ ] Multi-voice rendering — duet parts side by side
 
@@ -353,17 +354,17 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | 功能 | 说明 |
 |---|---|
 | **支持 MusicXML、MIDI 与 ABC** | 接受 `.xml`、`.musicxml`、`.mxl`、`.mid`、`.midi`、`.abc` |
-| **智能旋律识别** | 综合乐器名称关键词、音符密度与平均音高自动评分选择主旋律声部。认得吹管（笛、箫、唢呐、笙、管子）、拉弦（二胡、高胡、中胡、板胡、京胡）与弹拨（琵琶、柳琴、古筝、三弦）；大阮、中阮、扬琴、革胡、低音、打击等通常作伴奏的声部会降权。**你就是拉这些声部的？** 用声部选择器选一次，之后会记住你的乐器——以后每份总谱都默认给你自己的声部，不用再选 |
+| **智能旋律识别** | 多声部文件（MusicXML 的声部，或 MIDI 的音轨）综合乐器名称关键词、音符密度与平均音高自动评分选择主旋律声部。认得吹管（笛、箫、唢呐、笙、管子）、拉弦（二胡、高胡、中胡、板胡、京胡）与弹拨（琵琶、柳琴、古筝、三弦）；大阮、中阮、扬琴、革胡、低音、打击等通常作伴奏的声部会降权。**你就是拉这些声部的？** 用声部选择器选一次，之后会记住你的乐器——以后每份总谱都默认给你自己的声部，不用再选 |
 | **精准乐理解析** | 处理调号、中途变调、临时升降号、跨小节延音线、附点音符及所有标准时值 |
-| **标准简谱输出** | 输出包含增时线、按拍分组的减时线与高低八度点 |
+| **标准简谱输出** | 输出包含增时线（每个一拍）、按拍分组的减时线与高低八度点；不足一拍的延音按简谱写法画成「数字再写一次 + 延音线」 |
 | **速度与力度** | 提取 BPM；渲染固定力度（`p` `f` `mf` `ff` `sfz` 等）与渐强渐弱 hairpin |
-| **反复与指示** | 渲染 `\|:` `:\|` 反复纵线；显示 D.C.、D.S.、Fine、al Coda |
+| **反复与指示** | 渲染 `\|:` `:\|` 反复纵线；显示 D.C.、D.S.、Fine、Segno、Coda、To Coda；播放时 D.S. / D.C. 之后会跳到 Coda，跳房子的每一房（包括第三房）都会按顺序播放 |
 | **连线与和弦** | 连音线弧形；双音/和弦垂直堆叠在主旋律下方 |
 | **表情记号与倚音** | 重音、staccato、tenuto、marcato、fermata、倚音 |
 | **转调** | 下拉菜单一键转到目标调——笛子换调必备 |
 | **每行小节数** | 默认每行 4 小节，跟华乐团分谱的排法一样（也可选 2 / 3 / 5 / 6，或「自动」按宽度换行）。每行左右撑满、小节线对齐；屏幕太窄时自动少放几个小节，不会把谱缩小。会记住你的选择 |
 | **点击编辑（Route A）** | 点击渲染谱面上任何数字，弹出 popup 改音高 / 时值 / 升降号 / 八度 |
-| **文本编辑器（Route B）** | 工具栏 `≡` 按钮打开全屏编辑器：上下分栏，文本在上，实时预览在下，光标双向同步；格式说明可侧滑抽屉显示。文本格式对齐番茄简谱约定 |
+| **文本编辑器（Route B）** | 工具栏 `≡` 按钮打开全屏编辑器：上下分栏，文本在上，实时预览在下，光标双向同步；格式说明可侧滑抽屉显示。文本格式对齐番茄简谱约定。打开文本编辑器直接按「应用」，音符、时值和播放都不变：中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音、短延音（`( 5/ \| 5/ )`）都能保留 |
 | **PDF 输入 + 页面选择器** | 把多页 PDF 拖进 OCR 区，弹出页面缩略图网格，点任一页后框选要的部分，或整页送 OCR |
 | **图片识别 — 简谱识别** | 上传简谱图片（JPG / PNG / PDF），AI 直接转录成 Route B 文本格式——识别结果可手改，一键渲染成真谱（Beta）|
 | **图片识别 — 五线谱转简谱** | 上传五线谱图片，AI 转换成可编辑、可渲染的简谱文本（Beta）|
@@ -406,7 +407,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 
 #### 1. 文件解析
 - **MusicXML / MXL** — JSZip 解压 `.mxl`，`DOMParser` 提取调号、变调、拍号、速度、力度、hairpin、反复、连线、指示标记、音符
-- **MIDI** — `@tonejs/midi` 读取，选最长音轨为旋律，同时音保留最高音
+- **MIDI** — `@tonejs/midi` 读取，每条有音符的音轨都是一个声部（用音轨名，没有就用乐器名）；默认选你记住的声部，否则按和 MusicXML 一样的评分选旋律；声部选择器可以切换音轨，不用重新读文件。同时音保留最高音
 - **ABC** — 自研 parser 处理头部字段、升降号、八度标记、时值
 
 #### 2. 音高转换
@@ -476,8 +477,8 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 | **单旋律线** | 和弦折叠为垂直堆叠，完整多声部尚未支持 |
 | **MIDI 三连音近似** | MIDI 无三连音语义，时值对齐至最近二进制 |
 | **MIDI 调号依赖文件头** | 无调号元数据时默认 C 大调 |
-| **第三结尾与 Coda** | 播放会走第一、第二结尾、D.C.、D.S.、Fine；第三结尾和 To Coda 只画不执行 |
 | **暂不支持笛子专属技巧** | 颤音 / 波音 / 叠音 / 打音 / 花舌等暂不渲染——演奏者按语境补 |
+| **文本编辑器只保证音符不变** | 按「应用」不会改音高、时值和播放顺序，但自由方向文字（rit.）会丢，「D.S. al Coda」会印成「D.S.」，在延音线两个音之间开始或结束的连线会丢——详见 `docs/JIANPU_FORMAT.md` |
 
 ---
 
@@ -508,6 +509,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 - [x] Route C：OCR 结果即 Route B 文本——自动归一化、可手改、一键渲染成真谱
 - [x] 每行小节数设置（默认 4 小节、左右对齐）与上传区导出提示——来自乐团试用反馈
 - [x] 打击乐 `X` 音符播放时会响——所有乐器同一个鼓声，比旋律轻一些
+- [x] 乐谱保真——文本编辑器保留中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音与短延音；播放跟随 To Coda 和第三房；短延音画成「数字 + 延音线」；MIDI 音轨可选声部
 - [ ] 笛子专属技巧（颤音 / 波音 / 叠音 / 打音 / 花舌）
 - [ ] 多声部并排渲染
 

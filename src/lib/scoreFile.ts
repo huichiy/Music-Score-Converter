@@ -5,7 +5,7 @@
 
 import JSZip from 'jszip'
 import type { Midi } from '@tonejs/midi'
-import { parseXMLToNoteObjects, keyMap, midiToJianpu, parseMetronomeTempo, NO_MIDI_NOTES } from './parser'
+import { parseXMLToNoteObjects, keyMap, midiToJianpu, midiParts, parseMetronomeTempo, NO_MIDI_NOTES } from './parser'
 import { parseABC } from './abcParser'
 import { matchPartIndex, loadMyPart } from './partMatch'
 import { cleanTitle } from './textHeader'
@@ -125,6 +125,20 @@ const PENALTY_KEYWORDS = [
 
 const STEP_SEMITONE: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
 
+/**
+ * How likely a part is to carry the melody: instrument keywords, penalties for accompaniment,
+ * note count, average pitch (`pitchSum` in semitones, C4 = 48). One scoring for MusicXML and MIDI.
+ */
+function melodyScore(partName: string, pitchCount: number, pitchSum: number): number {
+  let score = 0
+  const nameLower = partName.toLowerCase()
+  for (const kw of KEYWORDS) { if (nameLower.includes(kw.toLowerCase())) { score += 1000; break } }
+  for (const kw of PENALTY_KEYWORDS) { if (nameLower.includes(kw.toLowerCase())) { score -= 2000; break } }
+  score += pitchCount
+  if (pitchCount > 0) score += pitchSum / pitchCount * 2
+  return score
+}
+
 /** Every part's display name, and the index of the one most likely to carry the melody. */
 export function listParts(xmlDoc: Document): { names: string[]; bestIndex: number } {
   const parts = xmlDoc.getElementsByTagName('part')
@@ -147,11 +161,6 @@ export function listParts(xmlDoc: Document): { names: string[]; bestIndex: numbe
     }
     names.push(partName)
 
-    let score = 0
-    const nameLower = partName.toLowerCase()
-    for (const kw of KEYWORDS) { if (nameLower.includes(kw.toLowerCase())) { score += 1000; break } }
-    for (const kw of PENALTY_KEYWORDS) { if (nameLower.includes(kw.toLowerCase())) { score -= 2000; break } }
-
     const notes = parts[i].getElementsByTagName('note')
     let totalPitches = 0
     let pitchSum = 0
@@ -166,8 +175,7 @@ export function listParts(xmlDoc: Document): { names: string[]; bestIndex: numbe
         pitchSum += STEP_SEMITONE[stepStr] + alter + octave * 12
       }
     }
-    score += totalPitches
-    if (totalPitches > 0) score += pitchSum / totalPitches * 2
+    const score = melodyScore(partName, totalPitches, pitchSum)
     if (score > highest) { highest = score; bestIndex = i }
   }
   return { names, bestIndex }
@@ -181,10 +189,13 @@ export interface ParsedPart {
   tempoStr: string
 }
 
+// What a part with nothing to convert says, whichever file kind it came from
+const EMPTY_PART = '这个声部没有可以转换的小节'
+
 /** One part of a MusicXML document as measures plus its header; throws when it has no measures. */
 export function parseXmlPart(xmlDoc: Document, partIdx: number, fileName: string, parse: XmlParser): ParsedPart {
   const partsList = xmlDoc.getElementsByTagName('part')
-  if (partIdx < 0 || partIdx >= partsList.length) throw new ScoreFileError('这个声部没有可以转换的小节')
+  if (partIdx < 0 || partIdx >= partsList.length) throw new ScoreFileError(EMPTY_PART)
 
   const partDoc = parse('<score-partwise/>')
   // <part-list> is only a name table; a file without one still renders
@@ -216,17 +227,45 @@ export function parseXmlPart(xmlDoc: Document, partIdx: number, fileName: string
   // keyStr is the fallback for a part with no <key> of its own: its degrees must count
   // from the key the header shows, not from C
   const measures = parseXMLToNoteObjects(partDoc, keyStr)
-  if (measures.length === 0) throw new ScoreFileError('这个声部没有可以转换的小节')
+  if (measures.length === 0) throw new ScoreFileError(EMPTY_PART)
 
   return { measures, keyStr, timeStr: `${beats}/${beatType}`, titleStr, tempoStr }
+}
+
+/** One track of a MIDI file as measures plus the file's header; `partIdx` indexes `midiParts(midi)`. */
+export function parseMidiPart(midi: Midi, partIdx: number, fileName: string): ParsedPart {
+  const part = midiParts(midi)[partIdx]
+  if (!part) throw new ScoreFileError(EMPTY_PART)
+  const result = midiToJianpu(midi, part.trackIndex)
+  if (result.measures.length === 0) throw new ScoreFileError(EMPTY_PART)
+  return {
+    measures: result.measures,
+    keyStr: result.keyStr,
+    timeStr: result.timeStr,
+    tempoStr: result.tempoStr,
+    titleStr: titleOrFileName(result.titleStr, fileName),
+  }
 }
 
 // ── The whole file ───────────────────────────────────────────
 
 /** Everything a successfully read file contributes to the store. */
+/**
+ * What a part change re-reads parts from, as already parsed: a MusicXML document, or a MIDI file
+ * with several parts. Null for a file with one part to show (ABC, a one-track MIDI, text).
+ */
+export type PartSource = { kind: 'xml'; doc: Document } | { kind: 'midi'; midi: Midi }
+
+/** One part of a file already parsed, whichever kind it is; throws like parseXmlPart / parseMidiPart. */
+export function parseSourcePart(source: PartSource, partIdx: number, fileName: string, parse: XmlParser): ParsedPart {
+  return source.kind === 'midi'
+    ? parseMidiPart(source.midi, partIdx, fileName)
+    : parseXmlPart(source.doc, partIdx, fileName, parse)
+}
+
 export interface LoadedScore extends ParsedPart {
   file: File
-  xmlDoc: Document | null
+  partSource: PartSource | null
   partNames: string[]
   selectedPartIdx: number
   matchedMyPart: boolean
@@ -294,7 +333,7 @@ async function loadXmlScore(file: File, isMxl: boolean, parse: XmlParser): Promi
   return {
     ...part,
     file,
-    xmlDoc,
+    partSource: { kind: 'xml', doc: xmlDoc },
     partNames: names,
     selectedPartIdx,
     matchedMyPart: mine !== -1,
@@ -310,27 +349,34 @@ async function loadMidiScore(file: File, readMidi: MidiReader): Promise<LoadedSc
   } catch {
     throw new ScoreFileError('MIDI 文件无法读取')
   }
-  let result: ReturnType<typeof midiToJianpu>
-  try {
-    result = midiToJianpu(midi)
-  } catch (err) {
-    // Anything but "no notes" is a file it could not follow; don't call that an empty one
-    throw new ScoreFileError((err as Error).message === NO_MIDI_NOTES ? NO_MIDI_NOTES : 'MIDI 文件无法读取')
+  const parts = midiParts(midi)
+  if (parts.length === 0) throw new ScoreFileError(NO_MIDI_NOTES)
+  const names = parts.map((p) => p.name)
+
+  // Same order as MusicXML: the remembered part first, then melody scoring
+  const mine = matchPartIndex(names, loadMyPart())
+  let selectedPartIdx = mine
+  if (selectedPartIdx === -1) {
+    const scores = parts.map((p) => melodyScore(p.name, p.noteCount, p.pitchSum))
+    selectedPartIdx = scores.indexOf(Math.max(...scores))
   }
-  if (result.measures.length === 0) throw new ScoreFileError(NO_MIDI_NOTES)
+  let part: ParsedPart
+  try {
+    part = parseMidiPart(midi, selectedPartIdx, file.name)
+  } catch (err) {
+    // A track it could not follow is a file it could not read; don't show a raw exception
+    throw err instanceof ScoreFileError ? err : new ScoreFileError('MIDI 文件无法读取')
+  }
+  const several = parts.length > 1
   return {
+    ...part,
     file,
-    measures: result.measures,
-    keyStr: result.keyStr,
-    timeStr: result.timeStr,
-    tempoStr: result.tempoStr,
-    titleStr: titleOrFileName(result.titleStr, file.name),
-    xmlDoc: null,
-    partNames: ['自动'],
-    selectedPartIdx: 0,
-    matchedMyPart: false,
-    showPartSelector: false,
-    showAutoDetect: false,
+    partSource: several ? { kind: 'midi', midi } : null,
+    partNames: several ? names : ['自动'],
+    selectedPartIdx,
+    matchedMyPart: several && mine !== -1,
+    showPartSelector: several,
+    showAutoDetect: several && mine === -1,
   }
 }
 
@@ -344,7 +390,7 @@ async function loadAbcScore(file: File): Promise<LoadedScore> {
     timeStr: parsed.timeStr,
     tempoStr: parsed.tempoStr,
     titleStr: titleOrFileName(parsed.titleStr, file.name),
-    xmlDoc: null,
+    partSource: null,
     partNames: ['—'],
     selectedPartIdx: 0,
     matchedMyPart: false,

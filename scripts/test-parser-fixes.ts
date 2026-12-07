@@ -9,7 +9,7 @@ import { DOMParser } from 'linkedom'
 import midiPackage from '@tonejs/midi'
 import {
   parseXMLToNoteObjects, transposeNoteObjects, noteToMidi, semitoneToJianpu,
-  midiToJianpu, parseMetronomeTempo, splitDuration,
+  midiToJianpu, midiParts, decodeMidiText, parseMetronomeTempo, splitDuration,
 } from '../src/lib/parser'
 import { parseABC } from '../src/lib/abcParser'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
@@ -413,6 +413,39 @@ describe('MIDI: percussion is never the melody', () => {
   let message = ''
   try { midiToJianpu(onlyDrums) } catch (e) { message = (e as Error).message }
   assertEq('a file with only drums has no melody', message, '这个 MIDI 里没有可转换的音符（打击乐轨不算）')
+})
+
+describe('MIDI: track and title text', () => {
+  // @tonejs/midi hands over one character per byte, so these are the raw bytes of 中阮
+  assertEq('UTF-8 bytes read back as the name', decodeMidiText('\u00e4\u00b8\u00ad\u00e9\u0098\u00ae'), '中阮')
+  assertEq('GBK bytes read back as the name', decodeMidiText('\u00d6\u00d0\u00c8\u00ee'), '中阮')
+  assertEq('ASCII and already-decoded text stay', [decodeMidiText('Flute 1'), decodeMidiText('中阮')], ['Flute 1', '中阮'])
+  assertEq('bytes that are no encoding stay', decodeMidiText('\u00ff\u00fe'), '\u00ff\u00fe')
+  assertEq('traditional GBK (揚 has an ASCII trail byte) and a lone 笙 read back', [decodeMidiText('\u0093P\u00c7\u00d9'), decodeMidiText('\u00f3\u00cf')], ['揚琴', '笙'])
+  // Latin-1 names: as GBK they would become "Fl鹴e", "F黵 Elise", "Clarinette en Si b閙ol", "Introdu" + one Han character
+  assertEq('Latin-1 names are never read as GBK',
+    ['Fl\u00fbte', 'F\u00fcr Elise', 'Clarinette en Si b\u00e9mol', 'Introdu\u00e7\u00e3o', 'Kontraba\u00df'].map(decodeMidiText),
+    ['Fl\u00fbte', 'F\u00fcr Elise', 'Clarinette en Si b\u00e9mol', 'Introdu\u00e7\u00e3o', 'Kontraba\u00df'])
+  assertEq('a UTF-8 accented name reads back', decodeMidiText('Fl\u00c3\u00bbte'), 'Flûte')
+})
+
+describe('MIDI: reading a chosen track', () => {
+  const midi = new Midi()
+  const bass = midi.addTrack(); bass.name = 'Bass'
+  ;[48, 50, 52, 53].forEach((m, i) => bass.addNote({ midi: m, ticks: i * 480, durationTicks: 480 }))
+  const drums = midi.addTrack(); drums.channel = 9
+  drums.addNote({ midi: 36, ticks: 0, durationTicks: 120 })
+  midi.addTrack()   // empty
+  const lead = midi.addTrack(); lead.name = 'Lead'
+  ;[72, 74].forEach((m, i) => lead.addNote({ midi: m, ticks: i * 480, durationTicks: 480 }))
+  lead.addNote({ midi: 76, ticks: 960, durationTicks: 480 })
+
+  assertEq('parts are the pitched, non-empty tracks, with their track index', midiParts(midi).map(p => [p.trackIndex, p.name, p.noteCount]), [[0, 'Bass', 4], [3, 'Lead', 3]])
+  assertEq('no track given: the one with the most notes, as before', fmtAll(midiToJianpu(midi).measures), ['1,/q 2,/q 3,/q 4,/q'])
+  assertEq('a chosen track is read instead', fmtAll(midiToJianpu(midi, 3).measures), ["1'/q 2'/q 3'/q"])
+  let message = ''
+  try { midiToJianpu(midi, 1) } catch (e) { message = (e as Error).message }
+  assertEq('a drum track cannot be chosen', message, '这个 MIDI 里没有可转换的音符（打击乐轨不算）')
 })
 
 // ============================================================================

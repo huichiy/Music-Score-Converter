@@ -10,6 +10,7 @@ import midiPackage from '@tonejs/midi'
 import {
   parseXMLToNoteObjects, transposeNoteObjects, midiToJianpu, parseMetronomeTempo, pitchToJianpu,
 } from '../src/lib/parser'
+import { expandRepeats } from '../src/lib/playback'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
 // @tonejs/midi ships a CommonJS build, which Node only exposes through the default import
@@ -613,6 +614,29 @@ describe('Review: trailing rests stop at the bar, ties stop at silence', () => {
 })
 
 // ============================================================================
+// 18. Three endings from MusicXML play three passes
+// ============================================================================
+
+describe('18. MusicXML three endings: `:|` on each ending, or a shared "1, 2"', () => {
+  const w = (step: string) => noteXml(step, 5, 4, 'whole')
+  const end = (n: string, close: 'stop' | 'discontinue', back: boolean) =>
+    `<barline location="right"><ending number="${n}" type="${close}"/>${back ? '<repeat direction="backward"/>' : ''}</barline>`
+  const start = (n: string) => `<barline location="left"><ending number="${n}" type="start"/></barline>`
+  const order = (ms: Measure[]) => expandRepeats(ms).map(e => e.measureIdx)
+
+  const eachClosed = parseXml(`<measure number="1">${attrs()}<barline location="left"><repeat direction="forward"/></barline>${w('C')}</measure>
+    <measure number="2">${start('1')}${w('D')}${end('1', 'stop', true)}</measure>
+    <measure number="3">${start('2')}${w('E')}${end('2', 'stop', true)}</measure>
+    <measure number="4">${start('3')}${w('F')}${end('3', 'discontinue', false)}</measure>
+    <measure number="5">${w('G')}</measure>`)
+  assertEq('a backward repeat on {1} and {2}: three passes', order(eachClosed), [0, 1, 0, 2, 0, 3, 4])
+
+  const shared = parseXml(`<measure number="1">${attrs()}<barline location="left"><repeat direction="forward"/></barline>${w('C')}</measure>
+    <measure number="2">${start('1, 2')}${w('D')}${end('1, 2', 'stop', true)}</measure>
+    <measure number="3">${start('3')}${w('F')}${end('3', 'discontinue', false)}</measure>
+    <measure number="4">${w('G')}</measure>`)
+  assertEq('ending "1, 2" then "3": the shared ending plays twice, then the third', order(shared), [0, 1, 0, 1, 0, 2, 3])
+})
 
 console.log(`\n${'='.repeat(50)}`)
 console.log(`Results: ${pass} passed, ${fail} failed`)
