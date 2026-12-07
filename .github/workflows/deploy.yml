@@ -27,6 +27,9 @@ jobs:
 
       - run: npm ci
 
+      # A failing unit test stops the deploy: nothing else runs them before main goes live.
+      - run: npm run test
+
       - run: npm run build
         env:
           # Cloudflare Worker that fronts our Gemini key. Set this secret in
