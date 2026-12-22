@@ -868,7 +868,7 @@ export function parseFromText(
   }
 
   // A tuplet slot and a pending `(` belong to the next note, however it is written
-  const takePendings = (note: NoteObject, isRest: boolean) => {
+  const takeTupletSlot = (note: NoteObject) => {
     if (pendingTupletRemaining > 0) {
       note.tuplet = pendingTupletN
       if (pendingTupletFirst) {
@@ -877,13 +877,13 @@ export function parseFromText(
       }
       pendingTupletRemaining--
     }
-    if (!isRest) {
-      for (const arc of arcs) {
-        if (arc.start) continue
-        arc.start = note
-        note.slurStart = true
-        startsOn.set(note, (startsOn.get(note) ?? 0) + 1)
-      }
+  }
+  const startArcs = (note: NoteObject) => {
+    for (const arc of arcs) {
+      if (arc.start) continue
+      arc.start = note
+      note.slurStart = true
+      startsOn.set(note, (startsOn.get(note) ?? 0) + 1)
     }
   }
 
@@ -991,7 +991,8 @@ export function parseFromText(
 
     const note = emptyNote(deg, oct, acc, type, dot, isRest)
     if (chordNotes && chordNotes.length > 0) note.chordNotes = chordNotes
-    takePendings(note, isRest)
+    takeTupletSlot(note)
+    if (!isRest) startArcs(note)
     // Every note inside the arc counts, a rest before its first pitched note too: ( 0 1 1 ) is three
     for (const arc of arcs) {
       arc.digits++
@@ -1185,61 +1186,66 @@ export function parseFromText(
 
     if (!current) current = freshMeasure()
 
-    // Extension token (standalone dashes)
+    // Extension token (standalone dashes). One beat per dash joins the note or rest before it,
+    // unless that note cannot hold them: it belongs to a tuplet group that is already full (the
+    // tuplet factor would shrink the dash's beat too), or no note values spell the joined length
+    // (a dotted 32nd plus a beat). Then the dashes are a piece of their own, without a tuplet
     if (/^-+$/.test(tok)) {
-      let extraBeats = 0
       if (lastNote) {
-        // Extend the previous note or rest by one beat per dash
+        const fullTuplet = (n: NoteObject) => !!n.tuplet && pendingTupletRemaining === 0
         const headIdx = current.indexOf(longRun[0])
-        if (longRun.length > 1 && longRun[longRun.length - 1] === lastNote && headIdx >= 0
-          && current.length === headIdx + longRun.length) {
-          // Take the pieces back into one note, then cut the longer total up again below
-          const total = longRun.reduce((sum, n) => sum + durationBeats(n.type, n.dot), 0)
-          current.length = headIdx + 1
-          positions.length -= longRun.length - 1
-          const merged = beatsToType(Math.min(total, 4))
-          longRun[0].type = merged.type
-          longRun[0].dot = merged.dot
-          lastNote = longRun[0]
-          lastNotePos = { measureIdx: measures.length, noteIdx: headIdx }
-          extraBeats = total - durationBeats(merged.type, merged.dot)
-        }
-        const curBeats = durationBeats(lastNote.type, lastNote.dot) + extraBeats
-        const newBeats = curBeats + tok.length
+        // The dash lands after the pieces of a long note: they are taken back into one note and
+        // the longer total is cut up again. Not into a full tuplet group: its tail is outside it
+        const inRun = longRun.length > 1 && longRun[longRun.length - 1] === lastNote && headIdx >= 0
+          && current.length === headIdx + longRun.length && !fullTuplet(longRun[0])
+        const held = (inRun ? longRun : [lastNote]).reduce((sum, n) => sum + durationBeats(n.type, n.dot), 0)
+        const newBeats = held + tok.length
         // A dotted quarter plus a dash is 2.5 beats, which no one value spells: a half note and
         // an eighth tied on, not a half note that lost the eighth
-        const long = longNoteValues(newBeats) ?? unspellableValues(newBeats)
-        const { type, dot } = long ? long[0] : beatsToType(newBeats)
-        const from = lastNote
-        lastNote.type = type
-        lastNote.dot = dot
-        // Extend last note's text range to include this extension
-        if (lastNotePos) {
-          const lastPos = positions[positions.length - 1]
-          if (lastPos && lastPos.measureIdx === lastNotePos.measureIdx && lastPos.noteIdx === lastNotePos.noteIdx) {
-            lastPos.end = end
+        const values = longNoteValues(newBeats) ?? unspellableValues(newBeats) ?? [beatsToType(newBeats)]
+        const spelled = values.reduce((sum, v) => sum + durationBeats(v.type, v.dot), 0)
+        if (!fullTuplet(lastNote) && Math.abs(spelled - newBeats) < 1e-6) {
+          if (inRun) {
+            current.length = headIdx + 1
+            positions.length -= longRun.length - 1
+            lastNote = longRun[0]
+            lastNotePos = { measureIdx: measures.length, noteIdx: headIdx }
           }
+          const from: NoteObject = lastNote
+          from.type = values[0].type
+          from.dot = values[0].dot
+          // Extend last note's text range to include this extension
+          if (lastNotePos) {
+            const lastPos = positions[positions.length - 1]
+            if (lastPos && lastPos.measureIdx === lastNotePos.measureIdx && lastPos.noteIdx === lastNotePos.noteIdx) {
+              lastPos.end = end
+            }
+          }
+          if (values.length > 1) appendTail(from, values.slice(1), start, end)
+          continue
         }
-        if (long && long.length > 1) appendTail(from, long.slice(1), start, end)
-      } else {
-        // Dash(es) at measure start = tie continuation of the previous measure's
-        // last pitched note, one beat per dash
-        const src = lastRealNote
-        const long = longNoteValues(tok.length)
-        const { type, dot } = long ? long[0] : beatsToType(tok.length)
-        const note = emptyNote(src?.degree ?? 1, src?.octave ?? 0, src?.accidental ?? '', type, dot, false)
-        note.tie = true
-        // It is a note like any other: it fills a tuplet slot and takes a pending `(`
-        takePendings(note, false)
-        const measureIdx = measures.length
-        const noteIdx = current.length
-        current.push(note)
-        lastNote = note
-        lastRealNote = note
-        lastNotePos = { measureIdx, noteIdx }
-        positions.push({ measureIdx, noteIdx, start, end })
-        if (long && long.length > 1) appendTail(note, long.slice(1), start, end)
       }
+
+      // The dashes are a note of their own, one beat per dash: at a measure start the tie
+      // continuation of the previous measure's last pitched note; after a note that cannot
+      // hold them, its continuation (after a rest, more rest)
+      const src = lastNote ?? lastRealNote
+      const rest = !!lastNote?.rest
+      const long = longNoteValues(tok.length)
+      const { type, dot } = long ? long[0] : beatsToType(tok.length)
+      const note = emptyNote(rest ? 0 : src?.degree ?? 1, src?.octave ?? 0, src?.accidental ?? '', type, dot, rest)
+      note.tie = !rest
+      // At a measure start it is a note like any other: it fills a tuplet slot
+      if (!lastNote) takeTupletSlot(note)
+      if (!rest) startArcs(note)
+      const measureIdx = measures.length
+      const noteIdx = current.length
+      current.push(note)
+      lastNote = note
+      if (!rest) lastRealNote = note
+      lastNotePos = { measureIdx, noteIdx }
+      positions.push({ measureIdx, noteIdx, start, end })
+      if (long && long.length > 1) appendTail(note, long.slice(1), start, end)
       continue
     }
 

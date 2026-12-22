@@ -161,10 +161,6 @@ function generateScore(seed: number): Generated {
     // .scratch/roundtrip-invariant/issues/03: a chain across a barline: its first short link after the
     // barline is struck again (a link of whole beats is written as dashes and kept)
     if (head.tie && (!inBar || !digit) && beats % 1 !== 0) return true
-    // .scratch/roundtrip-invariant/issues/04: a dash after a tuplet note changes the bar's length
-    if (digit?.tuplet && inBar && beats % 1 === 0) return true
-    // .scratch/roundtrip-invariant/issues/05: a dash after a dotted 32nd shortens the bar by a 64th
-    if (digit?.type === '32nd' && digit.dot && inBar && beats % 1 === 0) return true
     // .scratch/roundtrip-invariant/issues/06: a tie after a note no longer than its grace note holds the
     // grace note's pitch in playback; the dash joins them into one note, which plays right
     if (head.graceNote && noteBeats(head) <= GRACE_BEATS && inBar && beats % 1 === 0) return true

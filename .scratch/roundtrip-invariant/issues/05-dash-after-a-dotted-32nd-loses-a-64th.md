@@ -14,8 +14,12 @@ Found by the property test (2026-12-07). Rare in real music, but a bar that chan
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `5./// -`-shaped scores keep their bar length after 应用; a unit test in `scripts/test-audit2-editor.ts`
-- [ ] The `issues/05` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`
-- [ ] `npm run test` and `npm run build` pass
+- [x] `5./// -`-shaped scores keep their bar length after 应用; a unit test in `scripts/test-audit2-editor.ts`
+- [x] The `issues/05` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`
+- [x] `npm run test` and `npm run build` pass
+
+## Comments
+
+2026-12-23: A standalone dash after a note whose joined length no values spell (`5./// -`) is now its own one-beat tie continuation. The serializer is unchanged. Deep check: 200000 scores pass.

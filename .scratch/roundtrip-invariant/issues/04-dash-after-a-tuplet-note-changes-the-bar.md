@@ -14,9 +14,13 @@ after:  one dotted quarter inside the triplet, 1 beat; the bar is 1/3 beat short
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `~3:1 5/ -`-shaped scores keep their bar length and playback after 应用; a unit test in `scripts/test-audit2-editor.ts`
-- [ ] The `issues/04` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`
-- [ ] A typed `~3:1 5/ -` still reads the way `docs/JIANPU_FORMAT.md` says, or the doc says what it now means
-- [ ] `npm run test` and `npm run build` pass
+- [x] `~3:1 5/ -`-shaped scores keep their bar length and playback after 应用; a unit test in `scripts/test-audit2-editor.ts`
+- [x] The `issues/04` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`
+- [x] A typed `~3:1 5/ -` still reads the way `docs/JIANPU_FORMAT.md` says, or the doc says what it now means
+- [x] `npm run test` and `npm run build` pass
+
+## Comments
+
+2026-12-23: A standalone dash after a finished tuplet group is now its own one-beat piece (a tie continuation, or a rest), so the bar keeps its length. A typed `~3:1 5/ -` now reads as 1/3 + 1 beats; the doc says so. Deep check: 200000 scores pass.

@@ -846,6 +846,63 @@ describe('Tie chains adding up to x.75 beats stay one note', () => {
   assertEq('a link naming another chord is not joined', [scoreArcs(other).ties.size, bodyOf(other)], [1, '| ( 5:3 5:3/ ) 5:1// 1- 1// ||'])
 })
 
+describe('A dash a note cannot hold is its own piece (roundtrip-invariant/04, 05)', () => {
+  const five = (p: Partial<NoteObject> = {}) => note({ degree: 5, ...p })
+  const press = (m: Measure[]) => parseFromText(serializeToText(m, 'C', '4/4', '', ''), 'C', '4/4', '', '').measures
+  const sounds = (m: Measure[]) => buildPlaybackEvents(expandRepeats(m), m, 'C', '4/4').map(e => [+e.startBeat.toFixed(6), +e.durBeats.toFixed(6), e.midi])
+  const lens = (m: Measure[]) => m.map(x => +(x as MeasureArray).reduce((s, n) => s + noteBeats(n), 0).toFixed(6))
+  // [start, length] of the events only, rounded like `sounds`
+  const times = (m: Measure[]) => sounds(m).map(e => [e[0], e[1]])
+  const r = (x: number) => +x.toFixed(6)
+
+  const model = (name: string, m: Measure[], text: string | null) => {
+    if (text !== null) assertEq(`${name}: text`, bodyOf(m), text)
+    let back = m
+    for (let i = 1; i <= 3; i++) {
+      back = press(back)
+      assertEq(`${name}: same sound and bar length (应用 #${i})`, [sounds(back), lens(back)], [sounds(m), lens(m)])
+    }
+  }
+  const tail = () => [note({ degree: 1, type: 'half' })]
+  model('~3:1 5/ ⌒ quarter', [measure([five({ type: 'eighth', tuplet: 3, tupletLen: 1 }), five({ tie: true }), ...tail()])], '| ~3:1 5/ - 1- ||')
+  model('~3:1 5 ⌒ quarter', [measure([five({ tuplet: 3, tupletLen: 1 }), five({ tie: true }), ...tail()])], '| ~3:1 5 - 1- ||')
+  const d32 = () => five({ type: '32nd', dot: true })
+  const next = () => [note({ degree: 1 }), note({ degree: 2 })]
+  model('5./// ⌒ quarter', [measure([d32(), five({ tie: true }), ...next()])], '| 5./// - 1 2 ||')
+  model('5/ ⌒ 5./// ⌒ quarter', [measure([five({ type: 'eighth' }), five({ type: '32nd', dot: true, tie: true }), five({ tie: true }), ...next()])], '| ( 5/ 5./// ) - 1 2 ||')
+  assertEq('5./// ⌒ quarter: the next note starts at 1.1875', times(press([measure([d32(), five({ tie: true }), ...next()])]))[1][0], 1.1875)
+
+  const typed = (name: string, text: string, len: number, events: number[][]) => {
+    const m = ms(text)
+    assertEq(`${text}: ${name}: bar length`, lens(m), [r(len)])
+    assertEq(`${text}: ${name}: attacks`, times(m), events.map(e => e.map(r)))
+    assertEq(`${text}: …and after 应用`, [sounds(press(m)), lens(press(m))], [sounds(m), lens(m)])
+    // Cursor sync: every note has its own position, and a dash piece's is its dash
+    const p = parse(text)
+    const notes = p.measures.flatMap(x => isMeasure(x) ? x.slice() : [])
+    assertEq(`${text}: one position per note, ties on their dashes`,
+      [p.positions.length, ...p.positions.filter((_, i) => notes[i].tie).map(x => /-$/.test(text.slice(x.start, x.end)))],
+      [notes.length, ...notes.filter(n => n.tie).map(() => true)])
+  }
+  const t = 1 / 3
+  typed('3 sounds 1/3 + 1', '| ~3 1/ 2/ 3/ - 5 5 |', 4, [[0, t], [t, t], [2 * t, t + 1], [2, 1], [3, 1]])
+  typed('3 sounds 1/3 + 2', '| ~3 1/ 2/ 3/ -- 5 |', 4, [[0, t], [t, t], [2 * t, t + 2], [3, 1]])
+  typed('a rest goes on as a rest', '| ~3 1/ 2/ 0/ - 5 5 |', 4, [[0, t], [t, t], [2, 1], [3, 1]])
+  typed('three X hits', '| ~3 X/ X/ X/ - 5 5 |', 4, [[0, t], [t, t], [2 * t, t + 1], [2, 1], [3, 1]])
+  assertEq('…all three are X', sounds(ms('| ~3 X/ X/ X/ - 5 5 |')).filter(e => e[2] === null).length, 3)
+  typed('a dotted 32nd rest', '| 0./// - 5 |', 2.1875, [[1.1875, 1]])
+  assertEq('the new piece is a tie without a tuplet, on the dash', (() => {
+    const text = '| ~3 1/ 2/ 3/ - |'
+    const p = parse(text)
+    const n = (p.measures[0] as MeasureArray)[3]
+    const pos = p.positions[3]
+    return [n.degree, n.tie, n.tuplet ?? null, text.slice(pos.start, pos.end)]
+  })(), [3, true, null, '-'])
+  assertEq('inside an unfinished group the dash joins', (ms('| ~3:2 1 - 2 |')[0] as MeasureArray).map(n => [n.degree, n.type, n.tuplet]), [[1, 'half', 3], [2, 'quarter', 3]])
+  // A tuplet whole note with a tail of ties: a further dash lands on the tail, not on the tuplet note
+  typed('a long note in a finished group', '| ~3:1 1---- - |', 4 * 2 / 3 + 2, [[0, 4 * 2 / 3 + 2]])
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)
