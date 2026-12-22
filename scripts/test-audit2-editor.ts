@@ -912,6 +912,19 @@ describe('A dash a note cannot hold is its own piece (roundtrip-invariant/04, 05
     ['| 5./// -[>] 1 |', '| 5.///[>] - 1 ||'],
     ['| 1----[>] 2 |', '| 1---[>] - 2 ||'],
   ]) assertEq(`${text}: a mark after the dash belongs to the held note`, bodyOf(ms(text)), out)
+  // …also when the dash opens a bar and the held note is in an earlier one
+  for (const [text, out] of [
+    ['| 1--- | -[>] 5 |', '| 1---[>] | - 5 ||'],
+    ['| 1--- | -[2] 5 |', '| 1---[2] | - 5 ||'],
+    ['| 1---[.] | -[>] 5 |', '| 1---[>] | - 5 ||'],
+    ['| 1--- | ---- | -[>] 5 |', '| 1---[>] | ---- | - 5 ||'],
+  ]) assertEq(`${text}: a mark on a bar-start dash belongs to the held note`, bodyOf(ms(text)), out)
+  // Nothing to continue (start of the text, after a rest or a [N] block): no throw, and no
+  // mark lands on an earlier note
+  for (const text of ['-[>] 1', '| 5 0 0 0 | -[>] 1 |', '| 5 | [4] | -[>] 1 |', '| 5 | 0 | -[>] 1 |', '| 5 0 | -[>] 1 |']) {
+    const marked = ms(text).flatMap(m => Array.isArray(m) ? m : []).filter(n => n.articulation && !n.tie)
+    assertEq(`${text}: no earlier note is marked`, marked.length, 0)
+  }
 })
 
 describe('A tie chain across a barline stays one note (roundtrip-invariant/03)', () => {

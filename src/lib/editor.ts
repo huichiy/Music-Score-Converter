@@ -1125,11 +1125,16 @@ export function parseFromText(
     // because [2] [3] etc. would otherwise collide with multi-rest's [N] regex.
     // A bracket attached to a previous note (lastNote set) is always a modifier.
     if (tok.startsWith('[') && tok.endsWith(']') && lastNote) {
-      // After a dash that is a tie of its own (`~3 1/ 2/ 3/ -[>]`, `1----[>]`) it belongs to the
-      // note being held: a tie draws no marks, and the text would lose it on 应用
+      // After a dash that is a tie of its own (`~3 1/ 2/ 3/ -[>]`, `1----[>]`, `1--- | -[>]`)
+      // it belongs to the note being held, in this bar or an earlier one: a tie draws no marks,
+      // and the text would lose it on 应用. A rest or a [N] block (null) holds nothing
       let marked: NoteObject = lastNote
-      for (let i = (current?.length ?? 0) - 1; current && marked.tie && i >= 0; i--) {
-        if (!current[i].tie) marked = current[i]
+      if (marked.tie) {
+        const notes = [...measures, current!].flatMap(m => (Array.isArray(m) ? m : [null]))
+        let i = notes.length - 1
+        while (i >= 0 && notes[i]?.tie) i--
+        const held = notes[i]
+        if (held && !held.rest) marked = held
       }
       const inner = tok.slice(1, -1)
       if (SYM_TO_ARTIC[inner]) {
