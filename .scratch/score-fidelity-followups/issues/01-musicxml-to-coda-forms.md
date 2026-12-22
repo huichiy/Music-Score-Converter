@@ -9,7 +9,7 @@ Seen in the ticket 02 review of score fidelity (`.scratch/score-fidelity/issues/
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Decisions:
 - `classifyDirection` stays the one classifier and learns "To 𝄌" (and "to 𝄌") as `tocoda`. The parser does not test the text a second time.
@@ -17,8 +17,12 @@ Decisions:
 - The `<sound>` fallback reads `tocoda` → "To Coda" and `coda` → "Coda", in the same way as the attributes it already reads.
 - Printed words still win over `<sound>`, as now.
 
-- [ ] Parser test with one inline MusicXML file per form: `<sound tocoda>` alone, `<sound coda>` alone, "To" + `<coda/>`, "To 𝄌". Each gives the right `_direction`.
-- [ ] Words "To Coda" with a `<sound tocoda>` still read as To Coda (the MuseScore export), unchanged
-- [ ] Playback test: a D.S. al Coda file using `<sound tocoda>` plays the same measure order as `tests/fidelity_b_ds_al_coda.xml`
-- [ ] `docs/agents/parsers.md` (MusicXML directions) lists the forms
-- [ ] `npm run test` and `npm run build` pass
+- [x] Parser test with one inline MusicXML file per form: `<sound tocoda>` alone, `<sound coda>` alone, "To" + `<coda/>`, "To 𝄌". Each gives the right `_direction`.
+- [x] Words "To Coda" with a `<sound tocoda>` still read as To Coda (the MuseScore export), unchanged
+- [x] Playback test: a D.S. al Coda file using `<sound tocoda>` plays the same measure order as `tests/fidelity_b_ds_al_coda.xml`
+- [x] `docs/agents/parsers.md` (MusicXML directions) lists the forms
+- [x] `npm run test` and `npm run build` pass
+
+## Comments
+
+- 2026-12-23: all three forms are read. `classifyDirection` knows "To 𝄌", so the text editor writes `&tocoda` for it and playback takes the jump. The page still draws the printed words.

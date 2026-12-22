@@ -762,22 +762,32 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
     }
     if (!directionText) {
       // No printed words: the sign itself (a D.S. needs its Segno to jump to), then <sound>
-      if (directionNodes.some(d => d.getElementsByTagName('segno').length > 0)) directionText = 'Segno'
-      else if (directionNodes.some(d => d.getElementsByTagName('coda').length > 0)) directionText = 'Coda'
+      const has = (d: Element, tag: string) => d.getElementsByTagName(tag).length > 0
+      // "To" and a <coda/> sign in one <direction> is To Coda, not the Coda itself
+      const isToCoda = (d: Element) => has(d, 'coda')
+        && Array.from(d.getElementsByTagName('words')).some(w => w.textContent!.trim().toLowerCase() === 'to')
+      if (directionNodes.some(d => has(d, 'segno'))) directionText = 'Segno'
+      else if (directionNodes.some(isToCoda)) directionText = 'To Coda'
+      else if (directionNodes.some(d => has(d, 'coda'))) directionText = 'Coda'
       else {
         const given = (sound: Element, name: string) => {
           const v = sound.getAttribute(name)?.trim()
           return !!v && v !== 'no'
         }
-        for (const sound of Array.from(measures[i].getElementsByTagName('sound'))) {
+        const sounds = Array.from(measures[i].getElementsByTagName('sound')).filter(sound => {
           const owner = sound.parentNode as Element | null
-          if (owner?.tagName === 'direction' && !directionNodes.includes(owner)) continue
+          return owner?.tagName !== 'direction' || directionNodes.includes(owner)
+        })
+        for (const sound of sounds) {
           if (sound.getAttribute('dacapo') === 'yes') directionText = 'D.C.'
           else if (given(sound, 'dalsegno')) directionText = 'D.S.'
           else if (given(sound, 'fine')) directionText = 'Fine'
           else if (given(sound, 'segno')) directionText = 'Segno'
           if (directionText) break
         }
+        // Only when none of those is on the bar, so they read as they always have
+        if (!directionText && sounds.some(sound => given(sound, 'tocoda'))) directionText = 'To Coda'
+        if (!directionText && sounds.some(sound => given(sound, 'coda'))) directionText = 'Coda'
       }
     }
     measureNotes._direction = directionText

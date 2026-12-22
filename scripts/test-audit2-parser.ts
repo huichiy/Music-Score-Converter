@@ -5,12 +5,15 @@
 // Uses linkedom (devDependency, tests only — never bundled) to parse inline MusicXML,
 // and @tonejs/midi to build MIDI fixtures.
 
+import { readFileSync } from 'node:fs'
 import { DOMParser } from 'linkedom'
 import midiPackage from '@tonejs/midi'
 import {
   parseXMLToNoteObjects, transposeNoteObjects, midiToJianpu, parseMetronomeTempo, pitchToJianpu,
 } from '../src/lib/parser'
 import { expandRepeats } from '../src/lib/playback'
+import { classifyDirection } from '../src/lib/directions'
+import { serializeToText } from '../src/lib/editor'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
 // @tonejs/midi ships a CommonJS build, which Node only exposes through the default import
@@ -401,6 +404,49 @@ describe('7. direction signs: words, <segno/>, <coda/>, <sound>', () => {
   const otherStaff = parseXml(`<measure number="1">${attrs()}<direction><direction-type><words>x</words></direction-type><staff>2</staff><sound dacapo="yes"/></direction>
     ${noteXml('C', 5, 4, 'whole', '<staff>1</staff>')}<backup><duration>4</duration></backup>${noteXml('C', 3, 4, 'whole', '<staff>2</staff>')}</measure>`)[0]
   assertEq('a <sound> inside another staff\'s direction is ignored', otherStaff._direction, '')
+})
+
+describe('7b. To Coda written as a sound, a sign or the glyph', () => {
+  const dirOf = (inner: string) => parseXml(`<measure number="1">${attrs()}${inner}${noteXml('C', 5, 4, 'whole')}</measure>`)[0]._direction ?? ''
+  const read = (inner: string) => [dirOf(inner), classifyDirection(dirOf(inner))]
+  const direction = (types: string, rest = '') => `<direction>${types ? `<direction-type>${types}</direction-type>` : ''}${rest}</direction>`
+  const words = (w: string) => `<words>${w}</words>`
+  const toSign = direction(`${words('To')}</direction-type><direction-type><coda/>`)
+
+  assertEq('<sound tocoda> alone', read('<sound tocoda="coda1"/>'), ['To Coda', 'tocoda'])
+  assertEq('<sound tocoda> in a direction', read(direction(words('rit.'), '<sound tocoda="coda1"/>')), ['To Coda', 'tocoda'])
+  assertEq('<sound coda> alone', read('<sound coda="coda1"/>'), ['Coda', 'coda'])
+  assertEq('"To" + <coda/>', read(toSign), ['To Coda', 'tocoda'])
+  assertEq('"To 𝄌" is kept as printed', read(direction(words('To 𝄌'))), ['To 𝄌', 'tocoda'])
+  assertEq('"to 𝄌" too', classifyDirection('to 𝄌'), 'tocoda')
+
+  assertEq('words "To Coda" with <sound tocoda> (MuseScore)', read(direction(words('To Coda'), '<sound tocoda="coda1"/>')), ['To Coda', 'tocoda'])
+  assertEq('a lone <coda/> is still the Coda', read(direction('<coda/>')), ['Coda', 'coda'])
+  assertEq('"To" with no sign is no direction', read(direction(words('To'))), ['', null])
+  assertEq('"To" and a <coda/> in two directions: the sign alone', read(direction(words('To')) + direction('<coda/>')), ['Coda', 'coda'])
+  assertEq('a <coda/> written for another staff is ignored', read(direction(words('To')) + direction('<coda/>', '<staff>2</staff>')), ['', null])
+
+  // Mixed bars: what already read correctly still wins
+  assertEq('D.S. words beat "To" + <coda/>, whichever comes first',
+    [dirOf(toSign + direction(words('D.S.'))), dirOf(direction(words('D.S.')) + toSign)], ['D.S.', 'D.S.'])
+  assertEq('D.S. words beat a <coda/>', dirOf(direction('<coda/>') + direction(words('D.S. al Coda'))), 'D.S. al Coda')
+  assertEq('<segno/> beats "To" + <coda/>', dirOf(toSign + direction('<segno/>')), 'Segno')
+  assertEq('<sound dalsegno> beats an earlier <sound tocoda>', dirOf('<sound tocoda="c"/><sound dalsegno="s"/>'), 'D.S.')
+  assertEq('<sound tocoda> beats <sound coda>', dirOf('<sound coda="c"/><sound tocoda="c"/>'), 'To Coda')
+  assertEq('tocoda="no" is nothing', dirOf('<sound tocoda="no" coda="no"/>'), '')
+
+  assertEq('the text editor writes &tocoda for "To 𝄌"',
+    serializeToText(parseXml(`<measure number="1">${attrs()}${direction(words('To 𝄌'))}${noteXml('C', 5, 4, 'whole')}</measure>`), 'C', '4/4', '', '').includes('&tocoda'), true)
+
+  // Playback: the D.S. al Coda fixture with its To Coda rewritten
+  const fixture = readFileSync(new URL('../tests/fidelity_b_ds_al_coda.xml', import.meta.url), 'utf8')
+  const printed = '<direction placement="above"><direction-type><words>To Coda</words></direction-type></direction>'
+  const orderWith = (toCoda: string) =>
+    expandRepeats(parseXMLToNoteObjects(new DOMParser().parseFromString(fixture.replace(printed, toCoda), 'text/xml') as unknown as Document))
+      .map(e => e.measureIdx)
+  assertEq('the fixture still has the To Coda this rewrites', fixture.includes(printed), true)
+  for (const [label, toCoda] of [['<sound tocoda>', '<sound tocoda="coda1"/>'], ['"To" + <coda/>', toSign], ['"To 𝄌"', direction(words('To 𝄌'))]])
+    assertEq(`${label} plays like the printed words`, orderWith(toCoda), [0, 1, 2, 3, 4, 1, 2, 3, 5, 6])
 })
 
 // ============================================================================
