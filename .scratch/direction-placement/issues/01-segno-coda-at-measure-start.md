@@ -30,4 +30,4 @@ Decisions:
 
 ## Comments
 
-- 2026-12-23: done. Signs are drawn by `renderSign` and placed by `placeSign` (`renderer.ts`; see `docs/agents/renderer.md`, Direction marks). Checked with headless Playwright (Chrome): light, dark, PNG export. Where a sign cannot be lifted over a slur or tuplet bracket (volta, or first line under the header), it moves right inside the bar; if the arc or brackets fill the bar it overlaps them.
+- 2026-12-23: done. Signs are drawn by `renderSign` and placed by `signRise` (`renderer.ts`; see `docs/agents/renderer.md`, Direction marks). Checked with headless Playwright (Chrome): light, dark, PNG export. The sign always stays at the bar's start; under a volta line, or under the header on the first line, a slur crosses the foot of the sign (no room for both).

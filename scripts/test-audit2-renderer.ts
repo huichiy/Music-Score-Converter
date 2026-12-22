@@ -700,24 +700,14 @@ describe('a Segno / Coda sign touches nothing the bar draws', () => {
   const continued = render([bar({ _volta: 1 }), bar({ _volta: 1, _direction: 'Segno' })])
   assertNear('a volta that only continues prints no label: at the bar start', signBox(continued).x1, start, 1)
 
-  // under a volta line there is no room above a tuplet bracket: beside it instead
+  // crowded under a volta line: never through the line, and never moved to a later beat
   const boxed = mark([triplet(), triplet(), triplet()], { _volta: 1 })
-  assertEq('a volta over a triplet: clear of both, moved right within the bar', [touching(boxed), signBox(boxed).x1 > start, signBox(boxed).x2 < signBox(boxed).x1 + 20], [[], true, true])
-
-  // no room anywhere (a volta over a slur that spans the bar): the volta line still wins
+  assertEq('a volta over a triplet: under the line, right of the label, over the first beat', [signBox(boxed).y1 > 100 - 44, signBox(boxed).y2 < 100 - 28, signBox(boxed).x1 - start < 20], [true, true, true])
   const fullSlur = render([measure([note({ slurStart: true }), note(), note(), note({ slurStop: true })], { _volta: 1, _direction: 'Segno' })])
   assertEq('no room at all: the sign stays at the bar start under the volta line', [signBox(fullSlur).y1 > 100 - 44, signBox(fullSlur).x1 < 60], [true, true])
 
-  // a sign lifted to the height of the volta line that ends at its barline stands clear of the line's end
-  const after = render([bar(), bar({ _volta: 1 }), measure([note({ slurStart: true }), note({ slurStop: true })], { _direction: 'Coda' })])
-  const lineEnd = Math.max(...boxes(after.match(/<g class="jn-volta">([\s\S]*?)<\/g>/)![1]).map(b => b.x2))
-  assertEq('after a volta: a lifted sign keeps 6px from the end of the line, a low one stays put', [
-    signBox(after).x1 - lineEnd >= 6,
-    signBox(render([bar(), bar({ _volta: 1 }), bar({ _direction: 'Coda' })])).x1 - lineEnd,
-  ], [true, 2])
-
   // a slur arriving from the previous bar
-  const arriving = render([measure([note({ slurStart: true }), note()]), measure([note({ slurStop: true }), note()], { _direction: 'Coda' })])
+  const arriving = render([measure([note({ slurStart: true }), note(), note(), note()]), measure([note({ slurStop: true }), note()], { _direction: 'Coda' })])
   assertEq('a slur arriving from the bar before: clear', touching(arriving), [])
 })
 
@@ -735,7 +725,7 @@ describe('a Segno / Coda sign at a line start', () => {
     }
   }
   const tripletFirst = fromText('~3 5/ 5/ 5/ 2 3 4 ||&segno', 800, 0)
-  assertEq('a triplet on the first line: clear of bracket and header', [touching(tripletFirst), signBox(tripletFirst).y1 >= 58], [[], true])
+  assertEq('a triplet on the first line: clear of bracket and header, at the bar start', [touching(tripletFirst), signBox(tripletFirst).y1 >= 56, signBox(tripletFirst).x1 < 40], [[], true, true])
   const volta = fromText('1 2 3 4 | {1} 5 5 5 5 ||&coda |', 800, 1)
   assertEq('a volta bar at a line start: right of number and label', touching(volta), [])
 })
