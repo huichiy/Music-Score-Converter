@@ -1046,12 +1046,18 @@ export function parseFromText(
     // because [2] [3] etc. would otherwise collide with multi-rest's [N] regex.
     // A bracket attached to a previous note (lastNote set) is always a modifier.
     if (tok.startsWith('[') && tok.endsWith(']') && lastNote) {
+      // After a dash that is a tie of its own (`~3 1/ 2/ 3/ -[>]`, `1----[>]`) it belongs to the
+      // note being held: a tie draws no marks, and the text would lose it on 应用
+      let marked: NoteObject = lastNote
+      for (let i = (current?.length ?? 0) - 1; current && marked.tie && i >= 0; i--) {
+        if (!current[i].tie) marked = current[i]
+      }
       const inner = tok.slice(1, -1)
       if (SYM_TO_ARTIC[inner]) {
-        lastNote.articulation = SYM_TO_ARTIC[inner]
+        marked.articulation = SYM_TO_ARTIC[inner]
       } else {
         const g = parseGraceNoteText(inner)
-        if (g) lastNote.graceNote = g
+        if (g) marked.graceNote = g
       }
       // Extend last note's position range to include this bracket modifier
       if (lastNotePos) {
@@ -1192,7 +1198,8 @@ export function parseFromText(
     // (a dotted 32nd plus a beat). Then the dashes are a piece of their own, without a tuplet
     if (/^-+$/.test(tok)) {
       if (lastNote) {
-        const fullTuplet = (n: NoteObject) => !!n.tuplet && pendingTupletRemaining === 0
+        // A `~N` already written for the next group (`3/ ~3 -`) means the one before it is over
+        const fullTuplet = (n: NoteObject) => !!n.tuplet && (pendingTupletRemaining === 0 || pendingTupletFirst)
         const headIdx = current.indexOf(longRun[0])
         // The dash lands after the pieces of a long note: they are taken back into one note and
         // the longer total is cut up again. Not into a full tuplet group: its tail is outside it

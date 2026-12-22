@@ -901,6 +901,17 @@ describe('A dash a note cannot hold is its own piece (roundtrip-invariant/04, 05
   assertEq('inside an unfinished group the dash joins', (ms('| ~3:2 1 - 2 |')[0] as MeasureArray).map(n => [n.degree, n.type, n.tuplet]), [[1, 'half', 3], [2, 'quarter', 3]])
   // A tuplet whole note with a tail of ties: a further dash lands on the tail, not on the tuplet note
   typed('a long note in a finished group', '| ~3:1 1---- - |', 4 * 2 / 3 + 2, [[0, 4 * 2 / 3 + 2]])
+  // The next group's marker is already written: the group before it is over, and a dash takes no slot
+  typed('a dash after the next marker', '| ~3 1/ 2/ 3/ ~3 - 4/ 5/ 6/ |', 3, [[0, t], [t, t], [2 * t, t + 1], [2, t], [2 + t, t], [2 + 2 * t, t]])
+  typed('a slur closing on the dash', '| ( ~3 1/ 2/ 3/ - ) 5 |', 3, [[0, t], [t, t], [2 * t, t + 1], [2, 1]])
+  assertEq('…stays one slur', scoreArcs(ms('| ( ~3 1/ 2/ 3/ - ) 5 |')).slurs.size, 1)
+  // A tie draws no marks and the text writes none for it, so a mark there would be lost on 应用
+  for (const [text, out] of [
+    ['| ~3 1/ 2/ 3/ -[>] 5 |', '| ~3 1/ 2/ 3/[>] - 5 ||'],
+    ['| ~3 1/ 2/ 3/ -[2] 5 |', '| ~3 1/ 2/ 3/[2] - 5 ||'],
+    ['| 5./// -[>] 1 |', '| 5.///[>] - 1 ||'],
+    ['| 1----[>] 2 |', '| 1---[>] - 2 ||'],
+  ]) assertEq(`${text}: a mark after the dash belongs to the held note`, bodyOf(ms(text)), out)
 })
 
 // ============================================================================
