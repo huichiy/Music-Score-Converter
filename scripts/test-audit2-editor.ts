@@ -945,6 +945,43 @@ describe('A tie chain across a barline stays one note (roundtrip-invariant/03)',
   const dashBar = [measure([five({ type: 'eighth' }), e()]), measure([tie({ type: 'whole' })]), measure([e(), one()])]
   held('a middle bar of dashes only', dashBar, '| ( 5 | ---- | 5/ ) 1 ||')
 
+  // Links that fill their part of a later bar with whole beats are dashes and need no digit, so the
+  // arc is free for the bar that does
+  const dottedQ = (p: Partial<NoteObject> = {}) => tie({ dot: true, ...p })
+  held('a middle bar of two dotted quarters (6/8)', [
+    measure([one({ dot: true }), five({ dot: true })]), measure([dottedQ(), dottedQ()]), measure([dottedQ(), one({ dot: true })]),
+  ], '| 1. ( 5. | --- | 5. ) 1. ||')
+  held('short links in three bars, the middle one whole', [
+    measure([five({ type: 'eighth' }), e()]), measure([e(), e()]), measure([e(), one()]),
+  ], '| ( 5 | - | 5/ ) 1 ||')
+  held('a middle bar of five beats', [
+    measure([five({ type: 'eighth' })]), measure([dottedQ(), dottedQ(), tie({ type: 'half' })]), measure([e(), one()]),
+  ], '| ( 5/ | - ---- | 5/ ) 1 ||')
+  // With no other bar to take the arc it stays here: `( 5 | - 5 )` would read as a tie, not a slur
+  const bowed = [measure([five({ slurStart: true })]), measure([e(), e(), five({ slurStop: true })])]
+  assertEq('a slur past a bar of whole beats: text', bodyOf(bowed), '| ( ( 5 | 5 ) 5 ) ||')
+  assertEq('…two attacks', sounds(press(bowed)).map(x => x[0]), [0, 2])
+  // A slur that ends inside a bar of dashes: on its last link kept, before it left out like any
+  // slur that ends between a tie's notes; the text has no lone bracket
+  const slurTo = (a: Partial<NoteObject>, b: Partial<NoteObject>) => [
+    measure([one({ slurStart: true }), five({ type: 'eighth' }), e()]), measure([e(a), e(b), one()]),
+  ]
+  held('a slur to the last link of a bar of dashes', slurTo({}, { slurStop: true }), '| ( 1 ( 5/ 5/ ) | - ) 1 ||')
+  held('a slur to its first link', slurTo({ slurStop: true }, {}), '| 1 ( 5/ 5/ ) | - 1 ||')
+
+  // A held note no value spells together with its links, when the links are whole beats: the
+  // reader keeps the dash as a piece of its own
+  held('a dotted 32nd held for a beat', [
+    measure([five({ type: '32nd', dot: true }), e(), e()]), measure([e(), one()]),
+  ], '| ( 5./// - | 5/ ) 1 ||')
+  held('the same total inside one bar', [
+    measure([five(), e(), e(), tie({ type: '32nd', dot: true }), one()]),
+  ], '| ( 5 5./// ) - 1 ||')
+  const triplet = (p: Partial<NoteObject>) => note({ type: 'eighth', tuplet: 3, ...p })
+  held('the last note of a triplet held for a beat', [
+    measure([triplet({ degree: 1 }), triplet({ degree: 2 }), triplet({ degree: 5 }), e(), e()]), measure([e(), one()]),
+  ], '| ~3 1/ 2/ ( 5/ - | 5/ ) 1 ||')
+
   const chord = [{ degree: 3, octave: 0, accidental: '' as const }]
   const marked = [
     measure([one(), one(), five({ type: 'half', dot: false, chordNotes: chord, articulation: 'accent' }), e()]),
@@ -980,6 +1017,7 @@ describe('A tie chain across a barline stays one note (roundtrip-invariant/03)',
     assertEq(`${name}: bar lengths and every start stay`, [lens(back), sounds(m).every(x => starts.includes(x[0]))], [lens(m), true])
   }
   exact('two later bars with digits', [measure([five({ type: 'quarter', dot: true })]), measure([tie({ dot: true })]), measure([tie({ dot: true }), one()])])
+  exact('a triplet note held for 1.5 beats', [measure([triplet({ degree: 1 }), triplet({ degree: 2 }), triplet({ degree: 5 }), e(), tie()]), measure([e(), one()])])
   exact('a 0.625-beat held part', [measure([one(), five({ type: '32nd' }), e()]), measure([e(), one()])])
 })
 

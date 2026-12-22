@@ -230,17 +230,18 @@ type TieValue = { type: NoteObject['type']; dot: boolean }
  * Two things the text form cannot say are settled here. A chain `5/ 5/ 5/` has no arc that
  * joins three notes (that is a slur), so the tie notes right after an arc's continuation in its
  * bar (its run) are written inside that continuation: as one longer value when the run adds up
- * to one, else as a value and whole-beat dashes that the reader re-spells exactly
+ * to one, else as a value and whole-beat dashes, the same length for the reader
  * (`( 5/ | 5// ) -` is 1.25 beats). When the chain has a link in the held note's bar and goes on
  * in a later one, the held note is written with its bar's run the same way (`( 5/ --- | 5/ )`,
  * the reader counts no dash as a note of the arc) and the arc goes to the later bar's run, folded
- * from its barline (`( 5 | 5. )`). A run no value and dashes can spell (a 32nd fraction such as
- * 0.625 beats, a tuplet), and a digit needed in a second later bar, are left to `serializeNote`,
- * which strikes those notes again at their own lengths: every bar and every start stays exact. And
- * the model holds one arc at a time, so a
- * slur that begins or ends BETWEEN a tie's two notes cannot nest with the tie's arc: the tie is
- * written and that slur is left out (the known limit). A slur that runs through both notes,
- * starts on the first or ends on the last nests cleanly and is kept.
+ * from its barline (`( 5 | 5. )`). A bar of the chain whose links add up to whole beats is written
+ * as dashes when another bar takes the arc (`( 5. | --- | 5. )`). A run no value and dashes can
+ * spell (a 32nd fraction such as 0.625 beats, a tuplet), and a digit needed in a second later bar,
+ * are left to `serializeNote`, which strikes those notes again at their own lengths: every bar and
+ * every start stays exact. And the model holds one arc at a time, so a slur that begins or ends
+ * BETWEEN a tie's two notes cannot nest with the tie's arc: the tie is written and that slur is
+ * left out (the known limit). A slur that runs through both notes, starts on the first or ends on
+ * the last nests cleanly and is kept.
  */
 function writableArcs(measures: Measure[]) {
   const { slurs, textTies: ties } = scoreArcs(measures)
@@ -268,50 +269,62 @@ function writableArcs(measures: Measure[]) {
     for (let i = bar.indexOf(start) + 1; i < bar.length && isPitchedTie(bar[i]) && sameTiePitch(head, bar[i]); i++) run.push(bar[i])
     return run
   }
-  // Writes a run as its first note with a longer value and whole-beat dashes, if it can (runValue)
-  const fold = (run: NoteObject[]) => {
-    const spelled = run.length > 1 ? runValue(run) : null
+  // Writes a run as its first note with a longer value and whole-beat dashes, when it has a spelling
+  const fold = (run: NoteObject[], spelled = run.length > 1 ? runValue(run) : null) => {
     if (!spelled) return false
     for (const n of run.slice(1)) folded.add(n)
     foldedValue.set(run[0], spelled.value)
     if (spelled.dashes > 0) dashesAfter.set(run[0], spelled.dashes)
     return true
   }
+  // A slur's end on the run's last note is written after the note the run is written as. A slur
+  // with an end between the two notes is left out (below)
+  const spans = (first: NoteObject, rep: NoteObject, end: NoteObject) => {
+    if (end !== rep) tieEndOf.set(rep, end)
+    written.push([order.get(first)!, order.get(end)!])
+  }
   for (const [from, to] of ties) {
     // A link further down a chain is part of its head's run
     if (tieEnds.has(from)) continue
-    // A run is collected inside one bar, so a chain that has a link in the held note's bar and goes
-    // on in a later one would leave that later link out of the arc, struck again. `later` is that
-    // link: the first one outside the held note's bar
     const headBar = barOf.get(from)!
-    let later = to
-    while (barOf.get(later) === headBar && ties.has(later)) later = ties.get(later)!
+    // The chain's later bars, each with its first link no dash writes and its links from the barline
+    const bars: Array<{ link: NoteObject; run: NoteObject[] }> = []
+    const seen = new Set([headBar])
+    for (let link: NoteObject | undefined = to; link; link = ties.get(link)) {
+      const bar = barOf.get(link)!
+      if (seen.has(bar)) continue
+      seen.add(bar)
+      const run = isPitchedTie(bar[0]) && sameTiePitch(from, bar[0]) ? runFrom(bar[0], from) : []
+      bars.push({ link, run: run.includes(link) ? run : [link] })
+    }
+    // The arc goes to one bar: the first whose links do not add up to whole beats, else the first
+    // with a link no dash writes. Another bar of whole beats is written as dashes, which need no arc
+    const ownLink = barOf.get(to) === headBar
+    const target = bars.find(b => !wholeBeats(b.run)) ?? (ownLink ? undefined : bars[0])
+    for (const { run } of bars) {
+      if (run !== target?.run && wholeBeats(run) && fold(run)) spans(run[0], run[0], run[run.length - 1])
+    }
 
     // The note the arc's second digit is written at
     let rep = to
     let run: NoteObject[] | null = null
-    if (barOf.get(to) === headBar && barOf.get(later) !== headBar) {
-      // The held note takes its own bar's links, and the arc goes from it to the later bar
+    if (target && !ownLink) rep = target.link
+    else if (target) {
+      // The held note has links in its own bar too: it takes them, and the arc goes to the later bar
       const headRun = runFrom(from, from)
-      if (headRun[headRun.length - 1] === headBar[headBar.length - 1] && fold(headRun)) {
-        rep = later
+      if (headRun[headRun.length - 1] === headBar[headBar.length - 1] && fold(headRun, heldValue(headRun))) {
+        rep = target.link
         // The later bar's links fold from its barline on (`- 5/` = `5.`), when they can
-        const opening = barOf.get(later)![0]
-        if (isPitchedTie(opening) && sameTiePitch(from, opening)) {
-          const whole = runFrom(opening, from)
-          if (whole.includes(later) && fold(whole)) { rep = opening; run = whole }
-        }
+        if (fold(target.run)) { rep = target.run[0]; run = target.run }
       }
     }
     if (!run) {
       run = runFrom(rep, from)
       if (!fold(run)) run = [rep]
     }
-    const end = run[run.length - 1]
     tieOpens.add(from)
     tieHeads.set(rep, from)
-    if (end !== rep) tieEndOf.set(rep, end)
-    written.push([order.get(from)!, order.get(end)!])
+    spans(from, rep, run[run.length - 1])
   }
 
   // A slur crosses a tie's arc when one of its ends falls between the tie's notes
@@ -329,10 +342,11 @@ function writableArcs(measures: Measure[]) {
 }
 
 /**
- * A run of tied notes (no tuplets) as one continuation: one value when its total is one; else a
- * value under a beat (a quarter for a whole number) and whole-beat dashes, which the reader adds
- * up and re-spells (longNoteValues / unspellableValues). null when that reading would not come
- * back to the same total: the run's notes are then written one by one.
+ * A run of tied notes (no tuplets) as one value when its total is one; else a value under a beat
+ * (a quarter for a whole number) and whole-beat dashes. The reader adds the dashes to the value and
+ * re-spells the total, or keeps them as a piece of their own when no values spell it (`5./// -`):
+ * the same length either way. null when the part under a beat is no value (0.625): the run's notes
+ * are then written one by one.
  */
 function runValue(run: NoteObject[]): { value: TieValue; dashes: number } | null {
   if (run.some(n => tupletFactor(n.tuplet) !== 1)) return null
@@ -343,9 +357,25 @@ function runValue(run: NoteObject[]): { value: TieValue; dashes: number } | null
   const value: TieValue = total - whole < 1e-6 ? { type: 'quarter', dot: false } : beatsToType(total - whole)
   const dashes = Math.round(total - durationBeats(value.type, value.dot))
   if (dashes < 1 || Math.abs(durationBeats(value.type, value.dot) + dashes - total) > 1e-6) return null
-  const read = longNoteValues(total) ?? unspellableValues(total) ?? [beatsToType(total)]
-  if (Math.abs(read.reduce((s, v) => s + durationBeats(v.type, v.dot), 0) - total) > 1e-6) return null
   return { value, dashes }
+}
+
+/** How many beats a run of tied notes lasts when dashes can write all of it, else 0 */
+function wholeBeats(run: NoteObject[]): number {
+  if (run.some(n => tupletFactor(n.tuplet) !== 1)) return 0
+  const total = run.reduce((s, n) => s + durationBeats(n.type, n.dot), 0)
+  return Math.abs(total - Math.round(total)) < 1e-6 ? Math.round(total) : 0
+}
+
+/**
+ * A held note with the links of its bar (runValue). The last note of a tuplet group keeps its own
+ * value and takes whole-beat links as dashes, which the reader leaves outside the full group
+ */
+function heldValue(run: NoteObject[]): { value: TieValue; dashes: number } | null {
+  const [head, ...links] = run
+  if (tupletFactor(head.tuplet) === 1) return runValue(run)
+  const dashes = wholeBeats(links)
+  return dashes > 0 ? { value: { type: head.type, dot: head.dot }, dashes } : null
 }
 
 export function serializeToText(

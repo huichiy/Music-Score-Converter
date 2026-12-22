@@ -24,3 +24,5 @@ Also `| … ( 5/ 5/ ) | - 5/ …`: a whole-beat link at the bar start is kept (w
 ## Comments
 
 2026-12-23: A held note now takes its own bar's links (`( 5/ --- | 5/ )`) and the arc goes to the later bar, so both shapes sound once. What one arc cannot say (digits needed in a second later bar; a held part that is not one value plus whole beats) is a known limit, JIANPU_FORMAT.md 跨小节的延音链, left out of the property test by `beyondText`. Deep check: the failures left at 200000 scores are ticket 06 (grace-noted 32nd in playback).
+
+2026-12-23 (review): Three shapes the exclusion hid can be said and now sound once: a middle bar whose links add up to whole beats (`5. | 5. 5. | 5.` → `( 5. | --- | 5. )`), a dotted 32nd held for whole beats, and the last note of a triplet held for whole beats. `beyondText` is narrowed to what is left.

@@ -278,11 +278,11 @@ function addSlurs(measures: Measure[], rnd: () => number) {
 }
 
 // Known limit (JIANPU_FORMAT.md, 已知限制, 跨小节的延音链): the text has one arc for a held note, so a
-// chain of ties can put a digit in only one bar after the held note's. A link needs a digit when a
-// dash cannot write it: not a whole number of beats, or in a tuplet. Left out: a chain with digits
-// needed in two later bars; and a chain with one needed both in the held note's bar and in a later
-// one, when the held note's bar part cannot be one value plus whole-beat dashes (a tuplet, or a
-// 32nd remainder such as 0.625 beats)
+// chain of ties can put a digit in only one bar after the held note's. A bar needs a digit when
+// dashes cannot write its links: they do not add up to whole beats, or one is in a tuplet. Left
+// out: a chain with two later bars that need one; and a chain with one, and a link in the held
+// note's bar that no dash writes, when the held note and its bar's links are not one value plus
+// whole-beat dashes (0.625 beats; a tuplet, unless only the held note is in it and whole beats follow)
 function beyondText(measures: Measure[]): boolean {
   type Link = { n: NoteObject; bar: number }
   const chains: Link[][] = []
@@ -295,18 +295,18 @@ function beyondText(measures: Measure[]): boolean {
       else chains.push(chain = [{ n, bar }])
     }
   })
-  const needsDigit = (n: NoteObject) => !!n.tuplet || noteBeats(n) % 1 !== 0
-  // One value, or a value and dashes the reader adds together: never from a dotted 32nd (5./// -)
-  const spellable = (beats: number) => beats % 1 === 0 || VALUES.some((x) => x.beats === beats) ||
-    (beats % 0.125 === 0 && VALUES.some((x) => x.beats === beats % 1))
+  const inTuplet = (links: Link[]) => links.some((l) => !!l.n.tuplet)
+  const beatsOf = (links: Link[]) => links.reduce((s, l) => s + noteBeats(l.n), 0)
+  const spellable = (beats: number) => beats % 1 === 0 || VALUES.some((x) => x.beats === beats || x.beats === beats % 1)
+  const dashes = (links: Link[]) => !inTuplet(links) && beatsOf(links) % 1 === 0
   return chains.some(([head, ...links]) => {
-    const later = new Set(links.filter((l) => l.bar !== head.bar && needsDigit(l.n)).map((l) => l.bar))
-    if (later.size === 0) return false
-    if (later.size > 1) return true
-    const own = links.filter((l) => l.bar === head.bar)
-    if (!own.some((l) => needsDigit(l.n))) return false
-    const part = [head, ...own]
-    return part.some((l) => !!l.n.tuplet) || !spellable(part.reduce((s, l) => s + noteBeats(l.n), 0))
+    const inBar = (bar: number) => links.filter((l) => l.bar === bar)
+    const later = [...new Set(links.map((l) => l.bar))].filter((bar) => bar !== head.bar && !dashes(inBar(bar)))
+    if (later.length === 0) return false
+    if (later.length > 1) return true
+    const own = inBar(head.bar)
+    if (dashes(own)) return false
+    return inTuplet([head, ...own]) || !spellable(beatsOf([head, ...own]))
   })
 }
 
