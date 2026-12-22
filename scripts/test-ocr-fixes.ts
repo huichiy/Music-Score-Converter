@@ -217,6 +217,18 @@ describe('mergeOcrResults accumulates crops', () => {
   eq('headerless previous + headerless next', mergeOcrResults('| 1 2 3 4 ||', '| 5 6 7 1 ||'), '| 1 2 3 4 ||\n| 5 6 7 1 ||')
   eq('headerless previous picks up the next crop\'s Key', mergeOcrResults('| 1 2 3 4 ||', 'Key: G   Time: 3/4\n| 5 6 7 |'), 'Key: G   Time: 3/4\n| 1 2 3 4 ||\n| 5 6 7 |')
 
+  // A tag with no notes after it ends the bar before; appending must not hand it to the next crop
+  const next = '| 5 6 7 1 ||'
+  eq('a trailing tag is written on the barline', mergeOcrResults('| 1 2 3 4 | &fine', next), '| 1 2 3 4 | ||&fine\n' + next)
+  eq('…on its own line, with a barline behind it', mergeOcrResults('| 1 2 3 4 |\n&ds |', next), '| 1 2 3 4 |\n||&ds |\n' + next)
+  for (const t of ['| 1 2 3 4 | &fine', '| 1 2 3 4 | &fine ||', '| 1 2 3 4 :| &fine', '| 1 2 3 4 ||&ds &fine', '| 1 2 3 4 | &dc &fine']) {
+    const bars = parseFromText(mergeOcrResults(t, next)).measures as MeasureArray[]
+    eq(`${JSON.stringify(t)} + next crop: Fine stays on bar 1`, bars.map(m => m._direction), ['Fine', ''])
+  }
+  for (const t of ['| 1 2 3 4 &fine', '| &fine 1 2 3 4', '| 1 2 3 4 | &mf', '| 1 2 3 4 |: &fine', '| 1 2 3 4 | &constructor']) {
+    eq(`${JSON.stringify(t)} stays as typed`, mergeOcrResults(t, next), `${t}\n${next}`)
+  }
+
   // The merged text is one parseable score with no stray header text in the body
   const parsed = parseFromText(mergeOcrResults(a, b))
   eq('both crops parse: 4 measures', parsed.measures.length, 4)

@@ -686,6 +686,20 @@ function directionTagEnd(text: string, from: number): number {
   return m && directionOfTag(m[1]) ? from + m[0].length : from
 }
 
+// Direction tags at the very end with no notes after them: a barline, then tags, then at most a
+// plain barline. `|:` is not one of those barlines: it opens the bar the tag is in. A tag glued
+// to `||` or `:|` already is the barline form
+const TRAILING_TAG_RE = /(\|(?:&[a-z]+)?\s*(?:&[a-z]+\s*)*)(?<!\|\||:\|)&([a-z]+)(\s*\|\|?)?$/
+
+/**
+ * `| 1 2 | &fine` → `| 1 2 | ||&fine`: at the end of a text such a tag belongs to the bar before,
+ * but with more notes after it (a next OCR crop) to the bar after. The barline form keeps it.
+ */
+export function keepTrailingTag(body: string): string {
+  return body.replace(TRAILING_TAG_RE, (all, before: string, word: string, after = '') =>
+    directionOfTag(word) ? `${before}||&${word}${after}` : all)
+}
+
 function tokenize(text: string, offset: number = 0): TokenWithPos[] {
   const tokens: TokenWithPos[] = []
   const push = (tok: string, start: number, end: number) => tokens.push({ tok, start: start + offset, end: end + offset })

@@ -1,5 +1,6 @@
 // Shared helpers used by every adapter.
 
+import { keepTrailingTag } from '../editor'
 import { HEADER_LINE_RE, parseHeaderLine, type HeaderFields } from '../textHeader'
 
 /** Convert a File/Blob to a base64 string (no data: prefix). */
@@ -270,7 +271,8 @@ const STARTS_WITH_BARLINE_RE = /^(?:\|\|?|\|:|:\|)/
  *
  * A crop that ends mid-bar (the model left off the closing barline) followed by
  * one that starts without an opening barline would fuse into ONE bar — line
- * breaks mean nothing to the parser — so a ` |` closes the first.
+ * breaks mean nothing to the parser — so a ` |` closes the first. A direction tag
+ * after the last barline of `prev` is rewritten onto a barline (`keepTrailingTag`).
  */
 export function mergeOcrResults(prev: string | null | undefined, next: string): string {
   if (!prev || !prev.trim()) return next
@@ -287,9 +289,10 @@ export function mergeOcrResults(prev: string | null | undefined, next: string): 
     .map(f => `${f[0].toUpperCase()}${f.slice(1)}: ${extra[f]}`)
   if (missing.length > 0) header.push(missing.join('   '))
 
-  const joined = a.body && !ENDS_WITH_BARLINE_RE.test(a.body) && !STARTS_WITH_BARLINE_RE.test(b.body)
-    ? `${a.body} |`
-    : a.body
+  const before = keepTrailingTag(a.body)
+  const joined = before && !ENDS_WITH_BARLINE_RE.test(before) && !STARTS_WITH_BARLINE_RE.test(b.body)
+    ? `${before} |`
+    : before
   const body = [joined, b.body].filter(Boolean).join('\n')
   return [...header, body].join('\n')
 }
