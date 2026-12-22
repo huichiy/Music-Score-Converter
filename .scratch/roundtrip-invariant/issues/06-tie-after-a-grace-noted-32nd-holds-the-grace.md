@@ -13,9 +13,13 @@ After the text editor's 应用 the dash joins the two into one 1.125-beat note, 
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A tie after a 32nd with a grace note holds the main note's pitch; a test in `scripts/test-playback-fixes.ts`
-- [ ] The `issues/06` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`
-- [ ] `docs/agents/playback.md` says how a grace note on a very short note is timed
-- [ ] `npm run test` and `npm run build` pass
+- [x] A tie after a 32nd with a grace note holds the main note's pitch; a test in `scripts/test-playback-fixes.ts`
+- [x] The `issues/06` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`
+- [x] `docs/agents/playback.md` says how a grace note on a very short note is timed
+- [x] `npm run test` and `npm run build` pass
+
+## Comments
+
+- 2026-12-23: fixed in `buildPlaybackEvents`. It now remembers the main note and chord voices last struck and ends them where the tie continuation ends, instead of searching for events that end at that beat. The `issues/06` line was the last one in `knownBug`, so the function is gone; 200000 scores pass.

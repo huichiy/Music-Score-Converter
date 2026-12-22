@@ -8,10 +8,10 @@
 //                             ROUNDTRIP_SEED=<seed> ROUNDTRIP_SCORES=1 npx tsx scripts/test-roundtrip-property.ts
 //   ROUNDTRIP_PRESSES=5       press 应用 up to five times on scores whose text is respelled (see `respelled`)
 // What the text form cannot keep is left out of the generator, each case named beside its exclusion:
-// the known limits in docs/JIANPU_FORMAT.md (已知限制), and the open bugs in `knownBug`.
+// the known limits in docs/JIANPU_FORMAT.md (已知限制).
 
 import { serializeToText, parseFromText } from '../src/lib/editor'
-import { expandRepeats, buildPlaybackEvents, GRACE_BEATS } from '../src/lib/playback'
+import { expandRepeats, buildPlaybackEvents } from '../src/lib/playback'
 import { classifyDirection } from '../src/lib/directions'
 import { barBeatsOf } from '../src/lib/meter'
 import { noteBeats } from '../src/lib/duration'
@@ -152,18 +152,6 @@ function generateScore(seed: number): Generated {
     return rest > -1e-9 && (rest % 0.125 < 1e-9 || rest >= 0.1875 - 1e-9)
   }
   const canContinue = (head: NoteObject | null): head is NoteObject => !!head && !head.rest && head.degree !== 0
-  // Ties that hit an open bug on main, each left out until its ticket is fixed (then delete its line).
-  // `digit`: the note in this bar that the ties ending it so far continue (null when those ties
-  // start the bar); `inBar`: the tie is not the bar's first note. A whole-beat tie in its
-  // bar is written `-` and joins the note before it.
-  const knownBug = (beats: number, digit: NoteObject | null, inBar: boolean): boolean => {
-    const head = prev!
-    // .scratch/roundtrip-invariant/issues/06: a tie after a note no longer than its grace note holds the
-    // grace note's pitch in playback; the dash joins them into one note, which plays right
-    if (head.graceNote && noteBeats(head) <= GRACE_BEATS && inBar && beats % 1 === 0) return true
-    return false
-  }
-
   const count = int(1, 10)
   for (let mi = 0; mi < count; mi++) {
     // A run of silent bars as a [N] block
@@ -213,13 +201,9 @@ function generateScore(seed: number): Generated {
           left -= tuplet.beats
           continue
         }
-        // The note that the ties ending this bar so far continue
-        let k = m.length - 1
-        while (k >= 0 && m[k].tie) k--
-        const digit = k >= 0 ? m[k] : null
         // Known limit (JIANPU_FORMAT.md, 已知限制, 连续的短延音): a tie chain out of a tuplet is struck again
         const tieValues = canContinue(prev) && !(prev.tie && prevInTuplet)
-          ? TIE_VALUES.filter((x) => fits(x.beats, left) && !knownBug(x.beats, digit, m.length > 0))
+          ? TIE_VALUES.filter((x) => fits(x.beats, left))
           : []
         const tie = tieValues.length > 0 && chance(0.2)
         const value = pick(tie ? tieValues : VALUES.filter((x) => fits(x.beats, left)))

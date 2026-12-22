@@ -373,6 +373,36 @@ describe('8. nearestNoteStart: a note that sounds twice seeks to the closer occu
   assertEq('grace + main are one occurrence', [nearestNoteStart(gEv, 0, 0, 0), nearestNoteStart(gEv, 0, 0, 1.2)], [0, 1])
 })
 
+describe('9. A tie after a very short grace-noted note holds the main pitch (roundtrip-invariant/06)', () => {
+  const r6 = (x: number) => Math.round(x * 1e6) / 1e6
+  const timed = (ms: Measure[]) => build(ms).map((e) => [r6(e.startBeat), r6(e.durBeats), e.midi])
+  const graceNote = { degree: 2, octave: 2, accidental: '#' as const }   // #2'' = 87; 3 = 64
+  const short = (p: Partial<NoteObject> = {}) => note({ degree: 3, type: '32nd', graceNote, ...p })
+  const held = (p: Partial<NoteObject> = {}) => note({ degree: 3, tie: true, ...p })
+
+  assertEq('3///[#2\'\'] ⌒ 3: the grace, then 3 to the end of the continuation',
+    timed([measure([short(), held()])]), [[0, 0.125, 87], [0.125, 1, 64]])
+  assertEq('a chord note under the 3 is held with it',
+    timed([measure([short({ chordNotes: [{ degree: 1, octave: 0, accidental: '' }] }), held()])]),
+    [[0, 0.125, 87], [0.125, 1, 64], [0.125, 1, 60]])
+  assertEq('two continuations, across a barline: held to the end of the last one',
+    timed([measure([short(), held()]), measure([held()])]), [[0, 0.125, 87], [0.125, 2, 64]])
+  assertEq('untied 3///[2] keeps its timing',
+    timed([measure([short({ graceNote: { degree: 2, octave: 0, accidental: '' } })])]), [[0, 0.125, 62], [0.125, 0.01, 64]])
+  // Both end before the main note even starts (0.125): it keeps the shortest length, never a negative one
+  assertEq('a continuation that ends inside the grace note leaves a positive length',
+    timed([measure([short({ tuplet: 9 }), held({ type: '32nd', tuplet: 9 })])]).map((e) => e[1]), [0.125, 0.097222])
+
+  // Nothing is left to lengthen after silence
+  const struck = [[0, 1, 64]]
+  const first = () => measure([note({ degree: 3 })])
+  assertEq('tie after a rest lengthens nothing',
+    timed([measure([note({ degree: 3 }), note({ degree: 0, rest: true }), held()])]), struck)
+  assertEq('tie after a silent bar lengthens nothing',
+    timed([first(), measure([note({ degree: 0, rest: true, type: 'whole' })]), measure([held()])]), struck)
+  assertEq('tie after a [N] block lengthens nothing', timed([first(), { _multiRest: 2 }, measure([held()])]), struck)
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)

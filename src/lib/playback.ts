@@ -211,6 +211,9 @@ export function buildPlaybackEvents(
   const origIdxMap = computeOrigIdxMap(measures)
   const events: PlaybackEvent[] = []
   let beat = 0
+  // The main note and chord voices last struck: what a tie continuation lengthens.
+  // Never the grace note. Silence empties it.
+  let held: PlaybackEvent[] = []
 
   const keyOf: string[] = []
   const barBeatsAt: number[] = []
@@ -233,7 +236,9 @@ export function buildPlaybackEvents(
 
     // Multi-measure rest: silence for N measures at the current meter
     if (!Array.isArray(m)) {
-      beat += ((m as MultiRestBlock)._multiRest || 0) * barBeats
+      const silent = ((m as MultiRestBlock)._multiRest || 0) * barBeats
+      if (silent > 0) held = []
+      beat += silent
       continue
     }
 
@@ -244,6 +249,7 @@ export function buildPlaybackEvents(
     // draws it as such) — advance one bar rather than a literal whole note.
     // A partially filled measure is NOT padded: written durations only.
     if (arr.length === 1 && arr[0].rest && arr[0].type === 'whole') {
+      held = []
       beat += barBeats
       continue
     }
@@ -254,24 +260,27 @@ export function buildPlaybackEvents(
 
       // Rest: silence, but time still moves
       if (noteObj.rest) {
+        held = []
         beat += dur
         continue
       }
 
-      // Tie continuation: lengthen whatever was still sounding at this instant
-      // (all voices of a chord, not just the melody) instead of re-attacking.
+      // Tie continuation: the note last struck (all voices of a chord, not just the
+      // melody) now ends where this continuation ends, instead of re-attacking. Set
+      // from its own start: after a grace note a very short main note ends past its
+      // written end, or can even start past the continuation's end (hence the floor).
       if (noteObj.tie) {
-        for (const ev of events) {
-          if (Math.abs(ev.startBeat + ev.durBeats - beat) < 1e-6) ev.durBeats += dur
-        }
         beat += dur
+        for (const ev of held) ev.durBeats = Math.max(0.01, beat - ev.startBeat)
         continue
       }
 
       // Unpitched percussion (X): a hit with no pitch. It has a length and
       // nothing else, so no grace note or chord notes are read off it.
       if (isUnpitched(noteObj)) {
-        events.push({ startBeat: beat, durBeats: dur, midi: null, measureIdx: origIdx, noteIdx: j })
+        const hit: PlaybackEvent = { startBeat: beat, durBeats: dur, midi: null, measureIdx: origIdx, noteIdx: j }
+        events.push(hit)
+        held = [hit]
         beat += dur
         continue
       }
@@ -293,6 +302,7 @@ export function buildPlaybackEvents(
         mainDur = Math.max(0.01, dur - GRACE_BEATS)
       }
 
+      const firstHeld = events.length
       events.push({
         startBeat: mainStart,
         durBeats: mainDur,
@@ -313,6 +323,7 @@ export function buildPlaybackEvents(
           })
         }
       }
+      held = events.slice(firstHeld)
 
       beat += dur
     }
