@@ -8,7 +8,7 @@ import {
 } from '../src/lib/editor'
 import { renderJianpuSVG } from '../src/lib/renderer'
 import { DOMParser } from 'linkedom'
-import { transposeNoteObjects, parseXMLToNoteObjects } from '../src/lib/parser'
+import { transposeNoteObjects, parseXMLToNoteObjects, splitDuration } from '../src/lib/parser'
 import { parseABC } from '../src/lib/abcParser'
 import { buildPlaybackEvents, expandRepeats } from '../src/lib/playback'
 import { noteBeats } from '../src/lib/duration'
@@ -795,6 +795,33 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   // On the page: a digit and an arc
   const svg = renderJianpuSVG(typed, 'C', '4/4', 'T', 1200, '', false)
   assertEq('typed (5/ | 5/) draws a tie arc', /class="jn-tie"/.test(svg), true)
+})
+
+describe('Tie chains adding up to x.75 beats stay one note', () => {
+  const tied = (p: Partial<NoteObject>) => note({ degree: 5, tie: true, ...p })
+  const five = () => note({ degree: 5 })
+  const press = (m: Measure[]) => parseFromText(serializeToText(m, 'C', '4/4', '', ''), 'C', '4/4', '', '').measures
+  const sounds = (m: Measure[]) => buildPlaybackEvents(expandRepeats(m), m, 'C', '4/4').map(e => [e.startBeat, e.durBeats, e.midi])
+  const lens = (m: Measure[]) => m.map(x => (x as MeasureArray).reduce((s, n) => s + noteBeats(n), 0))
+  const eighth = tied({ type: 'eighth' })
+  const sixteenth = tied({ type: '16th' })
+  const cases: Array<[string, NoteObject[], number]> = [
+    ['5 ⌒ 5/ ⌒ 5//', [five(), eighth, sixteenth], 1.75],
+    ['5 ⌒ 5 ⌒ 5/ ⌒ 5//', [five(), tied({}), eighth, sixteenth], 2.75],
+    ['5 ⌒ 5// ⌒ 5///', [five(), sixteenth, tied({ type: '32nd' })], 1.375],
+  ]
+  for (const [name, chain, beats] of cases) {
+    // The rest of the 4/4 bar, ending on a 32nd where the chain does
+    const left = 4 - beats
+    const filler = splitDuration(left).map(v => note({ degree: 1, ...v }))
+    const model = [measure([...chain, ...filler])]
+    let back: Measure[] = model
+    for (let i = 1; i <= 3; i++) {
+      back = press(back)
+      assertEq(`${name}: one attack of ${beats} beats (应用 #${i})`, sounds(back)[0], sounds(model)[0])
+      assertEq(`${name}: …same sound and bar length (应用 #${i})`, [sounds(back), lens(back)], [sounds(model), lens(model)])
+    }
+  }
 })
 
 // ============================================================================

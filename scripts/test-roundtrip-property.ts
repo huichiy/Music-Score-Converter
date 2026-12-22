@@ -149,13 +149,11 @@ function generateScore(seed: number): Generated {
   }
   const canContinue = (head: NoteObject | null): head is NoteObject => !!head && !head.rest && head.degree !== 0
   // Ties that hit an open bug on main, each left out until its ticket is fixed (then delete its line).
-  // `run`: the ties that end the bar so far; `digit`: the note in this bar they continue (null when
-  // the run starts the bar); `inBar`: the tie is not the bar's first note. A whole-beat tie in its
+  // `digit`: the note in this bar that the ties ending it so far continue (null when those ties
+  // start the bar); `inBar`: the tie is not the bar's first note. A whole-beat tie in its
   // bar is written `-` and joins the note before it.
-  const knownBug = (beats: number, run: number, digit: NoteObject | null, inBar: boolean): boolean => {
+  const knownBug = (beats: number, digit: NoteObject | null, inBar: boolean): boolean => {
     const head = prev!
-    // .scratch/roundtrip-invariant/issues/02: a chain in one bar adding up to x.75 beats is struck again
-    if (head.tie && inBar && (run + beats) % 1 === 0.75) return true
     // .scratch/roundtrip-invariant/issues/03: a chain across a barline: its first short link after the
     // barline is struck again (a link of whole beats is written as dashes and kept)
     if (head.tie && (!inBar || !digit) && beats % 1 !== 0) return true
@@ -218,14 +216,13 @@ function generateScore(seed: number): Generated {
           left -= tuplet.beats
           continue
         }
-        // The ties that end this bar so far: the run a further tie joins
-        let run = 0
+        // The note that the ties ending this bar so far continue
         let k = m.length - 1
-        for (; k >= 0 && m[k].tie; k--) run += noteBeats(m[k])
+        while (k >= 0 && m[k].tie) k--
         const digit = k >= 0 ? m[k] : null
         // Known limit (JIANPU_FORMAT.md, 已知限制, 连续的短延音): a tie chain out of a tuplet is struck again
         const tieValues = canContinue(prev) && !(prev.tie && prevInTuplet)
-          ? TIE_VALUES.filter((x) => fits(x.beats, left) && !knownBug(x.beats, run, digit, m.length > 0))
+          ? TIE_VALUES.filter((x) => fits(x.beats, left) && !knownBug(x.beats, digit, m.length > 0))
           : []
         const tie = tieValues.length > 0 && chance(0.2)
         const value = pick(tie ? tieValues : VALUES.filter((x) => fits(x.beats, left)))

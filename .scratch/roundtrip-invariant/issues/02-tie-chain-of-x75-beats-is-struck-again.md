@@ -16,9 +16,19 @@ The same bug shows on later presses: a tied note x.75 beats long in all is re-cu
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `( 5 5/ ) 5//`-shaped chains (0.75, 1.75, 0.375 beats in all) keep one attack after 应用; a unit test in `scripts/test-audit2-editor.ts`
-- [ ] The `issues/02` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`
-- [ ] Also run `ROUNDTRIP_PRESSES=5 ROUNDTRIP_SCORES=20000`; say in Comments what still fails and which ticket owns it
-- [ ] `npm run test` and `npm run build` pass
+- [x] `( 5 5/ ) 5//`-shaped chains (0.75, 1.75, 0.375 beats in all) keep one attack after 应用; a unit test in `scripts/test-audit2-editor.ts`
+- [x] The `issues/02` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`
+- [x] Also run `ROUNDTRIP_PRESSES=5 ROUNDTRIP_SCORES=20000`; say in Comments what still fails and which ticket owns it
+- [x] `npm run test` and `npm run build` pass
+
+## Comments
+
+2026-12-23: fixed. `beatsToType` looks up the exact value before rounding. 200000 random scores pass at one press. `ROUNDTRIP_PRESSES=5 ROUNDTRIP_SCORES=20000` still fails about 1040 scores (5%), each counted once by the first press that changes the music:
+
+- about 360: a dash after a dotted 32nd shortens the bar (05)
+- about 245: a dash after a tuplet note changes the bar (04)
+- 18: a tie after a grace-noted 32nd (06): a later press moves the grace note onto the longer piece
+- about 325: a tie run ending on a 32nd remainder, the known limit in `docs/JIANPU_FORMAT.md` (连续的短延音)
+- about 90, **no ticket yet**: a double-stop chain whose later link names the chord and whose first tie does not. `runValue` compares the run with its first tie, not with the note it continues, so the run is not folded. Example: `5:3` quarter ⌒ `5` eighth ⌒ `5:3` 16th is written `( 5:3 5:3/ ) 5:3//` and struck again on the first press. Random scores reach it on a later press, because the reader writes the chord on the pieces it cuts a long value into.

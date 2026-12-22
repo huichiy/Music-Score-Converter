@@ -523,7 +523,15 @@ function parseDurationSuffix(suffix: string): NoteValue & { tail?: NoteValue[] }
   return { type: 'quarter', dot: false }
 }
 
-function beatsToType(b: number): { type: NoteObject['type']; dot: boolean } {
+// Every written value up to a whole note
+const EXACT_VALUES: NoteValue[] = (['32nd', '16th', 'eighth', 'quarter', 'half', 'whole'] as const)
+  .flatMap(type => [{ type, dot: false }, { type, dot: true }])
+  .filter(v => durationBeats(v.type, v.dot) <= 4)
+
+/** The value that is exactly `b` beats; when none is, the nearest one */
+function beatsToType(b: number): NoteValue {
+  const exact = EXACT_VALUES.find(v => Math.abs(durationBeats(v.type, v.dot) - b) < 1e-6)
+  if (exact) return { ...exact }
   if (b >= 3.75) return { type: 'whole', dot: false }
   if (b >= 2.75) return { type: 'half', dot: true }
   if (b >= 1.75) return { type: 'half', dot: false }
