@@ -219,13 +219,23 @@ describe('mergeOcrResults accumulates crops', () => {
 
   // A tag with no notes after it ends the bar before; appending must not hand it to the next crop
   const next = '| 5 6 7 1 ||'
-  eq('a trailing tag is written on the barline', mergeOcrResults('| 1 2 3 4 | &fine', next), '| 1 2 3 4 | ||&fine\n' + next)
-  eq('…on its own line, with a barline behind it', mergeOcrResults('| 1 2 3 4 |\n&ds |', next), '| 1 2 3 4 |\n||&ds |\n' + next)
-  for (const t of ['| 1 2 3 4 | &fine', '| 1 2 3 4 | &fine ||', '| 1 2 3 4 :| &fine', '| 1 2 3 4 ||&ds &fine', '| 1 2 3 4 | &dc &fine']) {
+  eq('a trailing tag is written on the barline', mergeOcrResults('| 1 2 3 4 | &fine', next), '| 1 2 3 4 ||&fine\n' + next)
+  eq('…on its own line, with a barline behind it', mergeOcrResults('| 1 2 3 4 |\n&ds |', next), '| 1 2 3 4 ||&ds |\n' + next)
+  for (const t of ['| 1 2 3 4 | &fine', '| 1 2 3 4 |&fine', '| 1 2 3 4 | &fine ||', '| 1 2 3 4 :| &fine', '| 1 2 3 4 ||&ds &fine', '| 1 2 3 4 | &dc &fine', '| 1 2 3 4 |\n| &fine |']) {
     const bars = parseFromText(mergeOcrResults(t, next)).measures as MeasureArray[]
     eq(`${JSON.stringify(t)} + next crop: Fine stays on bar 1`, bars.map(m => m._direction), ['Fine', ''])
   }
-  for (const t of ['| 1 2 3 4 &fine', '| &fine 1 2 3 4', '| 1 2 3 4 | &mf', '| 1 2 3 4 |: &fine', '| 1 2 3 4 | &constructor']) {
+  // A `[N]` block's last rest takes the tag, as it does without a next crop
+  for (const t of ['| [4] | &fine', '| [4] |\n| &fine |']) {
+    const bars = parseFromText(mergeOcrResults(t, next)).measures as (MeasureArray & { _multiRest?: number })[]
+    eq(`${JSON.stringify(t)} + next crop: Fine on the block's last bar`, bars.map(m => m._multiRest ?? m._direction), [3, 'Fine', ''])
+  }
+  // A dynamic beside the tag is for the notes that come next
+  for (const t of ['| 1 2 3 4 | &mf &fine', '| 1 2 3 4 | &fine &mf']) {
+    const bars = parseFromText(mergeOcrResults(t, next)).measures as MeasureArray[]
+    eq(`${JSON.stringify(t)} + next crop: Fine on bar 1, mf on bar 2`, bars.map(m => [m._direction, m._dynamic]), [['Fine', ''], ['', 'mf']])
+  }
+  for (const t of ['| 1 2 3 4 ||&fine', '| 1 2 3 4 :|&fine |', '| 1 2 3 4 ||&fine\n&mf', '| 1 2 3 4 &fine', '| &fine 1 2 3 4', '| 1 2 3 4 | &mf', '| 1 2 3 4 |: &fine', '| 1 2 3 4 | &constructor']) {
     eq(`${JSON.stringify(t)} stays as typed`, mergeOcrResults(t, next), `${t}\n${next}`)
   }
 

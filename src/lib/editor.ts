@@ -686,18 +686,26 @@ function directionTagEnd(text: string, from: number): number {
   return m && directionOfTag(m[1]) ? from + m[0].length : from
 }
 
-// Direction tags at the very end with no notes after them: a barline, then tags, then at most a
-// plain barline. `|:` is not one of those barlines: it opens the bar the tag is in. A tag glued
-// to `||` or `:|` already is the barline form
-const TRAILING_TAG_RE = /(\|(?:&[a-z]+)?\s*(?:&[a-z]+\s*)*)(?<!\|\||:\|)&([a-z]+)(\s*\|\|?)?$/
+// Tags at the very end with no notes after them: the last barlines, the tags, then at most a plain
+// barline. `|:` is not one of those barlines: it opens the bar the tag is in
+const TRAILING_TAGS_RE = /(:\||\|\|?)([\s|]*)((?:&[a-z]+\s*)+)(\|\|?)?$/
 
 /**
- * `| 1 2 | &fine` → `| 1 2 | ||&fine`: at the end of a text such a tag belongs to the bar before,
- * but with more notes after it (a next OCR crop) to the bar after. The barline form keeps it.
+ * `| 1 2 | &fine` → `| 1 2 ||&fine`: at the end of a text such a tag belongs to the bar before,
+ * but with more notes after it (a next OCR crop) to the bar after. Glued to the barline that ends
+ * its bar it stays there, after a `[N]` block too; a dynamic beside it still waits for the next notes.
  */
 export function keepTrailingTag(body: string): string {
-  return body.replace(TRAILING_TAG_RE, (all, before: string, word: string, after = '') =>
-    directionOfTag(word) ? `${before}||&${word}${after}` : all)
+  return body.replace(TRAILING_TAGS_RE, (all, bar: string, gap: string, tags: string, after = '') => {
+    const words = tags.match(/&[a-z]+/g)!
+    const isDirection = (w: string) => !!directionOfTag(w.slice(1))
+    const directions = words.filter(isDirection)
+    // `||&fine` / `:|&fine` already is the barline form
+    const glued = bar !== '|' && gap === '' && isDirection(words[0]) ? 1 : 0
+    if (directions.length === glued) return all
+    const close = bar === ':|' ? ':|' : '||'
+    return [close + directions.join(' ||'), ...words.filter(w => !isDirection(w)), after].filter(Boolean).join(' ')
+  })
 }
 
 function tokenize(text: string, offset: number = 0): TokenWithPos[] {
