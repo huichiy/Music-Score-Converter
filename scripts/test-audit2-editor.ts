@@ -1070,6 +1070,12 @@ describe('Direction tags work anywhere in a bar', () => {
   assertEq('after [N], two tags', shape(ms('| [4] &fine &ds | 1 |')), ['[3]', '0 &D.S.', '1'])
   assertEq('after [N] and a barline, at the end of the text', shape(ms('| [4] | &fine')), ['[3]', '0 &Fine'])
   assertEq('positions around a split block', positionsAgree('| 1 | [4] &ds | 2 3 |'), true)
+  // No bar before the closing mark (start of the text): the tag waits for the first notes
+  assertEq('a tag then :| before any note', shape(ms('&fine :| 1 2 3 4 |')), ['1234 &Fine'])
+  assertEq('…then ||&tag: the later one wins', shape(ms('&ds ||&fine 1 2 3 4 |')), ['1234 &Fine'])
+  assertEq('||&tag before any note', shape(ms('||&segno 1 2 3 4 |')), ['1234 &Segno'])
+  assertEq(':|&tag before any note', shape(ms(':|&segno 1 2 3 4 |')), ['1234 &Segno'])
+  assertEq('…the repeat start written with it stays', shape(ms('|: &segno :| 1 2 3 4 |')), ['1234 |: &Segno'])
   const typed = ms('| &segno 1 2 3 4 |')
   assertEq('written back on the barline', bodyOf(typed).includes('||&segno'), true)
 })

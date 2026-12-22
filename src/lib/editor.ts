@@ -918,6 +918,14 @@ export function parseFromText(
   }
 
   const flushMeasure = (close?: Close, afterRestBlock = false) => {
+    // No bar before this barline to take its direction, or the one typed before it
+    // (`&fine :|` / `||&segno` at the start): the open bar keeps it for the first notes
+    const direction = close?.direction || current?._direction
+    if (direction && measures.length === 0 && !current?.length) {
+      current ??= freshMeasure()
+      current._direction = direction
+      close = undefined
+    }
     // A direction tag on a bar with no notes, then a closing mark: both end the previous bar,
     // and of two directions the later one (the barline's) wins
     if (close && current && current.length === 0 && current._direction) {
