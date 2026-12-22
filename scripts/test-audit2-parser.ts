@@ -13,7 +13,7 @@ import {
 } from '../src/lib/parser'
 import { expandRepeats } from '../src/lib/playback'
 import { classifyDirection } from '../src/lib/directions'
-import { serializeToText } from '../src/lib/editor'
+import { parseFromText, serializeToText } from '../src/lib/editor'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
 // @tonejs/midi ships a CommonJS build, which Node only exposes through the default import
@@ -418,7 +418,22 @@ describe('7b. To Coda written as a sound, a sign or the glyph', () => {
   assertEq('<sound coda> alone', read('<sound coda="coda1"/>'), ['Coda', 'coda'])
   assertEq('"To" + <coda/>', read(toSign), ['To Coda', 'tocoda'])
   assertEq('"To 𝄌" is kept as printed', read(direction(words('To 𝄌'))), ['To 𝄌', 'tocoda'])
-  assertEq('"to 𝄌" too', classifyDirection('to 𝄌'), 'tocoda')
+  assertEq('"to 𝄌" and "To𝄌" too', ['to 𝄌', 'To𝄌'].map(classifyDirection), ['tocoda', 'tocoda'])
+  assertEq('"To" and "𝄌" in two <words>', read(direction(words(' To\n') + words('𝄌'))), ['To 𝄌', 'tocoda'])
+  assertEq('"To" and "Coda" in two <words>', read(direction(`${words('To')}${words(' ')}</direction-type><direction-type>${words('Coda')}`)), ['To Coda', 'tocoda'])
+  assertEq('"To" split from other words is nothing', read(direction(words('To') + words('the end'))), ['', null])
+  assertEq('other words next to a <coda/> leave it the Coda',
+    ['Tutti', 'To the end', 'Tomorrow'].map(w => dirOf(direction(`${words(w)}</direction-type><direction-type><coda/>`))), ['Coda', 'Coda', 'Coda'])
+
+  // A <coda/> sign with its own <sound tocoda>: the sound says what the sign means
+  const ownSound = direction('<coda/>', '<sound tocoda="coda1"/>')
+  assertEq('<coda/> + <sound tocoda> in one direction', read(ownSound), ['To Coda', 'tocoda'])
+  assertEq('<coda/> + <sound coda> in one direction', read(direction('<coda/>', '<sound coda="coda1"/>')), ['Coda', 'coda'])
+  assertEq('<coda/> + tocoda="no"', dirOf(direction('<coda/>', '<sound tocoda="no"/>')), 'Coda')
+  assertEq('<coda/> in one direction, <sound tocoda> in another or straight under <measure>: the sign',
+    [dirOf(direction('<coda/>') + direction(words('rit.'), '<sound tocoda="c"/>')), dirOf(direction('<coda/>') + '<sound tocoda="c"/>')], ['Coda', 'Coda'])
+  assertEq('<coda/> + <sound tocoda> for another staff is ignored',
+    dirOf(direction('<coda/>', '<staff>2</staff><sound tocoda="c"/>')), '')
 
   assertEq('words "To Coda" with <sound tocoda> (MuseScore)', read(direction(words('To Coda'), '<sound tocoda="coda1"/>')), ['To Coda', 'tocoda'])
   assertEq('a lone <coda/> is still the Coda', read(direction('<coda/>')), ['Coda', 'coda'])
@@ -429,6 +444,12 @@ describe('7b. To Coda written as a sound, a sign or the glyph', () => {
   // Mixed bars: what already read correctly still wins
   assertEq('D.S. words beat "To" + <coda/>, whichever comes first',
     [dirOf(toSign + direction(words('D.S.'))), dirOf(direction(words('D.S.')) + toSign)], ['D.S.', 'D.S.'])
+  for (const [label, form] of [['"To 𝄌"', direction(words('To 𝄌'))], ['<coda/> + its <sound tocoda>', ownSound]] as const) {
+    assertEq(`other printed words beat ${label}, whichever comes first`,
+      ['D.S.', 'D.C.', 'Fine', 'Segno'].flatMap(w => [dirOf(form + direction(words(w))), dirOf(direction(words(w)) + form)]),
+      ['D.S.', 'D.S.', 'D.C.', 'D.C.', 'Fine', 'Fine', 'Segno', 'Segno'])
+    assertEq(`<segno/> beats ${label}`, [dirOf(form + direction('<segno/>')), dirOf(direction('<segno/>') + form)], ['Segno', 'Segno'])
+  }
   assertEq('D.S. words beat a <coda/>', dirOf(direction('<coda/>') + direction(words('D.S. al Coda'))), 'D.S. al Coda')
   assertEq('<segno/> beats "To" + <coda/>', dirOf(toSign + direction('<segno/>')), 'Segno')
   assertEq('<sound dalsegno> beats an earlier <sound tocoda>', dirOf('<sound tocoda="c"/><sound dalsegno="s"/>'), 'D.S.')
@@ -441,12 +462,16 @@ describe('7b. To Coda written as a sound, a sign or the glyph', () => {
   // Playback: the D.S. al Coda fixture with its To Coda rewritten
   const fixture = readFileSync(new URL('../tests/fidelity_b_ds_al_coda.xml', import.meta.url), 'utf8')
   const printed = '<direction placement="above"><direction-type><words>To Coda</words></direction-type></direction>'
-  const orderWith = (toCoda: string) =>
-    expandRepeats(parseXMLToNoteObjects(new DOMParser().parseFromString(fixture.replace(printed, toCoda), 'text/xml') as unknown as Document))
-      .map(e => e.measureIdx)
+  const measuresWith = (toCoda: string) =>
+    parseXMLToNoteObjects(new DOMParser().parseFromString(fixture.replace(printed, toCoda), 'text/xml') as unknown as Document)
+  const orderWith = (toCoda: string) => expandRepeats(measuresWith(toCoda)).map(e => e.measureIdx)
   assertEq('the fixture still has the To Coda this rewrites', fixture.includes(printed), true)
-  for (const [label, toCoda] of [['<sound tocoda>', '<sound tocoda="coda1"/>'], ['"To" + <coda/>', toSign], ['"To 𝄌"', direction(words('To 𝄌'))]])
+  for (const [label, toCoda] of [['<sound tocoda>', '<sound tocoda="coda1"/>'], ['"To" + <coda/>', toSign], ['"To 𝄌"', direction(words('To 𝄌'))], ['<coda/> + its <sound tocoda>', ownSound]]) {
     assertEq(`${label} plays like the printed words`, orderWith(toCoda), [0, 1, 2, 3, 4, 1, 2, 3, 5, 6])
+    const text = serializeToText(measuresWith(toCoda), 'C', '4/4', '', '')
+    assertEq(`${label} after 应用: one &tocoda, same order`,
+      [text.split('&tocoda').length - 1, expandRepeats(parseFromText(text).measures).map(e => e.measureIdx)], [1, [0, 1, 2, 3, 4, 1, 2, 3, 5, 6]])
+  }
 })
 
 // ============================================================================

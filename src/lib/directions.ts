@@ -16,7 +16,7 @@ export function classifyDirection(text: string | undefined | null): DirectionKin
   if (/^(d\.?\s*c\b|da\s+capo\b)/.test(d)) return 'dc'
   if (/^(d\.?\s*s\b|dal\s+segno\b)/.test(d)) return 'ds'
   if (/^(segno\b|𝄋)/u.test(d)) return 'segno'
-  if (/^to\s+(coda\b|𝄌)/u.test(d)) return 'tocoda'
+  if (/^to(\s+coda\b|\s*𝄌)/u.test(d)) return 'tocoda'
   if (/^(coda\b|𝄌)/u.test(d)) return 'coda'
   return null
 }

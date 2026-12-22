@@ -748,13 +748,27 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
       return !staff || (parseInt(staff) || 1) === parseInt(keepStaff)
     })
 
+    const isTo = (text: string) => text.toLowerCase() === 'to'
+    const wordsOf = (d: Element) => Array.from(d.getElementsByTagName('words'), w => w.textContent!.trim()).filter(Boolean)
+    const given = (sound: Element, name: string) => {
+      const v = sound.getAttribute(name)?.trim()
+      return !!v && v !== 'no'
+    }
+
     let directionText = ''
+    let toCodaSign = '' // "To 𝄌": words, but it ranks with the signs below
     const knownKeywords = ['d.c.', 'd.s.', 'fine', 'coda', 'segno', 'al fine', 'al coda']
     for (let d = 0; d < directionNodes.length && !directionText; d++) {
-      const wordsNodes = directionNodes[d].getElementsByTagName('words')
-      for (let w = 0; w < wordsNodes.length; w++) {
-        const text = wordsNodes[w].textContent!.trim()
-        if (knownKeywords.some(kw => text.toLowerCase().includes(kw)) || classifyDirection(text) !== null) {
+      const texts = wordsOf(directionNodes[d])
+      for (let w = 0; w < texts.length; w++) {
+        // "To" and "Coda" / "𝄌" in two <words> are one text, or the second reads as the Coda
+        const joined = w > 0 && isTo(texts[w - 1]) ? `To ${texts[w]}` : ''
+        const text = classifyDirection(joined) === 'tocoda' ? joined : texts[w]
+        const kind = classifyDirection(text)
+        const known = knownKeywords.some(kw => text.toLowerCase().includes(kw))
+        if (kind === 'tocoda' && !known) {
+          toCodaSign ||= text
+        } else if (known || kind !== null) {
           directionText = text
           break
         }
@@ -763,17 +777,15 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
     if (!directionText) {
       // No printed words: the sign itself (a D.S. needs its Segno to jump to), then <sound>
       const has = (d: Element, tag: string) => d.getElementsByTagName(tag).length > 0
-      // "To" and a <coda/> sign in one <direction> is To Coda, not the Coda itself
+      // A <coda/> sign is To Coda, not the Coda itself, when its own <direction> says so:
+      // the word "To", or a <sound tocoda>
       const isToCoda = (d: Element) => has(d, 'coda')
-        && Array.from(d.getElementsByTagName('words')).some(w => w.textContent!.trim().toLowerCase() === 'to')
+        && (wordsOf(d).some(isTo) || Array.from(d.getElementsByTagName('sound')).some(sound => given(sound, 'tocoda')))
       if (directionNodes.some(d => has(d, 'segno'))) directionText = 'Segno'
+      else if (toCodaSign) directionText = toCodaSign
       else if (directionNodes.some(isToCoda)) directionText = 'To Coda'
       else if (directionNodes.some(d => has(d, 'coda'))) directionText = 'Coda'
       else {
-        const given = (sound: Element, name: string) => {
-          const v = sound.getAttribute(name)?.trim()
-          return !!v && v !== 'no'
-        }
         const sounds = Array.from(measures[i].getElementsByTagName('sound')).filter(sound => {
           const owner = sound.parentNode as Element | null
           return owner?.tagName !== 'direction' || directionNodes.includes(owner)

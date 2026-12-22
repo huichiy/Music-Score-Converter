@@ -26,3 +26,4 @@ Decisions:
 ## Comments
 
 - 2026-12-23: all three forms are read. `classifyDirection` knows "To 𝄌", so the text editor writes `&tocoda` for it and playback takes the jump. The page still draws the printed words.
+- 2026-12-23 (review): a `<coda/>` with a `<sound tocoda>` in its own `<direction>` is To Coda too, and so are "To" and "𝄌" / "Coda" split over two `<words>`. "To 𝄌" ranks with the signs, so a printed D.S., Fine or Segno on the same bar still wins.
