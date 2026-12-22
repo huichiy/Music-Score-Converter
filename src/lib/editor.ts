@@ -260,8 +260,9 @@ function writableArcs(measures: Measure[]) {
     // A link further down a chain is part of its head's run
     if (tieEnds.has(from)) continue
     const bar = barOf.get(to)!
+    // Compared with the held note (`from`): `to` may name no chord and a later link name it
     const run = [to]
-    for (let i = bar.indexOf(to) + 1; i < bar.length && isPitchedTie(bar[i]) && sameTiePitch(to, bar[i]); i++) run.push(bar[i])
+    for (let i = bar.indexOf(to) + 1; i < bar.length && isPitchedTie(bar[i]) && sameTiePitch(from, bar[i]); i++) run.push(bar[i])
     const spelled = run.length > 1 ? runValue(run) : null
     let end = to
     if (spelled) {

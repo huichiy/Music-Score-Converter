@@ -60,8 +60,9 @@ function isTextTie(note: NoteObject): boolean {
  *
  * Ties: a short tie continuation joins the last digit before it, across a barline too: the note
  * right before, or the one before a one-beat `-` (`5 - | 5/` is one arc from the first 5). It
- * must be that digit's pitch (`sameTiePitch`, chord notes included): a popup edit of the note before leaves the tie behind, and the
- * playback sounds the edited pitch, so the continuation stays a dash. A rest, a multi-rest block
+ * must be the held note's pitch (`sameTiePitch`, chord notes included): a popup edit of the note
+ * before leaves the tie behind, and the playback sounds the edited pitch, so the continuation
+ * stays a dash. A rest, a multi-rest block
  * or the start of the score before it leaves nothing to continue: a dash too.
  */
 export function scoreArcs(measures: Measure[]): ScoreArcs {
@@ -69,21 +70,24 @@ export function scoreArcs(measures: Measure[]): ScoreArcs {
   const ties = new Map<NoteObject, NoteObject>()
   const textTies = new Map<NoteObject, NoteObject>()
   let open: NoteObject | null = null
+  // The note being held. A tie is compared with it, not with the link before: a link may name no
+  // chord (it carries the held one on) and a later link name it again
+  let held: NoteObject | null = null
   // The last note drawn (written) as a digit: what a short tie continues. A `-` leaves it as it is
   let digit: NoteObject | null = null
   let textDigit: NoteObject | null = null
   for (const m of measures) {
-    if (!Array.isArray(m)) { digit = null; textDigit = null; continue }
+    if (!Array.isArray(m)) { held = null; digit = null; textDigit = null; continue }
     for (const note of m as NoteObject[]) {
-      if (note.rest) { digit = null; textDigit = null; continue }
+      if (note.rest) { held = null; digit = null; textDigit = null; continue }
       if (note.slurStop && open) { slurs.set(open, note); open = null }
       if (note.slurStart) open = note
-      if (!note.tie) { digit = note; textDigit = note; continue }
-      if (digit && isShortTie(note) && sameTiePitch(digit, note)) {
+      if (!note.tie) { held = note; digit = note; textDigit = note; continue }
+      if (held && digit && isShortTie(note) && sameTiePitch(held, note)) {
         ties.set(digit, note)
         digit = note
       }
-      if (textDigit && isTextTie(note) && sameTiePitch(textDigit, note)) {
+      if (held && textDigit && isTextTie(note) && sameTiePitch(held, note)) {
         textTies.set(textDigit, note)
         textDigit = note
       }

@@ -105,6 +105,8 @@ function generateScore(seed: number): Generated {
   // to continue and is struck again, so a tie only ever follows a pitched note.
   let prev: NoteObject | null = null
   let prevInTuplet = false
+  // The chord of the note being held: any link of a tie chain may name it again
+  let heldChord: ChordNote[] | undefined
   const measures: Measure[] = []
   let wedge: 'cresc' | 'dim' | null = null
   let respelled = false
@@ -117,10 +119,11 @@ function generateScore(seed: number): Generated {
       n.degree = head.degree
       n.octave = head.octave
       n.accidental = head.accidental
-      // Naming no chord carries the head's on; naming the same one is the same sound
-      if (head.chordNotes && !head.tie && chance(0.3)) n.chordNotes = head.chordNotes.map((c) => ({ ...c }))
+      // Naming no chord carries the held one on; naming the same one is the same sound
+      if (heldChord && chance(0.3)) n.chordNotes = heldChord.map((c) => ({ ...c }))
       return n
     }
+    heldChord = undefined
     const r = rnd()
     if (r < 0.15) {
       n.rest = true
@@ -137,6 +140,7 @@ function generateScore(seed: number): Generated {
       const chord: ChordNote[] = []
       for (let k = int(1, 2); k > 0; k--) chord.push(pitchFields())
       n.chordNotes = chord
+      heldChord = chord
     }
     if (chance(0.1)) n.articulation = pick(ARTICULATIONS)
     if (chance(0.06)) n.graceNote = pitchFields()

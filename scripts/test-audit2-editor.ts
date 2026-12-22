@@ -12,6 +12,7 @@ import { transposeNoteObjects, parseXMLToNoteObjects, splitDuration } from '../s
 import { parseABC } from '../src/lib/abcParser'
 import { buildPlaybackEvents, expandRepeats } from '../src/lib/playback'
 import { noteBeats } from '../src/lib/duration'
+import { scoreArcs } from '../src/lib/slurs'
 import { isUnpitched } from '../src/types/score'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
@@ -822,6 +823,27 @@ describe('Tie chains adding up to x.75 beats stay one note', () => {
       assertEq(`${name}: …same sound and bar length (应用 #${i})`, [sounds(back), lens(back)], [sounds(model), lens(model)])
     }
   }
+
+  // A double stop held through a link that names no chord: the chord is still the first note's
+  const chord = [{ degree: 3, octave: 0, accidental: '' as const }]
+  const rest = () => splitDuration(2.25).map(v => note({ degree: 1, ...v }))
+  const stop = (later: NoteObject['chordNotes']) =>
+    [measure([note({ degree: 5, chordNotes: chord }), eighth, tied({ type: '16th', chordNotes: later }), ...rest()])]
+  const held = stop(chord)
+  assertEq('5:3 ⌒ 5/ ⌒ 5:3// is written as one continuation', bodyOf(held), '| ( 5:3 5:3./ ) 1- 1// ||')
+  let back: Measure[] = held
+  for (let i = 1; i <= 3; i++) {
+    back = press(back)
+    assertEq(`5:3 ⌒ 5/ ⌒ 5:3//: one attack, same bar length (应用 #${i})`, [sounds(back), lens(back)], [sounds(held), lens(held)])
+  }
+  assertEq('…the page draws both links as digits under tie arcs', scoreArcs(held).ties.size, 2)
+  const across = [
+    measure([note({ degree: 1, type: 'half', dot: true }), note({ degree: 5, type: 'eighth', chordNotes: chord }), eighth]),
+    measure([tied({ type: 'eighth', chordNotes: chord }), note({ degree: 1, type: 'half', dot: true }), note({ degree: 1, type: 'eighth' })]),
+  ]
+  assertEq('…across a barline too', [scoreArcs(across).ties.size, scoreArcs(across).textTies.size], [2, 2])
+  const other = stop([{ degree: 1, octave: 0, accidental: '' }])
+  assertEq('a link naming another chord is not joined', [scoreArcs(other).ties.size, bodyOf(other)], [1, '| ( 5:3 5:3/ ) 5:1// 1- 1// ||'])
 })
 
 // ============================================================================
