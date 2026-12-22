@@ -158,9 +158,6 @@ function generateScore(seed: number): Generated {
   // bar is written `-` and joins the note before it.
   const knownBug = (beats: number, digit: NoteObject | null, inBar: boolean): boolean => {
     const head = prev!
-    // .scratch/roundtrip-invariant/issues/03: a chain across a barline: its first short link after the
-    // barline is struck again (a link of whole beats is written as dashes and kept)
-    if (head.tie && (!inBar || !digit) && beats % 1 !== 0) return true
     // .scratch/roundtrip-invariant/issues/06: a tie after a note no longer than its grace note holds the
     // grace note's pitch in playback; the dash joins them into one note, which plays right
     if (head.graceNote && noteBeats(head) <= GRACE_BEATS && inBar && beats % 1 === 0) return true
@@ -280,6 +277,39 @@ function addSlurs(measures: Measure[], rnd: () => number) {
   }
 }
 
+// Known limit (JIANPU_FORMAT.md, 已知限制, 跨小节的延音链): the text has one arc for a held note, so a
+// chain of ties can put a digit in only one bar after the held note's. A link needs a digit when a
+// dash cannot write it: not a whole number of beats, or in a tuplet. Left out: a chain with digits
+// needed in two later bars; and a chain with one needed both in the held note's bar and in a later
+// one, when the held note's bar part cannot be one value plus whole-beat dashes (a tuplet, or a
+// 32nd remainder such as 0.625 beats)
+function beyondText(measures: Measure[]): boolean {
+  type Link = { n: NoteObject; bar: number }
+  const chains: Link[][] = []
+  let chain: Link[] | null = null
+  measures.forEach((m, bar) => {
+    if (!Array.isArray(m)) { chain = null; return }
+    for (const n of m as NoteObject[]) {
+      if (n.tie && chain) chain.push({ n, bar })
+      else if (n.rest) chain = null
+      else chains.push(chain = [{ n, bar }])
+    }
+  })
+  const needsDigit = (n: NoteObject) => !!n.tuplet || noteBeats(n) % 1 !== 0
+  // One value, or a value and dashes the reader adds together: never from a dotted 32nd (5./// -)
+  const spellable = (beats: number) => beats % 1 === 0 || VALUES.some((x) => x.beats === beats) ||
+    (beats % 0.125 === 0 && VALUES.some((x) => x.beats === beats % 1))
+  return chains.some(([head, ...links]) => {
+    const later = new Set(links.filter((l) => l.bar !== head.bar && needsDigit(l.n)).map((l) => l.bar))
+    if (later.size === 0) return false
+    if (later.size > 1) return true
+    const own = links.filter((l) => l.bar === head.bar)
+    if (!own.some((l) => needsDigit(l.n))) return false
+    const part = [head, ...own]
+    return part.some((l) => !!l.n.tuplet) || !spellable(part.reduce((s, l) => s + noteBeats(l.n), 0))
+  })
+}
+
 // ── What a player would notice ──────────────────────────────────────────────
 
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6
@@ -333,9 +363,12 @@ function roundTripDiffs(score: Generated): { text: string; diffs: string[] } {
 
 const started = Date.now()
 let failed = 0
+let beyond = 0
 for (let i = 0; i < SCORES; i++) {
   const seed = SEED + i
-  const { text, diffs } = roundTripDiffs(generateScore(seed))
+  const score = generateScore(seed)
+  if (beyondText(score.measures)) { beyond++; continue }
+  const { text, diffs } = roundTripDiffs(score)
   if (diffs.length === 0) continue
   failed++
   if (failed <= 3) {
@@ -347,5 +380,6 @@ for (let i = 0; i < SCORES; i++) {
 }
 const secs = ((Date.now() - started) / 1000).toFixed(1)
 if (failed === 0) console.log(`  ✓ ${SCORES} random scores (seeds ${SEED}–${SEED + SCORES - 1}) unchanged by 应用 (${secs}s)`)
-console.log(`\nResults: ${SCORES - failed} passed, ${failed} failed`)
+console.log(`  ${beyond} left out: a tie chain past what the text can say (beyondText)`)
+console.log(`\nResults: ${SCORES - failed - beyond} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

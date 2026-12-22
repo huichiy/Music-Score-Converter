@@ -231,9 +231,13 @@ type TieValue = { type: NoteObject['type']; dot: boolean }
  * joins three notes (that is a slur), so the tie notes right after an arc's continuation in its
  * bar (its run) are written inside that continuation: as one longer value when the run adds up
  * to one, else as a value and whole-beat dashes that the reader re-spells exactly
- * (`( 5/ | 5// ) -` is 1.25 beats). A run no value and dashes can spell (a 32nd fraction such as
- * 0.625 beats, a tuplet) is left to `serializeNote`, which strikes its notes again at their own
- * lengths: every bar and every start stays exact. And the model holds one arc at a time, so a
+ * (`( 5/ | 5// ) -` is 1.25 beats). When the chain has a link in the held note's bar and goes on
+ * in a later one, the held note is written with its bar's run the same way (`( 5/ --- | 5/ )`,
+ * the reader counts no dash as a note of the arc) and the arc goes to the later bar's run, folded
+ * from its barline (`( 5 | 5. )`). A run no value and dashes can spell (a 32nd fraction such as
+ * 0.625 beats, a tuplet), and a digit needed in a second later bar, are left to `serializeNote`,
+ * which strikes those notes again at their own lengths: every bar and every start stays exact. And
+ * the model holds one arc at a time, so a
  * slur that begins or ends BETWEEN a tie's two notes cannot nest with the tie's arc: the tie is
  * written and that slur is left out (the known limit). A slur that runs through both notes,
  * starts on the first or ends on the last nests cleanly and is kept.
@@ -256,24 +260,57 @@ function writableArcs(measures: Measure[]) {
   const tieHeads = new Map<NoteObject, NoteObject>()
   const tieEndOf = new Map<NoteObject, NoteObject>()
   const written: Array<[number, number]> = []
+  // The held note or link `start` and the links tied on right after it in its bar, each compared
+  // with the held note (`head`): a link may name no chord and a later one name it
+  const runFrom = (start: NoteObject, head: NoteObject) => {
+    const bar = barOf.get(start)!
+    const run = [start]
+    for (let i = bar.indexOf(start) + 1; i < bar.length && isPitchedTie(bar[i]) && sameTiePitch(head, bar[i]); i++) run.push(bar[i])
+    return run
+  }
+  // Writes a run as its first note with a longer value and whole-beat dashes, if it can (runValue)
+  const fold = (run: NoteObject[]) => {
+    const spelled = run.length > 1 ? runValue(run) : null
+    if (!spelled) return false
+    for (const n of run.slice(1)) folded.add(n)
+    foldedValue.set(run[0], spelled.value)
+    if (spelled.dashes > 0) dashesAfter.set(run[0], spelled.dashes)
+    return true
+  }
   for (const [from, to] of ties) {
     // A link further down a chain is part of its head's run
     if (tieEnds.has(from)) continue
-    const bar = barOf.get(to)!
-    // Compared with the held note (`from`): `to` may name no chord and a later link name it
-    const run = [to]
-    for (let i = bar.indexOf(to) + 1; i < bar.length && isPitchedTie(bar[i]) && sameTiePitch(from, bar[i]); i++) run.push(bar[i])
-    const spelled = run.length > 1 ? runValue(run) : null
-    let end = to
-    if (spelled) {
-      for (const n of run.slice(1)) folded.add(n)
-      foldedValue.set(to, spelled.value)
-      if (spelled.dashes > 0) dashesAfter.set(to, spelled.dashes)
-      end = run[run.length - 1]
+    // A run is collected inside one bar, so a chain that has a link in the held note's bar and goes
+    // on in a later one would leave that later link out of the arc, struck again. `later` is that
+    // link: the first one outside the held note's bar
+    const headBar = barOf.get(from)!
+    let later = to
+    while (barOf.get(later) === headBar && ties.has(later)) later = ties.get(later)!
+
+    // The note the arc's second digit is written at
+    let rep = to
+    let run: NoteObject[] | null = null
+    if (barOf.get(to) === headBar && barOf.get(later) !== headBar) {
+      // The held note takes its own bar's links, and the arc goes from it to the later bar
+      const headRun = runFrom(from, from)
+      if (headRun[headRun.length - 1] === headBar[headBar.length - 1] && fold(headRun)) {
+        rep = later
+        // The later bar's links fold from its barline on (`- 5/` = `5.`), when they can
+        const opening = barOf.get(later)![0]
+        if (isPitchedTie(opening) && sameTiePitch(from, opening)) {
+          const whole = runFrom(opening, from)
+          if (whole.includes(later) && fold(whole)) { rep = opening; run = whole }
+        }
+      }
     }
+    if (!run) {
+      run = runFrom(rep, from)
+      if (!fold(run)) run = [rep]
+    }
+    const end = run[run.length - 1]
     tieOpens.add(from)
-    tieHeads.set(to, from)
-    if (end !== to) tieEndOf.set(to, end)
+    tieHeads.set(rep, from)
+    if (end !== rep) tieEndOf.set(rep, end)
     written.push([order.get(from)!, order.get(end)!])
   }
 
@@ -430,12 +467,14 @@ export function serializeToText(
           ...note, type: value.type, dot: value.dot, tie: false, chordNotes: from.chordNotes,
           graceNote: null, articulation: '',
         }) + ' ) '
-        // The rest of its run as whole beats, which the reader adds to it (runValue)
-        const dashes = dashesAfter.get(note)
-        if (dashes) body += '-'.repeat(dashes) + ' '
       } else {
-        body += serializeNote(note) + ' '
+        // A held note that took its own bar's links has their value (writableArcs)
+        const value = foldedValue.get(note)
+        body += serializeNote(value ? { ...note, ...value } : note) + ' '
       }
+      // The rest of a folded run as whole beats, which the reader adds to it (runValue)
+      const dashes = dashesAfter.get(note)
+      if (dashes) body += '-'.repeat(dashes) + ' '
 
       if (slurEnds.has(tieEndOf.get(note) ?? note)) body += ') '
     }

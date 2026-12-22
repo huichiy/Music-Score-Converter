@@ -914,6 +914,75 @@ describe('A dash a note cannot hold is its own piece (roundtrip-invariant/04, 05
   ]) assertEq(`${text}: a mark after the dash belongs to the held note`, bodyOf(ms(text)), out)
 })
 
+describe('A tie chain across a barline stays one note (roundtrip-invariant/03)', () => {
+  const five = (p: Partial<NoteObject> = {}) => note({ degree: 5, ...p })
+  const tie = (p: Partial<NoteObject> = {}) => five({ tie: true, ...p })
+  const e = (p: Partial<NoteObject> = {}) => tie({ type: 'eighth', ...p })
+  const one = (p: Partial<NoteObject> = {}) => note({ degree: 1, ...p })
+  const press = (m: Measure[]) => parseFromText(serializeToText(m, 'C', '4/4', '', ''), 'C', '4/4', '', '').measures
+  const sounds = (m: Measure[]) => buildPlaybackEvents(expandRepeats(m), m, 'C', '4/4').map(x => [+x.startBeat.toFixed(6), +x.durBeats.toFixed(6), x.midi])
+  const lens = (m: Measure[]) => m.map(x => +(x as MeasureArray).reduce((s, n) => s + noteBeats(n), 0).toFixed(6))
+  // Three presses: the same sound and bar lengths each time
+  const held = (name: string, m: Measure[], text: string) => {
+    assertEq(`${name}: text`, bodyOf(m), text)
+    let back = m
+    for (let i = 1; i <= 3; i++) {
+      back = press(back)
+      assertEq(`${name}: same sound and bar length (应用 #${i})`, [sounds(back), lens(back)], [sounds(m), lens(m)])
+    }
+    return back
+  }
+  const bar2 = () => [e(), one({ type: 'eighth', dot: true }), one({ type: 'half' }), one({ type: '16th' })]
+
+  const first = [measure([five({ type: 'half', dot: true }), e()]), measure(bar2())]
+  held('5-- ⌒ 5/ | ⌒ 5/', first, '| ( 5/ --- | 5/ ) 1./ 1- 1// ||')
+  assertEq('…one attack of 4 beats', sounds(press(first))[0].slice(0, 2), [0, 4])
+
+  const second = [measure([five({ type: 'eighth' }), e()]), measure([tie(), e(), one()])]
+  held('5/ ⌒ 5/ | ⌒ 5 ⌒ 5/', second, '| ( 5 | 5. ) 1 ||')
+  assertEq('…one attack of 2.5 beats', sounds(press(second))[0].slice(0, 2), [0, 2.5])
+
+  const dashBar = [measure([five({ type: 'eighth' }), e()]), measure([tie({ type: 'whole' })]), measure([e(), one()])]
+  held('a middle bar of dashes only', dashBar, '| ( 5 | ---- | 5/ ) 1 ||')
+
+  const chord = [{ degree: 3, octave: 0, accidental: '' as const }]
+  const marked = [
+    measure([one(), one(), five({ type: 'half', dot: false, chordNotes: chord, articulation: 'accent' }), e()]),
+    measure([e(), one()]),
+  ]
+  const back = held('a double stop with a mark', [measure([five({ type: 'half', dot: true, chordNotes: chord, articulation: 'accent' }), e()]), measure([e(), one()])], '| ( 5:3/[>] --- | 5:3/ ) 1 ||')
+  assertEq('…the mark is kept on the held note', (back[0] as MeasureArray)[0].articulation, 'accent')
+  assertEq('…both voices are held for 4 beats', sounds(back).filter(x => x[0] === 0).map(x => x[1]), [4, 4])
+  held('…after other notes in its bar', marked, '| 1 1 ( 5:3/[>] -- | 5:3/ ) 1 ||')
+
+  // A slur that ends just before the chain, one that starts right after it, and one through it
+  const slurred = [
+    measure([one({ slurStart: true }), note({ degree: 2, slurStop: true }), five({ type: 'eighth' }), e()]),
+    measure([e(), note({ degree: 3, type: 'eighth', slurStart: true }), note({ degree: 4, slurStop: true })]),
+  ]
+  held('slurs beside the chain', slurred, '| ( 1 2 ) ( 5 | 5/ ) ( 3/ 4 ) ||')
+  assertEq('…both are kept', scoreArcs(press(slurred)).slurs.size, 2)
+  const through = [
+    measure([one({ slurStart: true }), five({ type: 'eighth' }), e()]),
+    measure([e(), note({ degree: 3, type: 'eighth', slurStop: true })]),
+  ]
+  held('a slur through the chain', through, '| ( 1 ( 5 | 5/ ) 3/ ) ||')
+  // Known limit (一次只有一条弧线): the held note carries the tie's arc, so a slur ending on it is left out
+  held('a slur ending on the held note', [
+    measure([one({ slurStart: true }), five({ type: 'eighth', slurStop: true }), e()]),
+    measure([e(), one()]),
+  ], '| 1 ( 5 | 5/ ) 1 ||')
+
+  // What the text cannot say still keeps every bar's length
+  const exact = (name: string, m: Measure[]) => {
+    const back = press(m)
+    const starts = sounds(back).map(x => x[0])
+    assertEq(`${name}: bar lengths and every start stay`, [lens(back), sounds(m).every(x => starts.includes(x[0]))], [lens(m), true])
+  }
+  exact('two later bars with digits', [measure([five({ type: 'quarter', dot: true })]), measure([tie({ dot: true })]), measure([tie({ dot: true }), one()])])
+  exact('a 0.625-beat held part', [measure([one(), five({ type: '32nd' }), e()]), measure([e(), one()])])
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)
