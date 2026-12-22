@@ -13,7 +13,7 @@ After the text editor's 应用 the dash joins the two into one 1.125-beat note, 
 
 **Blocked by:** None
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] A tie after a 32nd with a grace note holds the main note's pitch; a test in `scripts/test-playback-fixes.ts`
 - [ ] The `issues/06` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`

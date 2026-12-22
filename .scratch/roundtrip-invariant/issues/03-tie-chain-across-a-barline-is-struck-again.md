@@ -14,7 +14,7 @@ Also `| … ( 5/ 5/ ) | - 5/ …`: a whole-beat link at the bar start is kept (w
 
 **Blocked by:** None
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] Both shapes above keep one attack after 应用; a unit test in `scripts/test-audit2-editor.ts`
 - [ ] The `issues/03` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`

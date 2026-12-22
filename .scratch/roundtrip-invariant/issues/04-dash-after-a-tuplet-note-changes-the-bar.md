@@ -14,7 +14,7 @@ after:  one dotted quarter inside the triplet, 1 beat; the bar is 1/3 beat short
 
 **Blocked by:** None
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] `~3:1 5/ -`-shaped scores keep their bar length and playback after 应用; a unit test in `scripts/test-audit2-editor.ts`
 - [ ] The `issues/04` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`

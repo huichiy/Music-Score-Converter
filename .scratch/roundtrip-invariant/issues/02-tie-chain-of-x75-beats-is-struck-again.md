@@ -16,7 +16,7 @@ The same bug shows on later presses: a tied note x.75 beats long in all is re-cu
 
 **Blocked by:** None
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] `( 5 5/ ) 5//`-shaped chains (0.75, 1.75, 0.375 beats in all) keep one attack after 应用; a unit test in `scripts/test-audit2-editor.ts`
 - [ ] The `issues/02` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`

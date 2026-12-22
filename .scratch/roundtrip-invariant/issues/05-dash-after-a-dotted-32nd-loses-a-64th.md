@@ -14,7 +14,7 @@ Found by the property test (2026-12-07). Rare in real music, but a bar that chan
 
 **Blocked by:** None
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] `5./// -`-shaped scores keep their bar length after 应用; a unit test in `scripts/test-audit2-editor.ts`
 - [ ] The `issues/05` line in `knownBug` (`scripts/test-roundtrip-property.ts`) is deleted, and the test passes with `ROUNDTRIP_SCORES=200000`
