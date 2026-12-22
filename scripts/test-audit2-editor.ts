@@ -1021,6 +1021,39 @@ describe('A tie chain across a barline stays one note (roundtrip-invariant/03)',
   exact('a 0.625-beat held part', [measure([one(), five({ type: '32nd' }), e()]), measure([e(), one()])])
 })
 
+describe('Direction tags work anywhere in a bar', () => {
+  const tags = { fine: 'Fine', dc: 'D.C.', ds: 'D.S.', segno: 'Segno', coda: 'Coda', tocoda: 'To Coda' }
+  for (const [tag, dir] of Object.entries(tags)) {
+    const want = shape(ms(`| 1 2 3 4 ||&${tag}`))
+    assertEq(`&${tag} on the barline`, want, [`1234 &${dir}`])
+    for (const t of [`| &${tag} 1 2 3 4 |`, `| 1 2 &${tag} 3 4 |`, `| 1 2 3 4 &${tag} |`]) {
+      assertEq(t, shape(ms(t)), want)
+    }
+  }
+  assertEq('other words stay dynamics', ['mf', 'ff', 'sfz', 'xyz', 'Segno', 'constructor'].map(w => {
+    const m = ms(`| &${w} 1 2 3 4 |`)[0] as MeasureArray
+    return [m._dynamic, m._direction]
+  }), [['mf', ''], ['ff', ''], ['sfz', ''], ['xyz', ''], ['Segno', ''], ['constructor', '']])
+  assertEq('||&constructor is a double bar and a dynamic', shape(ms('| 1 ||&constructor 2 |')), ['1 pickup', '2 &constructor'])
+  assertEq('a dynamic and a direction on one bar', shape(ms('| &mf &segno 1 2 3 4 |')), ['1234 &Segno &mf'])
+  assertEq(':|&mf is still the next bar\'s dynamic', shape(ms('| 1 :|&mf 2 |')), ['1 :| pickup', '2 &mf'])
+  assertEq('the last direction written wins', shape(ms('| 1 &segno 2 ||&ds |')), ['12 &D.S.'])
+  assertEq('…also inside the bar', shape(ms('| &fine 1 &dc 2 |')), ['12 &D.C.'])
+  assertEq('after the last barline', shape(ms('| 1 2 3 4 | &fine')), ['1234 &Fine'])
+  assertEq('…with a closing barline behind it', shape(ms('| 1 2 3 4 | &fine ||')), ['1234 &Fine'])
+  assertEq('before a repeat end with no notes', shape(ms('| 1 2 3 4 | &fine :|')), ['1234 :| &Fine'])
+  assertEq('at the start of a line it waits for its notes', shape(ms('| 1 | &segno\n| 2 |')), ['1 pickup', '2 &Segno'])
+  assertEq('before [N]: the first bar', shape(ms('| &segno [4] |')), ['0 &Segno', '[3]'])
+  assertEq('…with a volta, still only the first', shape(ms('| {1} &segno [2] |')), ['0 &Segno {1}', '0 {1}'])
+  assertEq('after [N]: the last bar', shape(ms('| [4] &ds |')), ['[3]', '0 &D.S.'])
+  assertEq('after [N] with no barline', shape(ms('| [4] &ds')), ['[3]', '0 &D.S.'])
+  assertEq('after [N], two tags', shape(ms('| [4] &fine &ds | 1 |')), ['[3]', '0 &D.S.', '1'])
+  assertEq('after [N] and a barline, at the end of the text', shape(ms('| [4] | &fine')), ['[3]', '0 &Fine'])
+  assertEq('positions around a split block', positionsAgree('| 1 | [4] &ds | 2 3 |'), true)
+  const typed = ms('| &segno 1 2 3 4 |')
+  assertEq('written back on the barline', bodyOf(typed).includes('||&segno'), true)
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)

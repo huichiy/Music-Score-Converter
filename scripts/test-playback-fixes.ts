@@ -413,6 +413,13 @@ describe('9. A tie after a very short grace-noted note holds the main pitch (rou
     timed([repeated]), [[1, 0.125, 87], [1.125, 1, 64], [2.125, 0.125, 87], [2.25, 0.01, 64]])
 })
 
+describe('Route B: direction tags typed inside a bar play like the barline form', () => {
+  const read = (body: string) => order(parseFromText(`Key: C   Time: 4/4\n${body}`).measures)
+  const hung = read('| 1 1 1 1 | 2 2 2 2 ||&segno | 3 3 3 3 ||&tocoda | 4 4 4 4 ||&ds | 5 5 5 5 ||&coda')
+  assertEq('D.S. al Coda on barlines', hung, [0, 1, 2, 3, 1, 2, 4])
+  assertEq('the same typed in the bars', read('| 1 1 1 1 | &segno 2 2 2 2 | 3 3 &tocoda 3 3 | 4 4 4 4 &ds | &coda 5 5 5 5 |'), hung)
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)

@@ -672,14 +672,18 @@ function tupletNumberEnd(text: string, from: number): number {
   return j >= text.length || /[\s:]/.test(text[j]) ? j : from + 1
 }
 
-// Where a closing barline's direction tag (`&fine`) ends, or `from` when there is none. Only
-// the known tags belong to the barline: in `:|&mf 1 2` the `&mf` is the next bar's dynamic.
+// The known direction tags (`&fine` …). Any other word after `&` is a dynamic.
 const DIRECTION_OF_TAG: Record<string, string> = { fine: 'Fine', dc: 'D.C.', ds: 'D.S.', segno: 'Segno', coda: 'Coda', tocoda: 'To Coda' }
+// An own key only: `&constructor` is a dynamic, not Object's constructor
+const directionOfTag = (word: string): string | undefined =>
+  Object.prototype.hasOwnProperty.call(DIRECTION_OF_TAG, word) ? DIRECTION_OF_TAG[word] : undefined
 const DIRECTION_TAG_AT = /&([a-zA-Z]+)/y
+// Where a closing barline's direction tag ends, or `from` when there is none. Only the known
+// tags belong to the barline: in `:|&mf 1 2` the `&mf` is the next bar's dynamic.
 function directionTagEnd(text: string, from: number): number {
   DIRECTION_TAG_AT.lastIndex = from
   const m = DIRECTION_TAG_AT.exec(text)
-  return m && DIRECTION_OF_TAG[m[1]] ? from + m[0].length : from
+  return m && directionOfTag(m[1]) ? from + m[0].length : from
 }
 
 function tokenize(text: string, offset: number = 0): TokenWithPos[] {
@@ -914,6 +918,12 @@ export function parseFromText(
   }
 
   const flushMeasure = (close?: Close, afterRestBlock = false) => {
+    // A direction tag on a bar with no notes, then a closing mark: both end the previous bar,
+    // and of two directions the later one (the barline's) wins
+    if (close && current && current.length === 0 && current._direction) {
+      close = { ...close, direction: close.direction || current._direction }
+      afterRestBlock = true
+    }
     // `emptyOpenBar`: the bar under construction has no notes yet and this barline closes
     // nothing (no `:|` / direction). Any markings it carries (`|:`, `{1}`, `@3/4`, `&f`, `<`)
     // are meant for the notes that come next, so a plain barline only separates: it keeps the
@@ -1152,11 +1162,12 @@ export function parseFromText(
       if (current && current.length > 0) measures.push(current)
       else head = current
       const spansEvery = !!head && (head._volta !== undefined || !!head._wedge)
-      const marksFirst = !!head && (head._repeatStart || !!head._timeSig || !!head._dynamic || !!head._key)
+      const marksFirst = !!head && (head._repeatStart || !!head._timeSig || !!head._direction || !!head._dynamic || !!head._key)
       if (head && (spansEvery || marksFirst)) {
         const first = wholeRestMeasure()
         if (head._repeatStart) first._repeatStart = true
         if (head._timeSig) first._timeSig = head._timeSig
+        if (head._direction) first._direction = head._direction
         if (head._dynamic) first._dynamic = head._dynamic
         if (head._key) first._key = head._key
         if (head._volta !== undefined) first._volta = head._volta
@@ -1254,6 +1265,19 @@ export function parseFromText(
     }
 
     if (tok.startsWith('&')) {
+      // A direction tag is read wherever it stands in a bar. Directly after a `[N]` block it
+      // closes the block's last bar, as `[4] ||&ds` does
+      const direction = directionOfTag(tok.slice(1))
+      if (direction) {
+        if (prevWasRestBlock) {
+          closeLast({ direction }, true)
+          afterRest = true
+        } else {
+          if (!current) current = freshMeasure()
+          current._direction = direction
+        }
+        continue
+      }
       if (!current) current = freshMeasure()
       current._dynamic = tok.slice(1)
       continue
@@ -1335,6 +1359,8 @@ export function parseFromText(
   }
 
   if (current && current.length > 0) measures.push(current)
+  // A direction tag typed after the last note's barline belongs to the last bar
+  else if (current?._direction) closeLast({ direction: current._direction }, true)
 
   // Key changes: `_key` means "the key changes HERE" (CLAUDE.md), so a `1=X` on the first
   // measure is the opening key (the header's job), and one repeating the key already in
