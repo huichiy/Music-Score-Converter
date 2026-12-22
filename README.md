@@ -52,7 +52,7 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **Accurate Music Theory** | Handles key signatures, mid-piece key changes, accidentals, flat/sharp contexts, ties across measures, dotted notes, and all standard rhythmic durations |
 | **Authentic Jianpu Output** | Renders proper 增时线 (extension dashes, one beat each), 减时线 (beaming underlines with beat-boundary grouping), and octave dots above/below numbers; a tie shorter than one beat is drawn the jianpu way, the digit again under a tie arc |
 | **Tempo & Dynamic Markings** | Extracts BPM from MusicXML `<metronome>` and MIDI header; renders fixed dynamics (`p`, `f`, `mf`, `ff`, `sfz`, etc.) and hairpin dynamics (cresc/dim) |
-| **Repeat & Direction Markings** | Renders `\|:` and `:\|` repeat barlines; extracts and displays D.C., D.S., Fine, Segno, Coda and To Coda; playback jumps to the Coda after D.S. / D.C. and plays every ending of a volta, a third ending included |
+| **Repeat & Direction Markings** | Renders `\|:` and `:\|` repeat barlines; extracts and displays D.C., D.S., Fine and To Coda, and draws Segno and Coda as signs at the start of their bar; playback jumps to the Coda after D.S. / D.C. and plays every ending of a volta, a third ending included |
 | **Slurs & Chord Stacks** | Curved slur lines above connected notes; double-stop chord notes stacked under the melody |
 | **Articulations & Grace Notes** | Renders accent, staccato, tenuto, marcato, fermata, and grace notes (倚音) above the corresponding number |
 | **Transposition** | Dropdown selector transposes the score to any target key — essential for 笛子 players switching instrument lengths |
@@ -307,6 +307,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - [x] Measures-per-line setting (default 4, lines justified) and an export hint on the upload area — from orchestra pilot feedback
 - [x] Percussion `X` notes sound in playback — one drum hit for every instrument, quieter than the melody
 - [x] Score fidelity — the text editor keeps mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties; To Coda and third endings play; short ties drawn as digit + arc; MIDI tracks selectable as parts
+- [x] Held notes stay one note after 应用, across barlines too; direction tags (`&segno`, `&ds` …) anywhere in a bar; Segno / Coda drawn as signs
 - [ ] Flute-specific ornaments — 颤音 / 波音 / 叠音 / 打音 / 花舌
 - [ ] Multi-voice rendering — duet parts side by side
 
@@ -358,7 +359,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **精准乐理解析** | 处理调号、中途变调、临时升降号、跨小节延音线、附点音符及所有标准时值 |
 | **标准简谱输出** | 输出包含增时线（每个一拍）、按拍分组的减时线与高低八度点；不足一拍的延音按简谱写法画成「数字再写一次 + 延音线」 |
 | **速度与力度** | 提取 BPM；渲染固定力度（`p` `f` `mf` `ff` `sfz` 等）与渐强渐弱 hairpin |
-| **反复与指示** | 渲染 `\|:` `:\|` 反复纵线；显示 D.C.、D.S.、Fine、Segno、Coda、To Coda；播放时 D.S. / D.C. 之后会跳到 Coda，跳房子的每一房（包括第三房）都会按顺序播放 |
+| **反复与指示** | 渲染 `\|:` `:\|` 反复纵线；显示 D.C.、D.S.、Fine、To Coda，Segno 和 Coda 画成符号、放在小节开头；播放时 D.S. / D.C. 之后会跳到 Coda，跳房子的每一房（包括第三房）都会按顺序播放 |
 | **连线与和弦** | 连音线弧形；双音/和弦垂直堆叠在主旋律下方 |
 | **表情记号与倚音** | 重音、staccato、tenuto、marcato、fermata、倚音 |
 | **转调** | 下拉菜单一键转到目标调——笛子换调必备 |
@@ -510,6 +511,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 - [x] 每行小节数设置（默认 4 小节、左右对齐）与上传区导出提示——来自乐团试用反馈
 - [x] 打击乐 `X` 音符播放时会响——所有乐器同一个鼓声，比旋律轻一些
 - [x] 乐谱保真——文本编辑器保留中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音与短延音；播放跟随 To Coda 和第三房；短延音画成「数字 + 延音线」；MIDI 音轨可选声部
+- [x] 按住的长音应用后仍只发一次声（跨小节也一样）；方向标签（`&segno` `&ds` 等）可写在小节里任何位置；Segno / Coda 画成符号
 - [ ] 笛子专属技巧（颤音 / 波音 / 叠音 / 打音 / 花舌）
 - [ ] 多声部并排渲染
 
