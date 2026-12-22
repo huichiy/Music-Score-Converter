@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Decisions:
 - Placement follows the kind from `classifyDirection` (`directions.ts`, the one classifier). Do not test the label text a second time in the renderer.
@@ -18,12 +18,16 @@ Decisions:
   - They are drawn in the score colour (`svgColor`), so dark mode and the export follow, at about the height of the direction text (roughly 14–20px).
 - To Coda, D.S., D.C. and Fine keep their words. Writing To Coda as "To 𝄌" is out of scope.
 
-- [ ] Renderer test (reading the SVG string): a Coda measure draws the Coda sign as paths at that measure's start, left of its first note; there is no "Coda" text at its end and no 𝄌 character anywhere in the SVG
-- [ ] The same for Segno, from MusicXML (`<segno/>`, `<coda/>`) and from typed `||&segno` / `||&coda`
-- [ ] D.C., D.S., Fine and To Coda labels are drawn exactly where they are now
-- [ ] At a line start the sign clears the measure number, the same way the volta label shifts right of it
-- [ ] The sign does not run into a `1=X` key label, an `N/M` time label, or a volta `N.` label on the same measure
-- [ ] A measure that is a whole rest (in `jn-rest-group`) draws its Segno / Coda at its start too
-- [ ] `tests/fidelity_b_ds_al_coda.xml` checked in the browser (playwright-cli): the Segno sign over m2 and the Coda sign over m6, in light and dark mode and in a PNG export, with no empty boxes
-- [ ] `docs/agents/renderer.md` ("D.C. / D.S. direction text") describes the signs and the two placements
-- [ ] `npm run test` and `npm run build` pass
+- [x] Renderer test (reading the SVG string): a Coda measure draws the Coda sign as paths at that measure's start, left of its first note; there is no "Coda" text at its end and no 𝄌 character anywhere in the SVG
+- [x] The same for Segno, from MusicXML (`<segno/>`, `<coda/>`) and from typed `||&segno` / `||&coda`
+- [x] D.C., D.S., Fine and To Coda labels are drawn exactly where they are now
+- [x] At a line start the sign clears the measure number, the same way the volta label shifts right of it
+- [x] The sign does not run into a `1=X` key label, an `N/M` time label, or a volta `N.` label on the same measure
+- [x] A measure that is a whole rest (in `jn-rest-group`) draws its Segno / Coda at its start too
+- [x] `tests/fidelity_b_ds_al_coda.xml` checked in the browser (playwright-cli): the Segno sign over m2 and the Coda sign over m6, in light and dark mode and in a PNG export, with no empty boxes
+- [x] `docs/agents/renderer.md` ("D.C. / D.S. direction text") describes the signs and the two placements
+- [x] `npm run test` and `npm run build` pass
+
+## Comments
+
+- 2026-12-23: done. Signs are drawn by `renderSign` and placed by `placeSign` (`renderer.ts`; see `docs/agents/renderer.md`, Direction marks). Checked with headless Playwright (Chrome): light, dark, PNG export. Where a sign cannot be lifted over a slur or tuplet bracket (volta, or first line under the header), it moves right inside the bar; if the arc or brackets fill the bar it overlaps them.

@@ -3,6 +3,7 @@ import { isUnpitched } from '../types/score'
 import { parseMeter } from './meter'
 import { scoreArcs } from './slurs'
 import { noteBeats, tupletFactor } from './duration'
+import { classifyDirection } from './directions'
 
 const RENDER_CONFIG = {
   noteWidths: {
@@ -39,6 +40,22 @@ const HAIRPIN_CLEARANCE = 8
 // Inter is only guaranteed on the page, not inside an exported <img>: without
 // fallbacks the PNG/JPEG export renders the whole score in the default serif
 const FONT_FAMILY = "Inter, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif"
+
+// The Segno / Coda box, and the space kept between it and whatever it rests above
+const SIGN_SIZE = 14
+const SIGN_GAP = 2
+// A sign lifted to the volta line's height, right after that line ends, would read as part of it
+const SIGN_AFTER_VOLTA_DX = 6
+// Heights above the baseline. The sign rests where the direction text does, and lifts from there;
+// its top stays under the volta line (44), and without one under what the line above can reach (53)
+const SIGN_REST = 20
+const SIGN_TOP_UNDER_VOLTA = 43
+const SIGN_TOP = 52
+// How far above the baseline each mark on a note reaches (see the drawing code of each)
+const ARTICULATION_REACH: Record<string, number> = { accent: 28, staccato: 24, tenuto: 23, marcato: 29, fermata: 24 }
+const TUPLET_REACH = 32
+const SLUR_REACH = 36
+const TIE_REACH = 28
 
 function escapeSVG(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -466,6 +483,73 @@ function renderTieArc(els: string[], x1: number, x2: number, y: number, color: s
   els.push(`<path class="jn-tie" d="M ${x1},${arcY} Q ${midX},${arcY - 8} ${x2},${arcY}" fill="none" stroke="${color}" stroke-width="1.2"/>`)
 }
 
+// Something drawn above a line's baseline: where it lies across, and how high it reaches
+interface Above { x1: number; x2: number; rise: number }
+
+// What a note draws above its baseline: its grace note, and its digit with the octave dots and
+// articulation (chord rows hang below). `x` is the note's left edge. Brackets and arcs span notes
+// and are added where they are drawn.
+function aboveOfNote(note: NoteObject, x: number, numXOffset: number, redrawn: boolean): Above[] {
+  const dots = drawsOctaveDots(note, redrawn) && note.octave > 0 ? 13.5 + 6 * note.octave : 0
+  const mark = note.articulation && !note.rest && !note.tie
+    ? ARTICULATION_REACH[note.articulation] + 6 * Math.max(0, note.octave)
+    : 0
+  const above = [{ x1: x + numXOffset - 2, x2: x + numXOffset + 13, rise: Math.max(13, dots, mark) }]
+  if (drawsGrace(note)) {
+    const { octave, accidental } = note.graceNote!
+    const rise = Math.max(12, accidental ? 14 : 0, octave > 0 ? 11.2 + 5 * octave : 0)
+    above.push({ x1: x, x2: x + graceRoomOf(note), rise })
+  }
+  return above
+}
+
+// Where a sign goes: at `left` if it fits there between what the bar draws and the line's ceiling,
+// else beside the thing in the way, else at `left` anyway. It stays in the bar's first half: further
+// right it would read as marking the next bar.
+// `bottom` is its height above the baseline.
+function placeSign(
+  above: Above[], left: number, right: number, ceilingAt: (x: number) => number,
+): { x: number; bottom: number } {
+  const beside = above.map(a => a.x2 + 2 * SIGN_GAP).filter(x => x > left && x <= (left + right) / 2).sort((a, b) => a - b)
+  let best = { x: left, bottom: SIGN_REST, over: Infinity }
+  for (const x of [left, ...beside]) {
+    const under = above.filter(a => a.x1 < x + SIGN_SIZE + SIGN_GAP && a.x2 > x - SIGN_GAP)
+    const needed = Math.max(SIGN_REST, ...under.map(a => a.rise + SIGN_GAP))
+    const highest = ceilingAt(x) - SIGN_SIZE
+    const over = Math.max(0, needed - highest)
+    if (over < best.over) best = { x, bottom: Math.min(needed, highest), over }
+    if (over === 0) break
+  }
+  return best
+}
+
+// The two signs, as shapes in a SIGN_SIZE box whose bottom left corner is (x, y). Paths, never the
+// characters 𝄋 / 𝄌: most fonts have no glyph for them, and an exported PNG would show an empty box.
+function renderSign(els: string[], kind: 'segno' | 'coda', x: number, y: number, color: string): void {
+  const top = y - SIGN_SIZE
+  const stroke = `fill="none" stroke="${color}" stroke-width="1.3" stroke-linecap="round"`
+  els.push(`<g class="jn-sign jn-${kind}">`)
+  if (kind === 'coda') {
+    els.push(`<circle cx="${x + 7}" cy="${top + 7}" r="4.5" ${stroke}/>`)
+    els.push(`<line x1="${x}" y1="${top + 7}" x2="${x + 14}" y2="${top + 7}" ${stroke}/>`)
+    els.push(`<line x1="${x + 7}" y1="${top}" x2="${x + 7}" y2="${y}" ${stroke}/>`)
+  } else {
+    els.push(`<path d="M ${x + 10},${top + 3} C ${x + 10},${top} ${x + 4},${top} ${x + 4},${top + 4} C ${x + 4},${top + 7} ${x + 10},${top + 7} ${x + 10},${top + 10} C ${x + 10},${top + 14} ${x + 4},${top + 14} ${x + 4},${top + 11}" ${stroke}/>`)
+    els.push(`<line x1="${x + 2}" y1="${y - 1}" x2="${x + 12}" y2="${top + 1}" ${stroke}/>`)
+    els.push(`<circle cx="${x + 1.3}" cy="${top + 5}" r="1.3" fill="${color}"/>`)
+    els.push(`<circle cx="${x + 12.7}" cy="${top + 9}" r="1.3" fill="${color}"/>`)
+  }
+  els.push(`</g>`)
+}
+
+// Printed words that hold the music glyphs ("D.S. al 𝄌") are spelled out, for the same reason
+function spellSigns(text: string): string {
+  return [['𝄌', 'Coda'], ['𝄋', 'Segno']].reduce((t, [glyph, word]) => t
+    .replace(new RegExp(`${word}\\s*${glyph}`, 'giu'), word)
+    .replace(new RegExp(`(?<=\\S)${glyph}`, 'gu'), ` ${word}`)
+    .replace(new RegExp(glyph, 'gu'), word), text)
+}
+
 export function renderJianpuSVG(
   measures: Measure[],
   keyStr: string,
@@ -509,6 +593,9 @@ export function renderJianpuSVG(
   let prevVoltaNum: number | null = null
 
   renderHeader(svgElements, maxWidth, startX, svgColor, titleStr, keyStr, timeStr, tempoStr)
+  // A sign over the first line must also stay under the header text where that runs
+  const headerBottom = tempoStr ? 75 : 58
+  const headerRight = startX + 7.5 * `Key: 1=${keyStr}   Time: ${timeStr}`.length
   renderBarline(svgElements, startX, currentY, svgColor, false)
 
   // `restIdx[i]` = index of measures[i] in the array the caller passed in (before
@@ -615,6 +702,10 @@ export function renderJianpuSVG(
     if (plan ? plan.lineStart[i] && i > 0 : currentX + measureWidth > maxWidth && currentX > startX) wrapLine()
 
     const numberDigits = currentX === startX ? startLine() : 0
+    // What a volta label (and a sign) at a line start must clear: the measure number's width
+    const labelShift = numberDigits > 0 ? numberDigits * 6 + 4 : 0
+    // Everything this bar draws above its baseline, for placing a Segno / Coda sign
+    const above: Above[] = []
 
     const measureStartX = currentX
 
@@ -705,6 +796,7 @@ export function renderJianpuSVG(
         // At least 8px long: a slur continued from the line above that closes on this line's
         // first note would otherwise start (startX + 22) right of its own end
         renderSlurArc(svgElements, Math.min(slur.x, slurEndX - 8), slurEndX, slur.y, svgColor)
+        above.push({ x1: Math.min(slur.x, slurEndX - 8), x2: slurEndX, rise: SLUR_REACH })
         slur.stop = null
       }
       const pairedStop = slurEnds.get(note)
@@ -721,6 +813,7 @@ export function renderJianpuSVG(
         // first digit, the piece is a short arc over that digit
         const x1 = Math.max(startX + 3, Math.min(tie.x, tieEndX - 8))
         renderTieArc(svgElements, x1, Math.max(tieEndX, x1 + 8), tie.y, svgColor, tie.lift)
+        above.push({ x1, x2: Math.max(tieEndX, x1 + 8), rise: TIE_REACH + tie.lift })
         tie.stop = null
       }
       const tieTo = tieEnds.get(note)
@@ -743,6 +836,7 @@ export function renderJianpuSVG(
       }
 
       renderBeamingUnderlines(svgElements, measureArr, j, currentX, noteWidth, naturalWidth, currentY, cumulative, beamGroup, svgColor)
+      above.push(...aboveOfNote(note, currentX, numXOffset, isRedrawn))
 
       currentX += noteWidth
 
@@ -750,6 +844,7 @@ export function renderJianpuSVG(
         tupletLeft--
         if (tupletLeft === 0 && tupletStartX !== null) {
           renderTupletBracket(svgElements, tupletStartX + 2, currentX - 2, currentY, tupletDigit, svgColor)
+          above.push({ x1: tupletStartX + 2, x2: currentX - 2, rise: TUPLET_REACH })
           tupletStartX = null
         }
       }
@@ -768,14 +863,34 @@ export function renderJianpuSVG(
 
     if (currentX > maxTotalWidth) maxTotalWidth = currentX
 
+    const voltaEndsHere = prevVoltaNum !== null && measureArr._volta === undefined && numberDigits === 0
+    const voltaHead = measureArr._volta !== undefined && prevVoltaNum !== measureArr._volta
     if (measureArr._volta !== undefined) {
-      const labelShift = numberDigits > 0 ? numberDigits * 6 + 4 : 0
-      renderVoltaBracket(svgElements, measureStartX, currentX, currentY, measureArr._volta, prevVoltaNum !== measureArr._volta, svgColor, labelShift)
+      renderVoltaBracket(svgElements, measureStartX, currentX, currentY, measureArr._volta, voltaHead, svgColor, labelShift)
     }
     prevVoltaNum = measureArr._volta ?? null
 
     if (measureArr._direction) {
-      svgElements.push(`<text x="${currentX - 4}" y="${currentY - 20}" font-family="${FONT_FAMILY}" font-size="11" font-style="italic" font-weight="500" fill="${svgColor}" text-anchor="end">${escapeSVG(measureArr._direction)}</text>`)
+      const kind = classifyDirection(measureArr._direction)
+      if (kind === 'segno' || kind === 'coda') {
+        // Segno and Coda mark where the music jumps to: a sign at the bar's start
+        // (right of the measure number and of a volta's "N." label)
+        const left = measureStartX + 2 + labelShift
+          + (voltaHead ? 6 * String(measureArr._volta).length + 8 : 0)
+        // Arcs still open here run on past the bar
+        if (slur.stop) above.push({ x1: slur.x, x2: currentX, rise: SLUR_REACH })
+        if (tie.stop) above.push({ x1: tie.x, x2: currentX, rise: TIE_REACH + tie.lift })
+        const firstLine = currentY === paddingTop + 20
+        const lineTop = measureArr._volta === undefined ? SIGN_TOP : SIGN_TOP_UNDER_VOLTA
+        const place = (from: number) => placeSign(above, from, currentX - 2, x =>
+          firstLine && x < headerRight ? Math.min(lineTop, currentY - headerBottom) : lineTop)
+        let { x, bottom } = place(left)
+        if (voltaEndsHere && bottom + SIGN_SIZE >= SIGN_TOP_UNDER_VOLTA) ({ x, bottom } = place(left + SIGN_AFTER_VOLTA_DX))
+        renderSign(svgElements, kind, x, currentY - bottom, svgColor)
+      } else {
+        // The marks the music leaves from, and any other words, stay at the bar's end
+        svgElements.push(`<text x="${currentX - 4}" y="${currentY - 20}" font-family="${FONT_FAMILY}" font-size="11" font-style="italic" font-weight="500" fill="${svgColor}" text-anchor="end">${escapeSVG(spellSigns(measureArr._direction))}</text>`)
+      }
     }
 
     const chordOffset = measureArr.reduce((m, n) => Math.max(m, chordExtent(n, redrawn.has(n))), 0)

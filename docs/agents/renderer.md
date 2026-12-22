@@ -74,8 +74,18 @@ Rendered at `measureStartX + 2`, `currentY + 22`, italic, font-size 12.
 ### SVG height
 `totalHeight = Math.max(currentY + 40, maxBottomY + 8)` *(Architecture Rules)*; `maxBottomY` is the bottom of the deepest chord stack (+ its dynamic).
 
-### D.C. / D.S. direction text
-Rendered at `currentX - 4`, `currentY - 20`, italic, text-anchor end, after closing barline.
+### Direction marks: Segno / Coda signs, D.C. / D.S. text
+`classifyDirection` (`directions.ts`) picks the placement; the label text is not tested again.
+- **`segno` and `coda`** mark where the music jumps **to**: a sign at the bar's **start**, never words. `renderSign` draws it as shapes in `svgColor`, 14×14 (`SIGN_SIZE`), in `<g class="jn-sign jn-segno|jn-coda">` with no `data-m`. Never the characters 𝄋 / 𝄌: most fonts have no glyph, and a PNG export would show an empty box.
+- **Everything else** (`fine`, `dc`, `ds`, `tocoda`, unknown words) marks where the music leaves: italic text at `currentX - 4`, `currentY - 20`, text-anchor end. `spellSigns` prints a 𝄌 / 𝄋 inside such a label as `Coda` / `Segno`.
+
+Sign placement (`placeSign`, separate from the drawing):
+- Left edge at `measureStartX + 2`, plus `labelShift` (the measure number's width at a line start, shared with the volta label), plus the volta's `N.` label where one is printed.
+- Its bottom rests at baseline − 20 and lifts 2px above whatever the bar draws under it. The bar loop collects that as `above` (`Above`: x range + height): `aboveOfNote` for a note's digit, octave dots, articulation and grace note; tuplet brackets, slurs and tie arcs where they are drawn, plus arcs still open at the bar's end.
+- **Ceiling:** 52 above the baseline; 43 on a bar with a volta (line at 44); on the first line, under the header text (`headerRight` / `headerBottom`, estimated) where the sign would sit below it.
+- **No room to lift:** the sign moves right, past what is in the way, never past the bar's middle, where it would read as marking the next bar (a triplet on beat 1 of the first line or under a volta).
+- **No room anywhere** (a volta or first-line header over a slur or tuplet brackets that fill the bar): it sits at the bar start against the ceiling and overlaps the arc or bracket.
+- Lifted to the volta line's height right after that line ends, it moves 6px further right (`SIGN_AFTER_VOLTA_DX`) so the two don't read as one stroke.
 
 ### Route B v3: volta / tuplet / temp time signature (renderer)
 - **Volta `{N}`** — horizontal bracket at `currentY - 44` from `measureStartX` to measure end, wrapped in `<g class="jn-volta">`; hook + `N.` label only drawn when the previous measure's `_volta` differs (consecutive same-number measures join into one visual bracket; line wraps break it naturally). At a line start the label shifts right of the measure number it would otherwise sit on. A hairpin reaches baseline + 35, so a line carrying one pushes the next line down by `HAIRPIN_CLEARANCE` (8) to keep the next volta bracket off it.

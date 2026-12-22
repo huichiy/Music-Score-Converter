@@ -6,7 +6,10 @@
 // an internal helper is renamed. Baselines: the first staff sits at y = 100
 // (no tempo) / 120 (tempo), lines are 80 apart, a note starts at x = 20.
 
-import { computeOrigIdxMap } from '../src/lib/editor'
+import { readFileSync } from 'node:fs'
+import { DOMParser } from 'linkedom'
+import { computeOrigIdxMap, parseFromText } from '../src/lib/editor'
+import { parseXMLToNoteObjects } from '../src/lib/parser'
 import { renderJianpuSVG } from '../src/lib/renderer'
 import type { ChordNote, Measure, MeasureArray, NoteObject } from '../src/types/score'
 
@@ -569,6 +572,172 @@ describe('18. A tie shorter than one beat is the digit again under a tie arc', (
   // the note before was edited to another pitch: the continuation still sounds that pitch, so no 5 under an arc
   const edited = render([measure([q(1), q(2), q(3), e(3)]), measure([e(5, { tie: true }), q(2), q(3), q(4)])])
   assertEq('a continuation whose note before has another pitch stays a dash', [byText(edited, '-').length, tieArcs(edited).length], [1, 0])
+})
+
+// ── Segno / Coda signs (direction-placement 01) ───────────────────────────
+interface Box { x1: number; y1: number; x2: number; y2: number; what: string }
+
+const boxOf = (what: string, xs: number[], ys: number[]): Box =>
+  ({ x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys), what })
+const attr = (el: string, name: string) => parseFloat(el.match(new RegExp(` ${name}="([\\d.-]+)"`))?.[1] ?? 'NaN')
+
+// The space every shape and every glyph in a piece of markup takes (glyphs estimated from the
+// font size; a quadratic curve reaches halfway to its control point)
+function boxes(markup: string): Box[] {
+  const out: Box[] = []
+  for (const [el, a, text] of markup.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)) {
+    // (SVG prints a run of spaces as one)
+    const size = attr(el, 'font-size'), w = size * 0.6 * text.replace(/\s+/g, ' ').length, y = attr(el, 'y')
+    const x = attr(el, 'x') - (a.includes('text-anchor="end"') ? w : a.includes('text-anchor="middle"') ? w / 2 : 0)
+    out.push(boxOf(`text ${text}`, [x, x + w], [y - size * 0.72, y]))
+  }
+  for (const [el] of markup.matchAll(/<line [^>]*>/g))
+    out.push(boxOf('line', [attr(el, 'x1'), attr(el, 'x2')], [attr(el, 'y1'), attr(el, 'y2')]))
+  for (const [el] of markup.matchAll(/<circle [^>]*>/g)) {
+    const cx = attr(el, 'cx'), cy = attr(el, 'cy'), r = attr(el, 'r')
+    out.push(boxOf('circle', [cx - r, cx + r], [cy - r, cy + r]))
+  }
+  for (const [, d] of markup.matchAll(/<path [^>]*\bd="([^"]+)"/g)) {
+    const pts = [...d.matchAll(/([\d.-]+),([\d.-]+)/g)].map(m => [parseFloat(m[1]), parseFloat(m[2])])
+    if (/ Q /.test(d)) pts[1] = [pts[1][0], (pts[0][1] + pts[1][1]) / 2]
+    out.push(boxOf('path', pts.map(p => p[0]), pts.map(p => p[1])))
+  }
+  return out
+}
+
+const SIGN = /<g class="jn-sign (jn-segno|jn-coda)">([\s\S]*?)<\/g>/g
+const signs = (svg: string) => [...svg.matchAll(SIGN)].map(([, kind, inner]) => {
+  const b = boxes(inner)
+  return { kind, inner, box: boxOf(kind, b.flatMap(v => [v.x1, v.x2]), b.flatMap(v => [v.y1, v.y2])) }
+})
+// What the sign of a one-sign score runs into
+function touching(svg: string): string[] {
+  const [s] = signs(svg)
+  if (!s) return ['no sign']
+  return boxes(svg.replace(SIGN, ''))
+    .filter(b => b.x1 < s.box.x2 && b.x2 > s.box.x1 && b.y1 < s.box.y2 && b.y2 > s.box.y1)
+    .map(b => `${b.what} at ${b.x1},${b.y1}`)
+}
+const signBox = (svg: string) => signs(svg)[0]?.box ?? boxOf('none', [NaN], [NaN])
+const fromText = (text: string, width = 800, mpl = 0, tempo = '') => {
+  const p = parseFromText(text, 'C', '4/4', tempo, 'T')
+  return renderJianpuSVG(p.measures, p.keyStr, p.timeStr, 'T', width, tempo, false, mpl)
+}
+const noGlyph = (svg: string) => !/[𝄋𝄌]/u.test(svg)
+
+describe('Segno / Coda are drawn as signs at the start of their bar', () => {
+  for (const [kind, label] of [['coda', 'Coda'], ['segno', 'Segno']]) {
+    const svg = render([bar(), bar({ _direction: label }), bar()])
+    const s = signs(svg)
+    const b = signBox(svg)
+    // bar 2 starts at x = 20 + 8 lead-less quarters of 40
+    const start = 20 + 160
+    assertEq(`${label}: one sign, of shapes only, with no data-m`, [s.map(v => v.kind), /<text|data-/.test(s[0]?.inner ?? '')], [[`jn-${kind}`], false])
+    assertNear(`${label}: left edge 2px into its bar`, b.x1, start + 2, 1)
+    assertEq(`${label}: 14–16px tall, resting at the direction text's height`, [b.y2 - b.y1 >= 14, b.y2 - b.y1 <= 16, b.y2 <= 80, b.y2 > 78], [true, true, true, true])
+    assertEq(`${label}: no word, no glyph, nothing touched`, [byText(svg, label).length, noGlyph(svg), touching(svg)], [0, true, []])
+    assertEq(`${label}: in the score colour, dark too`, renderJianpuSVG([bar({ _direction: label })], 'C', '4/4', 'T', 800, '', true).match(SIGN)?.[0].includes('#FFFFFF'), true)
+  }
+
+  // from typed tags and from MusicXML <segno/> <coda/>
+  const typed = fromText('1 2 3 4 ||&segno | 5 5 5 5 ||&coda | 6 6 6 6 ||')
+  assertEq('typed ||&segno / ||&coda', signs(typed).map(v => v.kind), ['jn-segno', 'jn-coda'])
+  const xml = readFileSync(new URL('../tests/fidelity_b_ds_al_coda.xml', import.meta.url), 'utf8')
+  const doc = new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document
+  const fid = render(parseXMLToNoteObjects(doc), '4/4', 4)
+  assertEq('MusicXML <segno/> and <coda/>', signs(fid).map(v => v.kind), ['jn-segno', 'jn-coda'])
+  assertEq('…the other directions keep their words', [byText(fid, 'To Coda').length, byText(fid, 'D.S. al Coda').length, byText(fid, 'Segno').length + byText(fid, 'Coda').length], [1, 1, 0])
+
+  // the leaving marks and unknown text are where they always were
+  for (const d of ['D.C.', 'D.S. al Coda', 'Fine', 'To Coda', 'rit.']) {
+    const t = byText(render([bar({ _direction: d }), bar()]), d)[0]
+    assertEq(`${d}: still right-aligned at the end of its bar`, [t?.x, t?.y, t?.attrs.includes('text-anchor="end"'), signs(render([bar({ _direction: d })])).length], [176, 80, true, 0])
+  }
+
+  // printed labels holding a music glyph read as words
+  for (const [raw, shown] of [['D.S. al 𝄌', 'D.S. al Coda'], ['To 𝄌', 'To Coda'], ['D.S. al Coda 𝄌', 'D.S. al Coda'], ['dal 𝄋 al Fine', 'dal Segno al Fine']]) {
+    const svg = render([bar({ _direction: raw })])
+    assertEq(`${raw} is printed as ${shown}`, [byText(svg, shown).length, noGlyph(svg)], [1, true])
+  }
+
+  const rest = render([bar(), wholeRest({ _direction: 'Coda' }), bar()])
+  assertNear('a whole-rest bar draws its sign at its start', signBox(rest).x1, 182, 1)
+  assertEq('…outside the rest group, touching nothing', [/jn-rest-group"[^>]*>(?:(?!<\/g>)[\s\S])*jn-sign/.test(rest), touching(rest)], [false, []])
+})
+
+describe('a Segno / Coda sign touches nothing the bar draws', () => {
+  const triplet = (p: Partial<NoteObject> = {}) => note({ degree: 5, type: 'eighth', tuplet: 3, ...p })
+  const mark = (first: NoteObject[], meta: Meta = {}) =>
+    render([bar(), measure([...first, note({ degree: 2 }), note({ degree: 3 })], { _direction: 'Segno', ...meta }), bar()])
+  const start = 182
+  const cases: [string, NoteObject[], Meta][] = [
+    ['one high dot', [note({ octave: 1 })], {}],
+    ["5'' (two high dots)", [note({ degree: 5, octave: 2 })], {}],
+    ['three high dots', [note({ octave: 3 })], {}],
+    ['a grace note two octaves up', [note({ graceNote: { degree: 5, octave: 2, accidental: '#' } })], {}],
+    ['an accent over a high note', [note({ octave: 1, articulation: 'accent' })], {}],
+    ['a fermata', [note({ articulation: 'fermata' })], {}],
+    ['a triplet on beat 1', [triplet(), triplet(), triplet()], {}],
+    ['a slur from the first note', [note({ slurStart: true }), note({ slurStop: true })], {}],
+    ['1=D', [note()], { _key: 'D' }],
+    ['@3/4', [note()], { _timeSig: '3/4' }],
+    ['a repeat start', [note()], { _repeatStart: true }],
+    ['a volta label', [note()], { _volta: 2 }],
+    ['a volta over two high dots', [note({ octave: 2 })], { _volta: 1 }],
+  ]
+  for (const [name, notes, meta] of cases) {
+    const svg = mark(notes, meta)
+    const b = signBox(svg)
+    assertEq(`${name}: clear, and never above the volta line`, [touching(svg), !meta._volta || b.y1 > 100 - 44], [[], true])
+  }
+  assertNear('nothing in the way: at the bar start', signBox(mark([note()])).x1, start, 1)
+  assertNear("5'': still at the bar start, lifted", signBox(mark([note({ degree: 5, octave: 2 })])).x1, start, 1)
+  assertEq('…above the second dot', signBox(mark([note({ degree: 5, octave: 2 })])).y2 < 100 - 25.5, true)
+  assertNear('a triplet on beat 1: still at the bar start, above the bracket', signBox(mark([triplet(), triplet(), triplet()])).x1, start, 1)
+  const volta = signBox(mark([note()], { _volta: 2 }))
+  const label = byText(mark([note()], { _volta: 2 }), '2.')[0]
+  assertEq('a volta label: the sign sits right of it', volta.x1 > label.x + 8, true)
+  const continued = render([bar({ _volta: 1 }), bar({ _volta: 1, _direction: 'Segno' })])
+  assertNear('a volta that only continues prints no label: at the bar start', signBox(continued).x1, start, 1)
+
+  // under a volta line there is no room above a tuplet bracket: beside it instead
+  const boxed = mark([triplet(), triplet(), triplet()], { _volta: 1 })
+  assertEq('a volta over a triplet: clear of both, moved right within the bar', [touching(boxed), signBox(boxed).x1 > start, signBox(boxed).x2 < signBox(boxed).x1 + 20], [[], true, true])
+
+  // no room anywhere (a volta over a slur that spans the bar): the volta line still wins
+  const fullSlur = render([measure([note({ slurStart: true }), note(), note(), note({ slurStop: true })], { _volta: 1, _direction: 'Segno' })])
+  assertEq('no room at all: the sign stays at the bar start under the volta line', [signBox(fullSlur).y1 > 100 - 44, signBox(fullSlur).x1 < 60], [true, true])
+
+  // a sign lifted to the height of the volta line that ends at its barline stands clear of the line's end
+  const after = render([bar(), bar({ _volta: 1 }), measure([note({ slurStart: true }), note({ slurStop: true })], { _direction: 'Coda' })])
+  const lineEnd = Math.max(...boxes(after.match(/<g class="jn-volta">([\s\S]*?)<\/g>/)![1]).map(b => b.x2))
+  assertEq('after a volta: a lifted sign keeps 6px from the end of the line, a low one stays put', [
+    signBox(after).x1 - lineEnd >= 6,
+    signBox(render([bar(), bar({ _volta: 1 }), bar({ _direction: 'Coda' })])).x1 - lineEnd,
+  ], [true, 2])
+
+  // a slur arriving from the previous bar
+  const arriving = render([measure([note({ slurStart: true }), note()]), measure([note({ slurStop: true }), note()], { _direction: 'Coda' })])
+  assertEq('a slur arriving from the bar before: clear', touching(arriving), [])
+})
+
+describe('a Segno / Coda sign at a line start', () => {
+  // ten one-bar lines: the last carries the sign beside measure number 10
+  const ten = render([...Array.from({ length: 9 }, () => bar()), bar({ _direction: 'Segno' })], '4/4', 1)
+  const num = sized(ten, 10).find(t => t.text === '10')!
+  assertEq('clears a two-digit measure number', [signBox(ten).x1 >= num.x + 12, signBox(ten).x1 < 50, touching(ten)], [true, true, []])
+
+  for (const tempo of ['', '120']) {
+    for (const [name, octave] of [['plain', 0], ['two high dots', 2]] as const) {
+      const svg = render([measure([note({ octave }), note()], { _direction: 'Segno' })], '4/4', 0, 800, tempo)
+      const header = tempo ? 71 + 4 : 54 + 4
+      assertEq(`first line, ${name}, tempo "${tempo}": under the header, touching nothing`, [signBox(svg).y1 >= header, touching(svg)], [true, []])
+    }
+  }
+  const tripletFirst = fromText('~3 5/ 5/ 5/ 2 3 4 ||&segno', 800, 0)
+  assertEq('a triplet on the first line: clear of bracket and header', [touching(tripletFirst), signBox(tripletFirst).y1 >= 58], [[], true])
+  const volta = fromText('1 2 3 4 | {1} 5 5 5 5 ||&coda |', 800, 1)
+  assertEq('a volta bar at a line start: right of number and label', touching(volta), [])
 })
 
 // ============================================================================
