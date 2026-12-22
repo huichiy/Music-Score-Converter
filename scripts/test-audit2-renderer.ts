@@ -655,7 +655,8 @@ describe('Segno / Coda are drawn as signs at the start of their bar', () => {
   }
 
   // printed labels holding a music glyph read as words
-  for (const [raw, shown] of [['D.S. al 𝄌', 'D.S. al Coda'], ['To 𝄌', 'To Coda'], ['D.S. al Coda 𝄌', 'D.S. al Coda'], ['dal 𝄋 al Fine', 'dal Segno al Fine']]) {
+  for (const [raw, shown] of [['D.S. al 𝄌', 'D.S. al Coda'], ['To 𝄌', 'To Coda'], ['D.S. al Coda 𝄌', 'D.S. al Coda'], ['dal 𝄋 al Fine', 'dal Segno al Fine'],
+    ['𝄌 To Coda', 'To Coda'], ['To 𝄌 Coda', 'To Coda'], ['D.S. 𝄋 al Coda', 'D.S. Segno al Coda']]) {
     const svg = render([bar({ _direction: raw })])
     assertEq(`${raw} is printed as ${shown}`, [byText(svg, shown).length, noGlyph(svg)], [1, true])
   }

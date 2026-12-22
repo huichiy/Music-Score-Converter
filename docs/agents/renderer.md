@@ -77,7 +77,7 @@ Rendered at `measureStartX + 2`, `currentY + 22`, italic, font-size 12.
 ### Direction marks: Segno / Coda signs, D.C. / D.S. text
 `classifyDirection` (`directions.ts`) picks the placement; the label text is not tested again.
 - **`segno` and `coda`** mark where the music jumps **to**: a sign at the bar's **start**, never words. `renderSign` draws it as shapes in `svgColor`, 14×14 (`SIGN_SIZE`), in `<g class="jn-sign jn-segno|jn-coda">` with no `data-m`. Never the characters 𝄋 / 𝄌: most fonts have no glyph, and a PNG export would show an empty box.
-- **Everything else** (`fine`, `dc`, `ds`, `tocoda`, unknown words) marks where the music leaves: italic text at `currentX - 4`, `currentY - 20`, text-anchor end. `spellSigns` prints a 𝄌 / 𝄋 inside such a label as `Coda` / `Segno`.
+- **Everything else** (`fine`, `dc`, `ds`, `tocoda`, unknown words) marks where the music leaves: italic text at `currentX - 4`, `currentY - 20`, text-anchor end. `spellSigns` prints a 𝄌 / 𝄋 inside such a label as `Coda` / `Segno`, or drops it when the label has that word already (`𝄌 To Coda`).
 
 Sign placement:
 - Left edge at `measureStartX + 2`, plus `labelShift` (the measure number's width at a line start, shared with the volta label), plus the volta's `N.` label where one is printed. It never moves further right: over a later beat it would mark the wrong place to jump to.

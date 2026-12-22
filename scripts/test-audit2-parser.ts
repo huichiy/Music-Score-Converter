@@ -466,7 +466,7 @@ describe('7b. To Coda written as a sound, a sign or the glyph', () => {
     parseXMLToNoteObjects(new DOMParser().parseFromString(fixture.replace(printed, toCoda), 'text/xml') as unknown as Document)
   const orderWith = (toCoda: string) => expandRepeats(measuresWith(toCoda)).map(e => e.measureIdx)
   assertEq('the fixture still has the To Coda this rewrites', fixture.includes(printed), true)
-  for (const [label, toCoda] of [['<sound tocoda>', '<sound tocoda="coda1"/>'], ['"To" + <coda/>', toSign], ['"To 𝄌"', direction(words('To 𝄌'))], ['<coda/> + its <sound tocoda>', ownSound]]) {
+  for (const [label, toCoda] of [['<sound tocoda>', '<sound tocoda="coda1"/>'], ['"To" + <coda/>', toSign], ['"To 𝄌"', direction(words('To 𝄌'))], ['"𝄌 To Coda"', direction(words('𝄌 To Coda'))], ['<coda/> + its <sound tocoda>', ownSound]]) {
     assertEq(`${label} plays like the printed words`, orderWith(toCoda), [0, 1, 2, 3, 4, 1, 2, 3, 5, 6])
     const text = serializeToText(measuresWith(toCoda), 'C', '4/4', '', '')
     assertEq(`${label} after 应用: one &tocoda, same order`,

@@ -522,9 +522,13 @@ function renderSign(els: string[], kind: 'segno' | 'coda', x: number, y: number,
   els.push(`</g>`)
 }
 
-// Printed words that hold the music glyphs ("D.S. al 𝄌") are spelled out, for the same reason
+// Printed words that hold the music glyphs ("D.S. al 𝄌") are spelled out, for the same reason; a
+// glyph beside its own word ("𝄌 To Coda") is left out
 function spellSigns(text: string): string {
-  return text.replace(/(\s*coda)?\s*𝄌/giu, ' Coda').replace(/(\s*segno)?\s*𝄋/giu, ' Segno')
+  return text
+    .replace(/𝄌/gu, /coda/i.test(text) ? ' ' : ' Coda ')
+    .replace(/𝄋/gu, /segno/i.test(text) ? ' ' : ' Segno ')
+    .replace(/\s+/g, ' ').trim()
 }
 
 export function renderJianpuSVG(

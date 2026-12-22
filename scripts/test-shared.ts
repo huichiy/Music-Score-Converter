@@ -49,6 +49,9 @@ describe('classifyDirection: one reading of the printed words', () => {
   assertEq('D.S. in every spelling', kinds(['D.S.', 'D.S', 'DS', 'D. S. al Coda', 'DS al Fine', 'Dal Segno', 'dal segno al Coda']), ['ds'])
   assertEq('Segno', kinds(['Segno', 'segno', '𝄋']), ['segno'])
   assertEq('To Coda is not Coda', [classifyDirection('To Coda'), classifyDirection('Coda'), classifyDirection('𝄌')], ['tocoda', 'coda', 'coda'])
+  assertEq('a sign in front of words is decoration: the words decide',
+    ['𝄌 To Coda', '𝄌To Coda', '𝄋 D.S. al Coda', '𝄌 Coda', '𝄋 Segno'].map(classifyDirection), ['tocoda', 'tocoda', 'ds', 'coda', 'segno'])
+  assertEq('…and a sign with other words stays that sign', ['𝄌 2', '𝄋 rit.'].map(classifyDirection), ['coda', 'segno'])
   assertEq('other words are nothing', kinds(['', 'rit.', 'define', 'dolce', 'dsus', 'dcx', 'Allegro', 'finely']), [null])
   assertEq('missing text', [classifyDirection(undefined), classifyDirection(null)], [null, null])
 })

@@ -80,7 +80,7 @@ Music-Score-Converter/
 │   │   ├── parser.ts                — MusicXML parser, MIDI reader (midiToJianpu), pitch conversion, transposition
 │   │   ├── renderer.ts              — SVG layout engine
 │   │   ├── editor.ts                — Route B serialize/parse + token positions + Route A `editedNote`
-│   │   ├── directions.ts            — `classifyDirection`: Fine / D.C. / D.S. / Segno / Coda from a direction's text
+│   │   ├── directions.ts            — `classifyDirection`: Fine / D.C. / D.S. / Segno / To Coda / Coda from a direction's text
 │   │   ├── meter.ts                 — `parseMeter` / `barBeatsOf` (additive `3+2/8`, "none", clamped)
 │   │   ├── textHeader.ts            — Route B header lines (`parseHeaderLine`, `HEADER_LINE_RE`, `cleanTitle`)
 │   │   ├── slurs.ts                 — `scoreArcs`: every arc a score draws, from one pairing — slurs (start → stop) and short-tie arcs (digit → continuation shorter than a beat)
