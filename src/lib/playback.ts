@@ -268,7 +268,8 @@ export function buildPlaybackEvents(
       // Tie continuation: the note last struck (all voices of a chord, not just the
       // melody) now ends where this continuation ends, instead of re-attacking. Set
       // from its own start: after a grace note a very short main note ends past its
-      // written end, or can even start past the continuation's end (hence the floor).
+      // written end. The floor is the shortest a main note sounds: 32nds in a tuplet
+      // of 15 or more can leave less than that between the grace and the end.
       if (noteObj.tie) {
         beat += dur
         for (const ev of held) ev.durBeats = Math.max(0.01, beat - ev.startBeat)

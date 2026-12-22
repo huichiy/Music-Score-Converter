@@ -389,9 +389,11 @@ describe('9. A tie after a very short grace-noted note holds the main pitch (rou
     timed([measure([short(), held()]), measure([held()])]), [[0, 0.125, 87], [0.125, 2, 64]])
   assertEq('untied 3///[2] keeps its timing',
     timed([measure([short({ graceNote: { degree: 2, octave: 0, accidental: '' } })])]), [[0, 0.125, 62], [0.125, 0.01, 64]])
-  // Both end before the main note even starts (0.125): it keeps the shortest length, never a negative one
-  assertEq('a continuation that ends inside the grace note leaves a positive length',
-    timed([measure([short({ tuplet: 9 }), held({ type: '32nd', tuplet: 9 })])]).map((e) => e[1]), [0.125, 0.097222])
+  // A tuplet 32nd is shorter than its grace note: the main note starts past its own written end
+  assertEq('a tuplet 32nd: held from the end of the grace to the end of the continuation (2/9 of a beat)',
+    timed([measure([short({ tuplet: 9 }), held({ type: '32nd', tuplet: 9 })])]), [[0, 0.125, 87], [0.125, 0.097222, 64]])
+  assertEq('32nds of a 15-tuplet end 0.0083 beats after the grace: the main note keeps the shortest length, 0.01',
+    timed([measure([short({ tuplet: 15 }), held({ type: '32nd', tuplet: 15 })])]), [[0, 0.125, 87], [0.125, 0.01, 64]])
 
   // Nothing is left to lengthen after silence
   const struck = [[0, 1, 64]]
@@ -401,6 +403,14 @@ describe('9. A tie after a very short grace-noted note holds the main pitch (rou
   assertEq('tie after a silent bar lengthens nothing',
     timed([first(), measure([note({ degree: 0, rest: true, type: 'whole' })]), measure([held()])]), struck)
   assertEq('tie after a [N] block lengthens nothing', timed([first(), { _multiRest: 2 }, measure([held()])]), struck)
+  assertEq('tie at the start of the score lengthens nothing', timed([measure([held(), note({ degree: 3 })])]), [[1, 1, 64]])
+
+  // What a tie holds is the note played before it, not the one written before it
+  const repeated = measure([held(), short()])
+  repeated._repeatStart = true
+  repeated._repeatEnd = true
+  assertEq('a repeat back to a bar that opens with a tie holds the last note played, not its grace',
+    timed([repeated]), [[1, 0.125, 87], [1.125, 1, 64], [2.125, 0.125, 87], [2.25, 0.01, 64]])
 })
 
 // ============================================================================
