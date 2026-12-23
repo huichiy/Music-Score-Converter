@@ -51,6 +51,7 @@ Music-Score-Converter/
 │   ├── test-audit2-renderer.ts      — audit 2: drawing positions read back out of the SVG string
 │   ├── test-audit2-editor.ts        — audit 2: Route B parse/serialize, `editedNote`, markings before barlines
 │   ├── test-audit2-app.ts           — audit 2: `scoreFile.ts` (friendly errors, titles, part key fallback, transpose options), score-fidelity acceptance (tests/fidelity_* → text editor → 应用: measures, SVG, playback unchanged)
+│   ├── test-ornaments.ts            — dizi ornaments: the list, Route B brackets, held notes, rests / X, `editedNote`
 │   ├── test-audit2-ocr.ts           — audit 2: model ids, request bodies, error wording, timeout, Worker cap, merge/normalize, prompts (no network)
 │   └── test-roundtrip-property.ts   — property test: 2000 seeded random scores through serializeToText → parseFromText keep measure count, bar lengths, expandRepeats order, playback events, markings and text (`ROUNDTRIP_SCORES=200000` for a deep check; a failure prints its replay seed)
 ├── scripts/screenshots.mjs          — README screenshot capture (Playwright, dev server on :7790)
@@ -81,6 +82,7 @@ Music-Score-Converter/
 │   │   ├── parser.ts                — MusicXML parser, MIDI reader (midiToJianpu), pitch conversion, transposition
 │   │   ├── renderer.ts              — SVG layout engine
 │   │   ├── editor.ts                — Route B serialize/parse + token positions + Route A `editedNote`
+│   │   ├── ornaments.ts             — `ORNAMENTS`: the dizi ornaments' Route B spellings, order and names; `ornamentOfText`, `withOrnament`, `allowedOrnaments` (rest: breath only; X: no pitched ones; tie: none)
 │   │   ├── directions.ts            — `classifyDirection`: Fine / D.C. / D.S. / Segno / To Coda / Coda from a direction's text; `addDirections`: a bar's list
 │   │   ├── meter.ts                 — `parseMeter` / `barBeatsOf` (additive `3+2/8`, "none", clamped)
 │   │   ├── textHeader.ts            — Route B header lines (`parseHeaderLine`, `HEADER_LINE_RE`, `cleanTitle`)
@@ -129,6 +131,7 @@ interface NoteObject {
   chordNotes?: ChordNote[]                              // double-stops stacked below the melody
   articulation?: 'accent' | 'staccato' | 'tenuto' | 'marcato' | 'fermata' | ''
   graceNote?: GraceNote | null                          // 倚音 attached to this note
+  ornaments?: Ornament[]                                // 笛子装饰音; one of each, table order, absent when none (`src/lib/ornaments.ts`)
   tuplet?: number                                       // tuplet group size (3 = triplet); Route B `~N`
   tupletLen?: number                                    // on a group's FIRST note, when the group isn't `tuplet` notes long (quarter + eighth triplet = 2); Route B `~N:K`
 }
@@ -213,7 +216,7 @@ Auto-detection can only guess ONE default — the melody — and that guess is w
 | OCR output caps: Gemini and the default channel 32768, Anthropic 16000, OpenAI `max_completion_tokens` 25000, Groq / custom 8192 | Thinking tokens count against the cap (the Gemini lesson, repeated by Claude 5.5 and GPT-6): 8192 cut a dense 40-bar page off after 9–10 bars, and a test at 40000 returned 36–39 of them. The Worker clamps to 32768 (`MAX_OUTPUT_TOKENS`) — the client's 32768 already sits on that ceiling, so going higher needs a Worker change **and** `wrangler deploy` |
 | No `temperature` / `top_p` / `top_k` on Anthropic requests | Claude Sonnet / Haiku 5.5 reject any non-default sampling value with a 400 — `temperature: 0` silently broke every BYOK Claude call when the BYOK default moved to Sonnet 5.5 |
 | `normalizeOcrText` runs before the OCR result enters the store | The result box must show exactly what will be parsed; never normalize at render time |
-| Pitch math, `tupletFactor`, `computeOrigIdxMap`, `durationBeats` / `noteBeats`, `isCollapsibleRest`, `classifyDirection`, `parseMeter` / `barBeatsOf`, `parseHeaderLine` / `readKey`, `scoreArcs` / `sameTiePitch`, `isUnpitched` have exactly ONE copy | Pitch math lives in parser.ts (`pitchToJianpu` / `semitoneToJianpu` / `jianpuToSemitone`) and is used by MusicXML, ABC, MIDI, transposition and playback; editor.ts imports `isCollapsibleRest` from renderer.ts; the direction, meter, header, slur, duration and X readers are the small modules `directions.ts`, `meter.ts`, `textHeader.ts`, `slurs.ts`, `duration.ts`, `types/score.ts`, each read by import, renderer, editor, playback and OCR alike. A second copy drifts: a copied rest predicate let the `data-m` index space drift between renderer and editor; playback followed "Da Capo al Fine" while the text editor dropped it, so saving a score changed how it played |
+| Pitch math, `tupletFactor`, `computeOrigIdxMap`, `durationBeats` / `noteBeats`, `isCollapsibleRest`, `classifyDirection`, `parseMeter` / `barBeatsOf`, `parseHeaderLine` / `readKey`, `scoreArcs` / `sameTiePitch`, `isUnpitched`, `ornamentOfText` / `allowedOrnaments` have exactly ONE copy | Pitch math lives in parser.ts (`pitchToJianpu` / `semitoneToJianpu` / `jianpuToSemitone`) and is used by MusicXML, ABC, MIDI, transposition and playback; editor.ts imports `isCollapsibleRest` from renderer.ts; the direction, meter, header, slur, duration and X readers are the small modules `directions.ts`, `meter.ts`, `textHeader.ts`, `slurs.ts`, `duration.ts`, `types/score.ts`, `ornaments.ts`, each read by import, renderer, editor, playback and OCR alike. A second copy drifts: a copied rest predicate let the `data-m` index space drift between renderer and editor; playback followed "Da Capo al Fine" while the text editor dropped it, so saving a score changed how it played |
 | Every `localStorage` access — including a `typeof localStorage` guard — sits inside `try` | With storage blocked (Chrome "block all cookies", some in-app browsers) the global getter itself throws; prefs are read at store init, so one escaped throw white-screens the app. BYOK config falls back to an in-memory copy for the session |
 | Playback times are in beats; only `tonePlayer` knows seconds/BPM | Lets the speed slider change `Transport.bpm` without re-deriving the music, and keeps the scheduler unit-testable without tempo |
 | `expandRepeats` must keep the `justJumped` flag | Without it `|:` resets the pass counter on the jump back → infinite loop |

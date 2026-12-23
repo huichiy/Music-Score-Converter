@@ -92,7 +92,7 @@ export function isWholeRestMeasure(m: Measure): boolean {
 
 // Whole-rest measures that may merge into a [N] block. One that carries ANY
 // marking must stay a real measure or the marking vanishes: volta bracket,
-// time/key label, repeat signs, dynamic, hairpin, D.C./Fine text.
+// time/key label, repeat signs, dynamic, hairpin, D.C./Fine text, an ornament on the rest.
 // editor.ts (computeOrigIdxMap, serializer) imports this instead of keeping
 // its own copy — the two must agree exactly or the data-m index space drifts.
 export function isCollapsibleRest(m: Measure): boolean {
@@ -100,6 +100,7 @@ export function isCollapsibleRest(m: Measure): boolean {
   const a = m as MeasureArray
   return a._volta === undefined && !a._timeSig && !a._key
     && !a._repeatStart && !a._repeatEnd && !a._dynamic && !a._wedge && !a._directions?.length
+    && !a[0].ornaments?.length
 }
 
 // Collapse runs of 2+ collapsible rests into { _multiRest: N }. `first[k]` is

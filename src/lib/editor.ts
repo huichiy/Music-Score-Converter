@@ -4,6 +4,7 @@ import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, restRunStart } fr
 import { durationBeats, tupletFactor } from './duration'
 import { addDirections, classifyDirection } from './directions'
 import { barBeatsOf } from './meter'
+import { ORNAMENTS, allowedOrnaments, ornamentOfText, withOrnament } from './ornaments'
 import { splitDuration } from './parser'
 import { isPitchedTie, sameTiePitch, scoreArcs } from './slurs'
 import { KEY_CHANGE_SRC, KEY_CHANGE_TOK, cleanTitle, parseHeaderLine, readKey } from './textHeader'
@@ -83,6 +84,10 @@ export function editedNote(old: NoteObject, updated: Partial<NoteObject>): NoteO
     note.octave = 0
     note.accidental = ''
   }
+  // Only what this note may keep: a rest the breath, an X what needs no pitch, a tie none
+  const ornaments = allowedOrnaments(note)
+  if (ornaments) note.ornaments = ornaments
+  else delete note.ornaments
   return note
 }
 
@@ -195,6 +200,12 @@ function serializeNote(tied: NoteObject): string {
 
   // Grace note bracket (e.g. 1[2])
   if (note.graceNote) tok += `[${graceNoteToText(note.graceNote)}]`
+
+  // Ornament brackets (e.g. 1[tr]), in the table's order. A tie continuation written as its own
+  // digit has none (`tied`, not `note`): they were written on the struck note
+  for (const id of allowedOrnaments(tied) ?? []) {
+    tok += `[${ORNAMENTS.find((o) => o.id === id)!.text}]`
+  }
 
   // Articulation bracket (e.g. 1[>])
   if (note.articulation) {
@@ -495,7 +506,7 @@ export function serializeToText(
         // The digit again with its own length: pitch and chord of the note it continues
         body += serializeNote({
           ...note, type: value.type, dot: value.dot, tie: false, chordNotes: from.chordNotes,
-          graceNote: null, articulation: '',
+          graceNote: null, articulation: '', ornaments: undefined,
         }) + ' ) '
       } else {
         // A held note that took its own bar's links has their value (writableArcs)
@@ -1028,8 +1039,10 @@ export function parseFromText(
         const { articulation, graceNote } = top.last!
         if (articulation) top.start.articulation = articulation
         if (graceNote) top.start.graceNote = graceNote
+        for (const o of top.last!.ornaments ?? []) top.start.ornaments = withOrnament(top.start.ornaments, o)
         delete top.last!.articulation
         delete top.last!.graceNote
+        delete top.last!.ornaments
         const left = (startsOn.get(top.start) ?? 1) - 1
         startsOn.set(top.start, left)
         if (left <= 0) top.start.slurStart = false
@@ -1169,7 +1182,7 @@ export function parseFromText(
       continue
     }
 
-    // Bracket modifier (articulation/grace note) — must be checked BEFORE multi-rest,
+    // Bracket modifier (articulation/ornament/grace note) — must be checked BEFORE multi-rest,
     // because [2] [3] etc. would otherwise collide with multi-rest's [N] regex.
     // A bracket attached to a previous note (lastNote set) is always a modifier.
     if (tok.startsWith('[') && tok.endsWith(']') && lastNote) {
@@ -1185,8 +1198,13 @@ export function parseFromText(
         if (held && !held.rest) marked = held
       }
       const inner = tok.slice(1, -1)
+      const ornament = ornamentOfText(inner)
       if (SYM_TO_ARTIC[inner]) {
         marked.articulation = SYM_TO_ARTIC[inner]
+      } else if (ornament) {
+        // One the note can't take (`0[tr]`) is dropped
+        const kept = allowedOrnaments({ ...marked, ornaments: withOrnament(marked.ornaments, ornament) })
+        if (kept) marked.ornaments = kept
       } else {
         const g = parseGraceNoteText(inner)
         if (g) marked.graceNote = g

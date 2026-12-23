@@ -17,6 +17,7 @@ import { barBeatsOf } from '../src/lib/meter'
 import { noteBeats } from '../src/lib/duration'
 import { sameTiePitch, scoreArcs } from '../src/lib/slurs'
 import { isCollapsibleRest } from '../src/lib/renderer'
+import { ORNAMENTS, allowedOrnaments, withOrnament } from '../src/lib/ornaments'
 import type { Articulation, ChordNote, Measure, MeasureArray, NoteObject } from '../src/types/score'
 
 const SCORES = Number(process.env.ROUNDTRIP_SCORES) || 2000
@@ -111,8 +112,20 @@ function generateScore(seed: number): Generated {
   let wedge: 'cresc' | 'dim' | null = null
   let respelled = false
 
+  // 0 to 3 ornaments, those the note may keep. Drawn from a PRNG of their own, so a seed still
+  // gives the same notes it gave before there were ornaments
+  const orn = mulberry32(seed ^ 0x2f0a11)
+  const ornament = (n: NoteObject): NoteObject => {
+    if (orn() >= 0.2) return n
+    for (let k = 1 + Math.floor(orn() * 3); k > 0; k--) n.ornaments = withOrnament(n.ornaments, ORNAMENTS[Math.floor(orn() * ORNAMENTS.length)].id)
+    const kept = allowedOrnaments(n)
+    if (kept) n.ornaments = kept
+    else delete n.ornaments
+    return n
+  }
   // A tie continuation of `head`, or a new note / rest / X
-  const note = (value: Value, head: NoteObject | null): NoteObject => {
+  const note = (value: Value, head: NoteObject | null): NoteObject => ornament(bare(value, head))
+  const bare = (value: Value, head: NoteObject | null): NoteObject => {
     const n = blank(value)
     if (head) {
       n.tie = true
@@ -181,7 +194,7 @@ function generateScore(seed: number): Generated {
 
     if (chance(0.08)) {
       // A silent bar: one whole rest, whatever the meter
-      m.push({ ...blank(VALUES[10]), rest: true })
+      m.push(ornament({ ...blank(VALUES[10]), rest: true }))
       prev = null
     } else {
       let left = bar
@@ -312,6 +325,17 @@ const markings = (ms: Measure[]) => ms.map((m) => {
     a._dynamic || null, a._wedge || null, (a._directions ?? []).map(classifyDirection)]
 })
 
+// Every ornament with the bar and the beat its note starts at
+const ornaments = (ms: Measure[]) => ms.flatMap((m, mi) => {
+  if (!Array.isArray(m)) return []
+  let beat = 0
+  return (m as NoteObject[]).flatMap((n) => {
+    const at = r6(beat)
+    beat += noteBeats(n)
+    return n.ornaments ? [[mi, at, n.tie, n.ornaments]] : []
+  })
+})
+
 /** Every difference between the score and what 应用 makes of its text; empty when none */
 function roundTripDiffs(score: Generated): { text: string; diffs: string[] } {
   const diffs: string[] = []
@@ -335,6 +359,7 @@ function roundTripDiffs(score: Generated): { text: string; diffs: string[] } {
     same(`repeat order (expandRepeats)${after}`, order(back.measures), order(score.measures))
     same(`playback events (start, length, pitch)${after}`, events(back.measures, back.keyStr, back.timeStr), events(score.measures, score.keyStr, score.timeStr))
     same(`markings${after}`, markings(back.measures), markings(score.measures))
+    same(`ornaments${after}`, ornaments(back.measures), ornaments(score.measures))
     if (diffs.length > 0) break
     const again = write(back)
     if (again === written) break
