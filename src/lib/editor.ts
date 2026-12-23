@@ -1015,6 +1015,13 @@ export function parseFromText(
       if (isTiePair(top)) {
         // The second note continues the first with its own written length; the arc was no slur
         top.last!.tie = true
+        // A tie draws and writes no marks: one written inside the arc (`( 5 | 5[>] )`) goes on
+        // the held note, as one after the arc does, and of two marks of a kind the later wins
+        const { articulation, graceNote } = top.last!
+        if (articulation) top.start.articulation = articulation
+        if (graceNote) top.start.graceNote = graceNote
+        delete top.last!.articulation
+        delete top.last!.graceNote
         const left = (startsOn.get(top.start) ?? 1) - 1
         startsOn.set(top.start, left)
         if (left <= 0) top.start.slurStart = false

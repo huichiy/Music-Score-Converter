@@ -1080,6 +1080,19 @@ describe('Direction tags work anywhere in a bar', () => {
   assertEq('written back on the barline', bodyOf(typed).includes('||&segno'), true)
 })
 
+// ── A mark inside a tie's arc (followups-2026-12 02) ──────────────────────
+describe('a mark written inside a tie arc goes on the held note', () => {
+  const marks = (text: string) => (ms(text) as MeasureArray[]).flatMap(m => m.map(n => [n.tie ? '-' : String(n.degree), n.articulation || '', n.graceNote?.degree ?? 0]))
+  assertEq('( 5 | 5[>] ): the accent is on the first 5', marks('( 5 | 5[>] )'), [['5', 'accent', 0], ['-', '', 0]])
+  assertEq('( 5 5/[>] ): a short tie', marks('( 5 5/[>] )'), [['5', 'accent', 0], ['-', '', 0]])
+  assertEq('( 5 | 5[2] ): a grace note', marks('( 5 | 5[2] )'), [['5', '', 2], ['-', '', 0]])
+  assertEq('the second note is a long one: ( 5 5----[>] )', marks('( 5 5----[>] )')[0], ['5', 'accent', 0])
+  assertEq('a mark on both notes: the later one wins', marks('( 5[.] | 5[>][3] )'), [['5', 'accent', 3], ['-', '', 0]])
+  assertEq('…of each kind: the first note keeps the kind the second lacks', marks('( 5[2] 5[>] )'), [['5', 'accent', 2], ['-', '', 0]])
+  assertEq('a slur keeps its mark where it was written', marks('( 5 | 6[>] )'), [['5', '', 0], ['6', 'accent', 0]])
+  assertEq('after 应用 the accent is still written', bodyOf(ms('( 5 | 5[>] )')).includes('[>]'), true)
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)
