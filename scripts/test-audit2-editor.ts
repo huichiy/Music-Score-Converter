@@ -650,7 +650,7 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   assertEq('(1 1) becomes a tie (it used to be two notes)', slur('| ( 1 1 ) 3 4 |'), '1 1T 3 4')
   assertEq('…which plays once, for two beats', timeline(ms('| ( 1 1 ) 3 4 |')), [[0, 2], [2, 1], [3, 1]])
   assertEq('…and is written 1 -, a whole beat is a dash', bodyOf(ms('| ( 1 1 ) 3 4 |')), '| 1 - 3 4 ||')
-  assertEq('a rest in the arc: a slur', slur('| ( 1 0 ) 3 4 |'), '1( 0) 3 4')
+  assertEq('a rest between two notes keeps them apart: no tie', slur('| ( 1 0 1 ) 4 |'), '1( 0 1) 4')
   assertEq('same degree, other octave: a slur', slur("| ( 1 1' ) 3 4 |"), '1( 1) 3 4')
   assertEq('same degree, other accidental: a slur', slur('| ( 4 #4 ) 3 4 |'), '4( 4) 3 4')
   assertEq('same chord: a tie', slur('| ( 5:3 5:3 ) 3 4 |'), '5 5T 3 4')
@@ -689,7 +689,6 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   assertEq('…the continuation is still a tie', (rt(endsOnFrom)[1] as MeasureArray)[0].tie, true)
   assertEq('…the slur is the known loss: not written, so not read back', flags(rt(endsOnFrom)), ['1 2 3 5', '5T 1 2 3 4'])
   assertEq('…and playback does not change', timeline(rt(endsOnFrom)), timeline(endsOnFrom))
-  assertEq('a rest inside the arc counts: ( 0 1 1 ) is three notes, a slur', slur('| ( 0 1 1 ) 4 |'), '0 1( 1) 4')
 
   // A continuation of 1.5 beats: dashes would round it to two beats, so it is the digit in an arc too
   const dottedTie = [
@@ -1091,6 +1090,35 @@ describe('a mark written inside a tie arc goes on the held note', () => {
   assertEq('…of each kind: the first note keeps the kind the second lacks', marks('( 5[2] 5[>] )'), [['5', 'accent', 2], ['-', '', 0]])
   assertEq('a slur keeps its mark where it was written', marks('( 5 | 6[>] )'), [['5', '', 0], ['6', 'accent', 0]])
   assertEq('after 应用 the accent is still written', bodyOf(ms('( 5 | 5[>] )')).includes('[>]'), true)
+})
+
+// ── A rest at an arc's edge (followups-2026-12 05) ────────────────────────
+describe('a rest at an arc edge is not part of the arc', () => {
+  const sound = (t: string) => { const p = parse(t); return buildPlaybackEvents(expandRepeats(p.measures), p.measures, p.keyStr, p.timeStr).map(e => [e.startBeat, e.durBeats, e.midi]) }
+  const again = (t: string) => { const p = parse(t); return serializeToText(p.measures, p.keyStr, p.timeStr, '', '') }
+  const flags = (measures: Measure[]) => measures.map(m => (m as MeasureArray).map(n => `${n.degree}${n.slurStart ? '(' : ''}${n.slurStop ? ')' : ''}`).join(' '))
+  // [as typed, the same music with the rest written outside the arc]
+  const cases: Array<[string, string]> = [
+    ['( 0 5 5 ) 1', '0 ( 5 5 ) 1'],
+    ['( 5 5 0 ) 1', '( 5 5 ) 0 1'],
+    ['( 0 5 5 0 )', '0 ( 5 5 ) 0'],
+    ['( 0 0 5 5 )', '0 0 ( 5 5 )'],
+    ['( 0 5 6 ) 1', '0 ( 5 6 ) 1'],
+    ['( 5 0 5 ) 1', '5 0 5 1'],
+    ['( 0 5 ) 1 2 3', '0 5 1 2 3'],
+    ['( 0 | 5 5 ) 1 2', '0 | ( 5 5 ) 1 2'],
+    ['( 5 | 5 0 ) 1 2', '( 5 | 5 ) 0 1 2'],
+    ['1 2 3 ( 0 5 | 5 0 ) 1 2 3', '1 2 3 0 ( 5 | 5 ) 0 1 2 3'],
+    ['( 5 6 | 0 ) 1 2 3', '( 5 6 ) | 0 1 2 3'],
+  ]
+  for (const [typed, outside] of cases) {
+    assertEq(`${typed}: sounds like ${outside}`, sound(typed), sound(outside))
+    assertEq(`${typed}: sounds the same after 应用`, sound(again(typed)), sound(typed))
+    assertEq(`${typed}: and after a second`, sound(again(again(typed))), sound(typed))
+  }
+  assertEq('( 0 5 5 ) is one long 5', sound('( 0 5 5 ) 1'), [[1, 2, 67], [3, 1, 60]])
+  assertEq('( 5 6 0 ): the slur ends on the 6', flags(ms('| ( 5 6 0 ) 1 |'))[0], '5( 6) 0 1')
+  assertEq('( 0 5 6 ): the slur starts on the 5', flags(ms('| ( 0 5 6 ) 1 |'))[0], '0 5( 6) 1')
 })
 
 // ============================================================================

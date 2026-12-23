@@ -908,10 +908,11 @@ export function parseFromText(
   let lastRealNote: NoteObject | null = null
   let lastNotePos: { measureIdx: number; noteIdx: number } | null = null
   let activeWedge: 'cresc' | 'dim' | null = null
-  // Open `(` arcs, outermost first. An arc starts on the next pitched note after its `(`, and
-  // counts every note written inside it. When it closes it is a tie (延音线) if it enclosed exactly
-  // two notes of the same pitch, a slur otherwise (closeArc)
-  type Arc = { start: NoteObject | null; digits: number; last: NoteObject | null }
+  // Open `(` arcs, outermost first. An arc runs from the first pitched note after its `(` to the last
+  // before its `)`: a rest at an edge is not part of it (`( 0 5 5 )` is `0 ( 5 5 )`), a rest between
+  // two notes is (`rests`: those waiting for a note after them). When it closes it is a tie (延音线)
+  // if it enclosed exactly two notes of the same pitch, a slur otherwise (closeArc)
+  type Arc = { start: NoteObject | null; digits: number; rests: number; last: NoteObject | null }
   const arcs: Arc[] = []
   // How many arcs start on a note: a tie takes back only its own arc's `slurStart`
   const startsOn = new Map<NoteObject, number>()
@@ -1028,7 +1029,9 @@ export function parseFromText(
         return
       }
     }
-    if (lastNote) lastNote.slurStop = true
+    // A slur ends on a pitched note, not on the rests before its `)`
+    const end = top?.start && lastNote?.rest ? lastRealNote : lastNote
+    if (end) end.slurStop = true
   }
 
   // The note and tie pieces `appendTail` made last. A dash after the last piece (`1---- -`,
@@ -1109,10 +1112,12 @@ export function parseFromText(
     if (chordNotes && chordNotes.length > 0) note.chordNotes = chordNotes
     takeTupletSlot(note)
     if (!isRest) startArcs(note)
-    // Every note inside the arc counts, a rest before its first pitched note too: ( 0 1 1 ) is three
     for (const arc of arcs) {
-      arc.digits++
-      if (arc.start) arc.last = note
+      if (!arc.start) continue
+      if (isRest) { arc.rests++; continue }
+      arc.digits += arc.rests + 1
+      arc.rests = 0
+      arc.last = note
     }
     // measureIdx here is the ORIGINAL array index of current (which is what
     // measures.length will be when current gets flushed). Remapped to renderer's
@@ -1240,7 +1245,7 @@ export function parseFromText(
     if (tok.startsWith('[') && tok.endsWith(']')) continue
 
     if (tok === '(') {
-      arcs.push({ start: null, digits: 0, last: null })
+      arcs.push({ start: null, digits: 0, rests: 0, last: null })
       continue
     }
     if (tok === ')') {
