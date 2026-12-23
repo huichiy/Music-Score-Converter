@@ -51,6 +51,13 @@ const SIGN_REST = 20
 const SIGN_TOP = 52
 const SIGN_TOP_HAIRPIN = 50
 const SIGN_TOP_LOW = 43
+// The word labels (11px italic): their height, their resting baseline, and on a bar with several
+// directions the width reckoned per letter and the gap between two
+const WORDS_HEIGHT = 9
+const WORDS_REST = 20
+const WORDS_CHAR_WIDTH = 6
+const WORDS_GAP = 8
+const WORDS_SQUEEZE = 0.75 // narrower than this share of their width, words are unreadable
 // How far above the baseline each mark reaches at most (see the drawing code of each)
 const ARTICULATION_REACH = 29
 const TUPLET_LINE_REACH = 28.5
@@ -91,7 +98,7 @@ export function isCollapsibleRest(m: Measure): boolean {
   if (!isWholeRestMeasure(m)) return false
   const a = m as MeasureArray
   return a._volta === undefined && !a._timeSig && !a._key
-    && !a._repeatStart && !a._repeatEnd && !a._dynamic && !a._wedge && !a._direction
+    && !a._repeatStart && !a._repeatEnd && !a._dynamic && !a._wedge && !a._directions?.length
 }
 
 // Collapse runs of 2+ collapsible rests into { _multiRest: N }. `first[k]` is
@@ -539,11 +546,12 @@ function aboveOfNote(note: NoteObject, x: number, numXOffset: number, redrawn: b
   return above
 }
 
-// How far above the baseline a sign at `x` rests: over whatever is drawn under it. Moved right
-// instead, it would mark a later beat; a bar with no room for it lowers its whole line (headroom)
-function signRise(above: Above[], x: number): number {
-  const under = above.filter(a => a.x1 < x + SIGN_SIZE && a.x2 > x)
-  return Math.max(SIGN_REST, ...under.map(a => a.rise + SIGN_GAP))
+// How far above the baseline a sign (or a row of signs, or words: `width`) at `x` rests: over
+// whatever is drawn under it. Moved right instead, it would mark a later beat; a bar with no room
+// for it lowers its whole line (headroom)
+function signRise(above: Above[], x: number, width = SIGN_SIZE, rest = SIGN_REST): number {
+  const under = above.filter(a => a.x1 < x + width && a.x2 > x)
+  return Math.max(rest, ...under.map(a => a.rise + SIGN_GAP))
 }
 
 // What a line's headroom clears besides signs. Each returns how far the line has to move down for
@@ -701,6 +709,12 @@ function drawScore(
   // The one slur / tie arc currently open (`lift`: a tie arc rides above the octave dots)
   const slur: OpenArc = { stop: null, x: 0, left: 0, y: 0, lift: 0 }
   const tie: OpenArc = { stop: null, x: 0, left: 0, y: 0, lift: 0 }
+  // What the line has drawn so far that the labels of a bar with several directions must clear:
+  // they may run left of their bar. `lineStartX`: right of the line's measure number
+  let lineAbove: Above[] = []
+  let lineStartX = startX
+  // Signs or words of an earlier bar that run past its end: the next bar's clear them
+  let carried: Above[] = []
   // Volta continuity: consecutive measures with the same _volta share one bracket
   let prevVoltaNum: number | null = null
 
@@ -753,6 +767,8 @@ function drawScore(
     if (slur.stop) clearOfLabels(renderSlurArc(svgElements, slur, currentX, svgColor))
     if (tie.stop) clearOfLabels(renderTieArc(svgElements, tie, currentX, svgColor))
     voltaLabels = []
+    lineAbove = []
+    carried = []
     currentX = startX
     line++
     currentY += lineHeight + lineChordExtra + (headroom[line]?.down ?? 0)
@@ -776,6 +792,7 @@ function drawScore(
       svgElements.push(`<text x="${currentX}" y="${currentY - stays - NUMBER_REACH}" font-family="${FONT_FAMILY}" font-size="10" font-style="italic" fill="${svgColor}">${actualMeasureNum}</text>`)
       digits = String(actualMeasureNum).length
     }
+    lineStartX = currentX + (digits > 0 ? digits * 6 + 4 : 0)
     renderBarline(svgElements, currentX, currentY, svgColor, false)
     return digits
   }
@@ -825,8 +842,9 @@ function drawScore(
     // What a volta label, a tuplet bracket, a sign or an arc at a line start must clear: the measure
     // number's width
     const labelShift = numberDigits > 0 ? numberDigits * 6 + 4 : 0
-    // Everything this bar draws above its baseline, for placing a Segno / Coda sign
-    const above: Above[] = []
+    // Everything drawn above this bar's baseline, for placing its signs and words
+    const above: Above[] = [...carried]
+    const drawn: Above[] = [] // the boxes of this bar's signs and words
 
     const measureStartX = currentX
 
@@ -1012,26 +1030,69 @@ function drawScore(
     }
     prevVoltaNum = measureArr._volta ?? null
 
-    if (measureArr._direction) {
-      const kind = classifyDirection(measureArr._direction)
-      if (kind === 'segno' || kind === 'coda') {
-        // Segno and Coda mark where the music jumps to: a sign at the bar's start
-        // (right of the measure number and of a volta's "N." label)
-        const x = labelEnd + 2
-        // Arcs still open here run on past the bar
+    const directions = measureArr._directions ?? []
+    if (directions.length > 0) {
+      // Segno and Coda mark where the music jumps to: signs at the bar's start (right of the
+      // measure number and of a volta's "N." label). The marks the music leaves from, and any
+      // other words, stay at the bar's end
+      const kinds = directions.map(classifyDirection)
+      const signs = kinds.filter((k): k is 'segno' | 'coda' => k === 'segno' || k === 'coda')
+      const words = directions.filter((_, k) => kinds[k] !== 'segno' && kinds[k] !== 'coda').map(spellSigns)
+      // Several directions, or an earlier bar's running into this one: everything is measured
+      const several = directions.length > 1 || carried.length > 0
+      // Arcs still open here run on past the bar
+      if (signs.length > 0 || several) {
         if (slur.stop) above.push({ x1: slur.x, x2: currentX, rise: SLUR_REACH })
         if (tie.stop) above.push({ x1: tie.x, x2: currentX, rise: TIE_REACH + tie.lift })
-        const underHeader = line === 0 && x < headerRight
-        const ceiling = measureArr._volta !== undefined || underHeader ? SIGN_TOP_LOW
-          : hairpinAbove ? SIGN_TOP_HAIRPIN : SIGN_TOP
-        const rise = signRise(above, x)
-        lack('sign', rise + SIGN_SIZE - ceiling)
-        renderSign(svgElements, kind, x, currentY - rise, svgColor)
-      } else {
-        // The marks the music leaves from, and any other words, stay at the bar's end
-        svgElements.push(`<text x="${currentX - 4}" y="${currentY - 20}" font-family="${FONT_FAMILY}" font-size="11" font-style="italic" font-weight="500" fill="${svgColor}" text-anchor="end">${escapeSVG(spellSigns(measureArr._direction))}</text>`)
+      }
+      const ceilingAt = (x: number) => measureArr._volta !== undefined || (line === 0 && x < headerRight) ? SIGN_TOP_LOW
+        : hairpinAbove ? SIGN_TOP_HAIRPIN : SIGN_TOP
+
+      if (signs.length > 0) {
+        const x = labelEnd + 2
+        const width = signs.length * (SIGN_SIZE + SIGN_GAP) - SIGN_GAP
+        // A row wider than its bar runs on over the next: it clears what the line already holds
+        const rise = signRise(several ? [...lineAbove, ...above] : above, x, width)
+        lack('sign', rise + SIGN_SIZE - ceilingAt(x))
+        signs.forEach((kind, k) => renderSign(svgElements, kind, x + k * (SIGN_SIZE + SIGN_GAP), currentY - rise, svgColor))
+        drawn.push({ x1: x, x2: x + width, rise: rise + SIGN_SIZE })
+        above.push(...drawn)
+      }
+
+      if (words.length > 0) {
+        const natural = words.join('').length * WORDS_CHAR_WIDTH + (words.length - 1) * WORDS_GAP
+        let right = currentX - 4
+        let y = currentY - WORDS_REST
+        let fit = ''
+        let width = natural
+        let rise = WORDS_REST
+        if (several) {
+          // Two labels are long: they run left of their bar as far as the line's start, lifted over
+          // whatever is there. With less room they are squeezed a little, then run on to the right
+          width = Math.max(Math.min(natural, right - lineStartX), natural * WORDS_SQUEEZE)
+          if (width < natural) fit = ` textLength="${width}" lengthAdjust="spacingAndGlyphs"`
+          right = Math.max(right, lineStartX + width)
+          const x = right - width
+          const under = [...lineAbove, ...above]
+          rise = signRise(under, x, width, WORDS_REST)
+          // A volta's "N." is only in the way of words lifted to its height
+          if (rise + WORDS_HEIGHT > LABEL_REACH) {
+            rise = signRise([...under, ...voltaLabels.map(l => ({ ...l, rise: LABEL_REACH + LABEL_HEIGHT }))], x, width, WORDS_REST)
+          }
+          lack('sign', rise + WORDS_HEIGHT - ceilingAt(x))
+          y = currentY - rise
+          if (right > maxTotalWidth) maxTotalWidth = right
+        }
+        const box = { x1: right - width, x2: right, rise: rise + WORDS_HEIGHT }
+        drawn.push(box)
+        // A lone label is in the way of a later bar's pair, but of nothing in its own bar
+        lineAbove.push(box)
+        const spans = words.map((w, k) => k === 0 ? escapeSVG(w) : `<tspan dx="${WORDS_GAP}">${escapeSVG(w)}</tspan>`).join('')
+        svgElements.push(`<text x="${right}" y="${y}" font-family="${FONT_FAMILY}" font-size="11" font-style="italic" font-weight="500" fill="${svgColor}" text-anchor="end"${fit}>${spans}</text>`)
       }
     }
+    carried = [...carried, ...drawn].filter(d => d.x2 > currentX)
+    lineAbove.push(...above)
 
     const chordOffset = measureArr.reduce((m, n) => Math.max(m, chordExtent(n, redrawn.has(n))), 0)
     if (chordOffset > 0) maxBottomY = Math.max(maxBottomY, currentY + chordOffset + 36)

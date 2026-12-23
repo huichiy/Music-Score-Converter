@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Decisions:
 - A bar holds a list of directions, in reading order, at most one of each kind from `classifyDirection`; a repeated kind keeps the last one written. Free text ("rit.") is not a kind and is kept as before.
@@ -13,7 +13,16 @@ Decisions:
 - Playback on one bar: To Coda is checked first, and counts only after a D.C. / D.S. has jumped; then Fine (also only after a jump); then D.C. / D.S. So To Coda + D.S. plays through, jumps back at the D.S., and at the second visit leaves for the Coda.
 - MusicXML: every direction of the kept staff on the bar is read; a sign and its own `<sound>` are one direction, not two.
 
-- [ ] Tests for each decision, a D.S. al Coda whose To Coda and D.S. share a bar included
-- [ ] The random round-trip test generates bars with two directions
-- [ ] `docs/JIANPU_FORMAT.md`, `docs/agents/*.md` and the types section of `CLAUDE.md` describe it
-- [ ] `npm run test` and `npm run build` pass
+- [x] Tests for each decision, a D.S. al Coda whose To Coda and D.S. share a bar included
+- [x] The random round-trip test generates bars with two directions
+- [x] `docs/JIANPU_FORMAT.md`, `docs/agents/*.md` and the types section of `CLAUDE.md` describe it
+- [x] `npm run test` and `npm run build` pass
+
+## Comments
+
+2026-12-23: done. The field is now `_directions`, a list built by `addDirections` (`directions.ts`). Choices made where the decisions said nothing:
+- D.C. and D.S. are two kinds, so a bar can hold both; playback jumps at the last written.
+- MusicXML: a `<coda/>` with no `<sound coda>` beside "To Coda" or "… al Coda" words is that sign, not a Coda as well.
+- Drawing: two words that do not fit run left of their bar (lifted over what is there); at a line start they are squeezed to at least 75% and then run past the bar, and the next bars' signs and words clear them.
+- Unchanged: which bar a tag belongs to. So `||&tocoda &ds` (a space) still puts the D.S. on the next bar.
+

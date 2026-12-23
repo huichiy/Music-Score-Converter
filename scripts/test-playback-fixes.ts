@@ -45,7 +45,7 @@ function measure(notes: NoteObject[], meta: Partial<MeasureArray> = {}): Measure
   const arr = notes.slice() as unknown as MeasureArray
   arr._repeatStart = meta._repeatStart || false
   arr._repeatEnd = meta._repeatEnd || false
-  arr._direction = meta._direction || ''
+  arr._directions = meta._directions ?? []
   arr._dynamic = ''
   arr._wedge = null
   if (meta._volta !== undefined) arr._volta = meta._volta
@@ -115,7 +115,7 @@ describe('2. temp time signature: bar length survives a repeat jump back', () =>
   // D.C. also goes back to the start: the first rest bar is 4/4 again
   const dc: Measure[] = [
     measure([note({ degree: 0, type: 'whole', rest: true })]),
-    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 })], { _timeSig: '3/4', _direction: 'D.C.' }),
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 })], { _timeSig: '3/4', _directions: ['D.C.'] }),
   ]
   assertEq('D.C. replays the rest bar at 4/4', build(dc).map((e) => e.startBeat), [4, 5, 6, 11, 12, 13])
 })
@@ -176,28 +176,28 @@ describe('4. D.C. / D.S. / Fine', () => {
     parsedOrder('Key: C   Time: 4/4\n1 1 1 1 ||&fine 2 2 2 2 ||&dc'), [0, 1, 0])
 
   assertEq('D.C. al Fine (MusicXML words, any case)',
-    order([m1(1), m1(2, { _direction: 'Fine' }), m1(3, { _direction: 'd.c. al fine' })]), [0, 1, 2, 0, 1])
+    order([m1(1), m1(2, { _directions: ['Fine'] }), m1(3, { _directions: ['d.c. al fine'] })]), [0, 1, 2, 0, 1])
 
   assertEq('D.C. with no Fine plays to the end again',
-    order([m1(1), m1(2, { _direction: 'D.C.' })]), [0, 1, 0, 1])
+    order([m1(1), m1(2, { _directions: ['D.C.'] })]), [0, 1, 0, 1])
 
   assertEq('Fine is ignored before the jump',
-    order([m1(1, { _direction: 'Fine' }), m1(2)]), [0, 1])
+    order([m1(1, { _directions: ['Fine'] }), m1(2)]), [0, 1])
 
   assertEq('only one jump per performance',
-    order([m1(1, { _direction: 'D.C.' })]), [0, 0])
+    order([m1(1, { _directions: ['D.C.'] })]), [0, 0])
 
   // D.S. al Fine
   assertEq('D.S. returns to the Segno, stops at Fine',
-    order([m1(1), m1(2, { _direction: 'Segno' }), m1(3, { _direction: 'Fine' }), m1(4, { _direction: 'D.S. al Fine' })]),
+    order([m1(1), m1(2, { _directions: ['Segno'] }), m1(3, { _directions: ['Fine'] }), m1(4, { _directions: ['D.S. al Fine'] })]),
     [0, 1, 2, 3, 1, 2])
 
   assertEq('D.S. without a Segno acts like D.C.',
-    order([m1(1), m1(2, { _direction: 'Fine' }), m1(3, { _direction: 'D.S.' })]), [0, 1, 2, 0, 1])
+    order([m1(1), m1(2, { _directions: ['Fine'] }), m1(3, { _directions: ['D.S.'] })]), [0, 1, 2, 0, 1])
 
   // After the jump: no repeats…
   assertEq('repeats are not taken after D.C.',
-    order([m1(1, { _repeatStart: true }), m1(2, { _repeatEnd: true }), m1(3, { _direction: 'D.C.' })]),
+    order([m1(1, { _repeatStart: true }), m1(2, { _repeatEnd: true }), m1(3, { _directions: ['D.C.'] })]),
     [0, 1, 0, 1, 2, 0, 1, 2])
 
   // …and only the last ending of each volta bracket plays
@@ -206,17 +206,17 @@ describe('4. D.C. / D.S. / Fine', () => {
       m1(1, { _repeatStart: true }),
       m1(2, { _volta: 1, _repeatEnd: true }),
       m1(3, { _volta: 2 }),
-      m1(4, { _direction: 'D.C.' }),
+      m1(4, { _directions: ['D.C.'] }),
     ]),
     [0, 1, 0, 2, 3, 0, 2, 3])
 
   // Events: the replay is laid out in time
-  const ms: Measure[] = [m1(1), m1(2, { _direction: 'Fine' }), m1(3, { _direction: 'D.C.' })]
+  const ms: Measure[] = [m1(1), m1(2, { _directions: ['Fine'] }), m1(3, { _directions: ['D.C.'] })]
   assertEq('events follow the D.C. performance order', build(ms).map((e) => e.midi), [60, 62, 64, 60, 62])
 })
 
 describe('4b. To Coda / Coda', () => {
-  const dir = (d: string) => ({ _direction: d })
+  const dir = (d: string) => ({ _directions: [d] })
   // A(0) B(1: To Coda) C(2: D.S. al Coda) D(3: Coda), Segno on A
   const piece: Measure[] = [m1(1, dir('Segno')), m1(2, dir('To Coda')), m1(3, dir('D.S. al Coda')), m1(4, dir('Coda'))]
   assertEq('To Coda is ignored the first time through, followed after D.S.', order(piece), [0, 1, 2, 0, 1, 3])
@@ -240,14 +240,14 @@ describe('4b. To Coda / Coda', () => {
   assertEq('a Fine before the To Coda is not reached: To Coda leaves first', order(withFine), [0, 1, 2, 3, 0, 1, 4])
 
   const repeated: Measure[] = [
-    m1(1, { _repeatStart: true }), m1(2, { _repeatEnd: true, _direction: 'To Coda' }), m1(3, dir('D.C.')), m1(4, dir('Coda')),
+    m1(1, { _repeatStart: true }), m1(2, { _repeatEnd: true, _directions: ['To Coda'] }), m1(3, dir('D.C.')), m1(4, dir('Coda')),
   ]
   assertEq('repeats are not retaken before the Coda jump', order(repeated), [0, 1, 0, 1, 2, 0, 1, 3])
 
   // |: A {1}B :| {2}C(To Coda) D.S. … the To Coda on the last ending is still followed
   const inVolta: Measure[] = [
-    m1(1, { _repeatStart: true, _direction: 'Segno' }), m1(2, { _volta: 1, _repeatEnd: true }),
-    m1(3, { _volta: 2, _direction: 'To Coda' }), m1(4, dir('D.S. al Coda')), m1(5, dir('Coda')),
+    m1(1, { _repeatStart: true, _directions: ['Segno'] }), m1(2, { _volta: 1, _repeatEnd: true }),
+    m1(3, { _volta: 2, _directions: ['To Coda'] }), m1(4, dir('D.S. al Coda')), m1(5, dir('Coda')),
   ]
   assertEq('a To Coda on the last volta ending: jumps after D.S.', order(inVolta), [0, 1, 0, 2, 3, 0, 2, 4])
 
@@ -267,7 +267,7 @@ describe('4b. To Coda / Coda', () => {
 })
 
 describe('4c. Third endings: a bracket plays as many passes as its highest ending', () => {
-  const dir = (d: string) => ({ _direction: d })
+  const dir = (d: string) => ({ _directions: [d] })
   // |: A | {1} B :| {2} C | {3} D ||
   const three: Measure[] = [
     m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, { _volta: 3 }),
@@ -311,7 +311,7 @@ describe('4c. Third endings: a bracket plays as many passes as its highest endin
   assertEq('after D.C. only the last ending of the bracket plays', order(dc), [0, 1, 0, 2, 0, 3, 4, 0, 3, 4])
 
   const ds: Measure[] = [
-    m1(1, { _repeatStart: true, _direction: 'Segno' }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, { _volta: 3 }),
+    m1(1, { _repeatStart: true, _directions: ['Segno'] }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, { _volta: 3 }),
     m1(5, dir('D.S. al Fine')), m1(6, dir('Fine')),
   ]
   assertEq('after D.S. too: the jump is at measure 4, and Fine (5) ends the piece', order(ds), [0, 1, 0, 2, 0, 3, 4, 0, 3, 4, 5])
@@ -349,7 +349,7 @@ describe('4c. Third endings: a bracket plays as many passes as its highest endin
 
   // To Coda after the D.C. jumps from the {3} ending's bar
   const coda: Measure[] = [
-    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, { _volta: 3, _direction: 'To Coda' }),
+    m1(1, { _repeatStart: true }), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, { _volta: 3, _directions: ['To Coda'] }),
     m1(5, dir('D.C. al Coda')), m1(6, dir('Coda')),
   ]
   assertEq('To Coda on the {3}: ignored on the way down, taken after D.C.', order(coda), [0, 1, 0, 2, 0, 3, 4, 0, 3, 5])
@@ -421,6 +421,24 @@ describe('Route B: direction tags typed inside a bar play like the barline form'
 })
 
 // ============================================================================
+describe('several directions on one bar (followups-2026-12 03)', () => {
+  const two = (...d: string[]) => ({ _directions: d })
+  const order = (ms: Measure[]) => expandRepeats(ms).map((e) => e.measureIdx)
+  // Segno, To Coda + D.S. on one bar, Coda: through, back at the D.S., and at the second visit to the Coda
+  for (const d of [['To Coda', 'D.S. al Coda'], ['D.S. al Coda', 'To Coda']]) {
+    assertEq(`${d.join(' + ')}: a D.S. al Coda on one bar`,
+      order([m1(1, two('Segno')), m1(2, two(...d)), m1(3, two('Coda'))]), [0, 1, 0, 1, 2])
+  }
+  assertEq('To Coda + D.C.: the same from the start', order([m1(1), m1(2, two('To Coda', 'D.C.')), m1(3), m1(4, two('Coda'))]), [0, 1, 0, 1, 3])
+  assertEq('Fine + D.C.: jumps first, ends there the second time', order([m1(1), m1(2, two('Fine', 'D.C.')), m1(3)]), [0, 1, 0, 1])
+  assertEq('To Coda is checked before Fine', order([m1(1, two('To Coda', 'Fine')), m1(2, two('D.C.')), m1(3, two('Coda'))]), [0, 1, 0, 2])
+  assertEq('…with no Coda to go to, Fine ends it', order([m1(1, two('To Coda', 'Fine')), m1(2, two('D.C.')), m1(3)]), [0, 1, 0])
+  assertEq('a Segno beside a Fine is still the D.S. target',
+    order([m1(1), m1(2, two('Segno', 'Fine')), m1(3, two('D.S.'))]), [0, 1, 2, 1])
+  assertEq('D.C. and D.S. on one bar: the last written jumps',
+    order([m1(1), m1(2, two('Segno')), m1(3, two('D.C.', 'D.S.'))]), [0, 1, 2, 1, 2])
+})
+
 
 console.log(`\n${'='.repeat(50)}`)
 console.log(`Results: ${pass} passed, ${fail} failed`)

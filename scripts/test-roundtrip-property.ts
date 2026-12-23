@@ -12,7 +12,7 @@
 
 import { serializeToText, parseFromText } from '../src/lib/editor'
 import { expandRepeats, buildPlaybackEvents } from '../src/lib/playback'
-import { classifyDirection } from '../src/lib/directions'
+import { addDirections, classifyDirection } from '../src/lib/directions'
 import { barBeatsOf } from '../src/lib/meter'
 import { noteBeats } from '../src/lib/duration'
 import { sameTiePitch, scoreArcs } from '../src/lib/slurs'
@@ -176,7 +176,8 @@ function generateScore(seed: number): Generated {
     if (chance(0.1)) m._dynamic = pick(DYNAMICS)
     if (chance(0.2)) wedge = wedge ? null : pick(['cresc', 'dim'] as const)
     if (wedge) m._wedge = wedge
-    if (chance(0.08)) m._direction = pick(DIRECTIONS)
+    // Now and then two on one bar (addDirections keeps one of each kind)
+    if (chance(0.08)) m._directions = addDirections([], chance(0.4) ? [pick(DIRECTIONS), pick(DIRECTIONS)] : [pick(DIRECTIONS)])
 
     if (chance(0.08)) {
       // A silent bar: one whole rest, whatever the meter
@@ -308,7 +309,7 @@ const markings = (ms: Measure[]) => ms.map((m) => {
   if (!Array.isArray(m)) return null
   const a = m as MeasureArray
   return [!!a._repeatStart, !!a._repeatEnd, a._volta ?? null, a._key ?? null, a._timeSig ?? null,
-    a._dynamic || null, a._wedge || null, classifyDirection(a._direction ?? '')]
+    a._dynamic || null, a._wedge || null, (a._directions ?? []).map(classifyDirection)]
 })
 
 /** Every difference between the score and what 应用 makes of its text; empty when none */

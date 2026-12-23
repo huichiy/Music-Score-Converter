@@ -2,7 +2,7 @@ import type { Articulation, ChordNote, GraceNote, Measure, MeasureArray, NoteObj
 import { isUnpitched } from '../types/score'
 import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, restRunStart } from './renderer'
 import { durationBeats, tupletFactor } from './duration'
-import { classifyDirection } from './directions'
+import { addDirections, classifyDirection } from './directions'
 import { barBeatsOf } from './meter'
 import { splitDuration } from './parser'
 import { isPitchedTie, sameTiePitch, scoreArcs } from './slurs'
@@ -509,7 +509,8 @@ export function serializeToText(
       if (slurEnds.has(tieEndOf.get(note) ?? note)) body += ') '
     }
 
-    const tag = m._direction ? directionToTag(m._direction) : ''
+    // Several tags are written glued (`||&tocoda&ds`): spaced, the second would belong to the next bar
+    const tag = (m._directions ?? []).map(directionToTag).join('')
     const isLast = mi === measures.length - 1
 
     if (m._repeatEnd) {
@@ -678,13 +679,19 @@ const DIRECTION_OF_TAG: Record<string, string> = { fine: 'Fine', dc: 'D.C.', ds:
 const directionOfTag = (word: string): string | undefined =>
   Object.prototype.hasOwnProperty.call(DIRECTION_OF_TAG, word) ? DIRECTION_OF_TAG[word] : undefined
 const DIRECTION_TAG_AT = /&([a-zA-Z]+)/y
-// Where a closing barline's direction tag ends, or `from` when there is none. Only the known
-// tags belong to the barline: in `:|&mf 1 2` the `&mf` is the next bar's dynamic.
+// Where a closing barline's direction tags (`&tocoda&ds`, glued) end, or `from` when there are
+// none. Only the known tags belong to the barline: in `:|&mf 1 2` the `&mf` is the next bar's dynamic.
 function directionTagEnd(text: string, from: number): number {
-  DIRECTION_TAG_AT.lastIndex = from
-  const m = DIRECTION_TAG_AT.exec(text)
-  return m && directionOfTag(m[1]) ? from + m[0].length : from
+  let end = from
+  for (;;) {
+    DIRECTION_TAG_AT.lastIndex = end
+    const m = DIRECTION_TAG_AT.exec(text)
+    if (!m || !directionOfTag(m[1])) return end
+    end += m[0].length
+  }
 }
+// The directions of a barline token's glued tags
+const directionsOfTags = (tags: string): string[] => tags.split('&').map(directionOfTag).filter((d): d is string => !!d)
 
 // Tags at the very end with no notes after them: the last barlines, the tags, then at most a plain
 // barline. `|:` is not one of those barlines: it opens the bar the tag is in
@@ -700,11 +707,11 @@ export function keepTrailingTag(body: string): string {
     const words = tags.match(/&[a-z]+/g)!
     const isDirection = (w: string) => !!directionOfTag(w.slice(1))
     const directions = words.filter(isDirection)
-    // `||&fine` / `:|&fine` already is the barline form
-    const glued = bar !== '|' && gap === '' && isDirection(words[0]) ? 1 : 0
+    // `||&fine` / `:|&tocoda&ds` already is the barline form
+    const glued = bar !== '|' && gap === '' ? directionsOfTags(tags.split(/\s/)[0]).length : 0
     if (directions.length === glued) return all
     const close = bar === ':|' ? ':|' : '||'
-    return [close + directions.join(' ||'), ...words.filter(w => !isDirection(w)), after].filter(Boolean).join(' ')
+    return [close + directions.join(''), ...words.filter(w => !isDirection(w)), after].filter(Boolean).join(' ')
   })
 }
 
@@ -835,7 +842,7 @@ function freshMeasure(): MeasureArray {
   const arr = [] as unknown as MeasureArray
   arr._repeatStart = false
   arr._repeatEnd = false
-  arr._direction = ''
+  arr._directions = []
   arr._dynamic = ''
   arr._wedge = null
   return arr
@@ -848,11 +855,11 @@ function wholeRestMeasure(): MeasureArray {
 }
 
 // What a closing barline token adds to the measure it ends
-type Close = { repeat?: boolean; direction?: string }
+type Close = { repeat?: boolean; directions?: string[] }
 
 function applyClose(m: MeasureArray, close?: Close) {
   if (close?.repeat) m._repeatEnd = true
-  if (close?.direction) m._direction = close.direction
+  if (close?.directions) m._directions = addDirections(m._directions, close.directions)
 }
 
 export function parseFromText(
@@ -943,16 +950,16 @@ export function parseFromText(
   const flushMeasure = (close?: Close, afterRestBlock = false) => {
     // No bar before this barline to take its direction, or the one typed before it
     // (`&fine :|` / `||&segno` at the start): the open bar keeps it for the first notes
-    const direction = close?.direction || current?._direction
-    if (direction && measures.length === 0 && !current?.length) {
+    const directions = addDirections(current?._directions, close?.directions)
+    if (directions.length > 0 && measures.length === 0 && !current?.length) {
       current ??= freshMeasure()
-      current._direction = direction
+      current._directions = directions
       close = undefined
     }
     // A direction tag on a bar with no notes, then a closing mark: both end the previous bar,
-    // and of two directions the later one (the barline's) wins
-    if (close && current && current.length === 0 && current._direction) {
-      close = { ...close, direction: close.direction || current._direction }
+    // its directions first, then the barline's
+    if (close && current && current.length === 0 && current._directions?.length) {
+      close = { ...close, directions }
       afterRestBlock = true
     }
     // `emptyOpenBar`: the bar under construction has no notes yet and this barline closes
@@ -1150,7 +1157,7 @@ export function parseFromText(
       continue
     }
     if (tok === ':|' || tok.startsWith(':|&')) {
-      flushMeasure({ repeat: true, direction: DIRECTION_OF_TAG[tok.slice(3)] }, prevWasRestBlock)
+      flushMeasure({ repeat: true, directions: directionsOfTags(tok.slice(2)) }, prevWasRestBlock)
       continue
     }
     if (tok === '||') {
@@ -1158,8 +1165,7 @@ export function parseFromText(
       continue
     }
     if (tok.startsWith('||&')) {
-      const direction = DIRECTION_OF_TAG[tok.slice(3)]
-      flushMeasure(direction ? { direction } : undefined, prevWasRestBlock)
+      flushMeasure({ directions: directionsOfTags(tok.slice(2)) }, prevWasRestBlock)
       continue
     }
 
@@ -1209,12 +1215,12 @@ export function parseFromText(
       if (current && current.length > 0) measures.push(current)
       else head = current
       const spansEvery = !!head && (head._volta !== undefined || !!head._wedge)
-      const marksFirst = !!head && (head._repeatStart || !!head._timeSig || !!head._direction || !!head._dynamic || !!head._key)
+      const marksFirst = !!head && (head._repeatStart || !!head._timeSig || !!head._directions?.length || !!head._dynamic || !!head._key)
       if (head && (spansEvery || marksFirst)) {
         const first = wholeRestMeasure()
         if (head._repeatStart) first._repeatStart = true
         if (head._timeSig) first._timeSig = head._timeSig
-        if (head._direction) first._direction = head._direction
+        if (head._directions?.length) first._directions = head._directions
         if (head._dynamic) first._dynamic = head._dynamic
         if (head._key) first._key = head._key
         if (head._volta !== undefined) first._volta = head._volta
@@ -1317,11 +1323,11 @@ export function parseFromText(
       const direction = directionOfTag(tok.slice(1))
       if (direction) {
         if (prevWasRestBlock) {
-          closeLast({ direction }, true)
+          closeLast({ directions: [direction] }, true)
           afterRest = true
         } else {
           if (!current) current = freshMeasure()
-          current._direction = direction
+          current._directions = addDirections(current._directions, [direction])
         }
         continue
       }
@@ -1407,7 +1413,7 @@ export function parseFromText(
 
   if (current && current.length > 0) measures.push(current)
   // A direction tag typed after the last note's barline belongs to the last bar
-  else if (current?._direction) closeLast({ direction: current._direction }, true)
+  else if (current?._directions?.length) closeLast({ directions: current._directions }, true)
 
   // Key changes: `_key` means "the key changes HERE" (CLAUDE.md), so a `1=X` on the first
   // measure is the opening key (the header's job), and one repeating the key already in

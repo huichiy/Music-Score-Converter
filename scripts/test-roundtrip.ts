@@ -17,6 +17,9 @@ import { matchPartIndex } from '../src/lib/partMatch'
 import { expandRepeats, buildPlaybackEvents } from '../src/lib/playback'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
+// A bar's directions as one string, so expectations stay short ('' = none)
+const dirText = (m: unknown) => ((m as { _directions?: string[] })._directions ?? []).join('+')
+
 let pass = 0
 let fail = 0
 const failures: string[] = []
@@ -40,7 +43,7 @@ function measure(notes: NoteObject[], meta: Partial<MeasureArray> = {}): Measure
   const arr = notes.slice() as unknown as MeasureArray
   arr._repeatStart = meta._repeatStart || false
   arr._repeatEnd = meta._repeatEnd || false
-  arr._direction = meta._direction || ''
+  arr._directions = meta._directions ?? []
   arr._dynamic = meta._dynamic || ''
   arr._wedge = meta._wedge || null
   if (meta._volta !== undefined) arr._volta = meta._volta
@@ -188,15 +191,15 @@ describe('Repeats round-trip', () => {
 
 describe('Direction marks round-trip', () => {
   const input: Measure[] = [
-    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4 })], { _direction: 'Fine' }),
-    measure([note({ degree: 5 }), note({ degree: 6 }), note({ degree: 7 }), note({ degree: 1, octave: 1 })], { _direction: 'D.C.' }),
-    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4 })], { _direction: 'D.S.' }),
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4 })], { _directions: ['Fine'] }),
+    measure([note({ degree: 5 }), note({ degree: 6 }), note({ degree: 7 }), note({ degree: 1, octave: 1 })], { _directions: ['D.C.'] }),
+    measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4 })], { _directions: ['D.S.'] }),
   ]
   const { measures: out, text } = roundTrip(input)
   console.log(`  text: ${text.split('\n').slice(1).join(' ')}`)
-  assertEq('M1 Fine', (out[0] as MeasureArray)._direction, 'Fine')
-  assertEq('M2 D.C.', (out[1] as MeasureArray)._direction, 'D.C.')
-  assertEq('M3 D.S.', (out[2] as MeasureArray)._direction, 'D.S.')
+  assertEq('M1 Fine', dirText((out[0] as MeasureArray)), 'Fine')
+  assertEq('M2 D.C.', dirText((out[1] as MeasureArray)), 'D.C.')
+  assertEq('M3 D.S.', dirText((out[2] as MeasureArray)), 'D.S.')
 })
 
 describe('Slurs round-trip', () => {
@@ -594,7 +597,7 @@ describe('OCR prompts teach the Route B format', () => {
     // The jump-sign line the prompt shows must read back as To Coda / D.S. / Coda markings
     const jumps = p.match(/\| 1 2 3 4 \|\|&tocoda [^\n]*?\|\|&coda/)?.[0]
     assertEq(`${name}: teaches &tocoda / &coda with an example line`, jumps !== undefined, true)
-    const dirs = parseFromText(`Key: C   Time: 4/4\n${jumps ?? ''}`).measures.map(m => (m as MeasureArray)._direction)
+    const dirs = parseFromText(`Key: C   Time: 4/4\n${jumps ?? ''}`).measures.map(m => dirText(m as MeasureArray))
     assertEq(`${name}: …and that line parses to To Coda, D.S., Coda`, dirs, ['To Coda', 'D.S.', 'Coda'])
     // The tie line the prompt shows must read back as a tie shorter than a beat across a barline
     const tie = p.match(/\| 1 2 3 4\/ \( 5\/ \| 5\/ \) 1 2 3 4\/ \|\|/)?.[0]

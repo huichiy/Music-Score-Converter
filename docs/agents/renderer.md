@@ -33,7 +33,7 @@ Strict check `isWholeRestMeasure()` (renderer.ts): `measure.length === 1 && meas
 - A lone whole rest shares the closing code with every other measure (barline, repeat sign, volta, direction, dynamic, hairpin); an early `continue` there drops them. It has no `data-m` and does **not** advance `origIdx`; its `0`s sit in `<g class="jn-rest-group" data-rest-m="…">`
 
 ### Multi-measure rest collapsing
-`collapseRestRuns()` in `src/lib/renderer.ts` — collapses 2+ consecutive whole-measure rests into `{ _multiRest: N }` bracket block. The predicate is the exported `isCollapsibleRest()`: the strict check above **minus any marked rest** — `_volta`, `_timeSig`, `_key`, `_repeatStart`, `_repeatEnd`, `_dynamic`, `_wedge`, `_direction` (the marking would vanish inside a `[N]` block). `editor.ts` (`computeOrigIdxMap`, `serializeToText`'s `[N]` auto-collapse) **imports** this predicate *(Architecture Rules: one copy)*.
+`collapseRestRuns()` in `src/lib/renderer.ts` — collapses 2+ consecutive whole-measure rests into `{ _multiRest: N }` bracket block. The predicate is the exported `isCollapsibleRest()`: the strict check above **minus any marked rest** — `_volta`, `_timeSig`, `_key`, `_repeatStart`, `_repeatEnd`, `_dynamic`, `_wedge`, `_directions` (the marking would vanish inside a `[N]` block). `editor.ts` (`computeOrigIdxMap`, `serializeToText`'s `[N]` auto-collapse) **imports** this predicate *(Architecture Rules: one copy)*.
 
 A `{ _multiRest: N }` whose N is below 1 or not a number is a block of no length: `blockLengthOf()` reads it as 0 (renderer and `computeOrigIdxMap` share it) and the renderer drops it before line planning, so it costs no width, slot or line break.
 
@@ -66,7 +66,7 @@ Pre-compute cumulative beat positions per measure. Only connect beaming underlin
 All three header lines sit above the first measure number: title y=30, `Key: 1=X   Time: N/M` y=54, `Tempo: ${tempoStr}` y=71 (only when a tempo exists). `paddingTop` is `100` with a tempo, `80` without, and the first staff baseline is `paddingTop + 20` = y 120 / 100; its measure number sits at baseline − 30 (90 / 70), so both lines clear it. Unicode music symbols (♩) not supported by Inter font — use plain text.
 
 ### Fonts and escaping
-Every `<text>` uses `FONT_FAMILY` (Inter + system fallbacks): Inter is only guaranteed on the page, not inside the exported `<img>`, so a bare `font-family="Inter"` exported in serif. Every user-derived string in the SVG (title, key, time, tempo, `_key`, `_timeSig`, `_direction`, `_dynamic`) goes through `escapeSVG`.
+Every `<text>` uses `FONT_FAMILY` (Inter + system fallbacks): Inter is only guaranteed on the page, not inside the exported `<img>`, so a bare `font-family="Inter"` exported in serif. Every user-derived string in the SVG (title, key, time, tempo, `_key`, `_timeSig`, `_directions`, `_dynamic`) goes through `escapeSVG`.
 
 ### Dynamic markings
 Rendered at `measureStartX + 2`, `currentY + 22`, italic, font-size 12.
@@ -75,9 +75,11 @@ Rendered at `measureStartX + 2`, `currentY + 22`, italic, font-size 12.
 `totalHeight = Math.max(currentY + 40, maxBottomY + 8)` *(Architecture Rules)*; `maxBottomY` is the bottom of the deepest chord stack (+ its dynamic).
 
 ### Direction marks: Segno / Coda signs, D.C. / D.S. text
-`classifyDirection` (`directions.ts`) picks the placement; the label text is not tested again.
+A bar's `_directions` is a list; `classifyDirection` (`directions.ts`) picks each one's placement; the label text is not tested again.
 - **`segno` and `coda`** mark where the music jumps **to**: a sign at the bar's **start**, never words. `renderSign` draws it as shapes in `svgColor`, 14×14 (`SIGN_SIZE`), in `<g class="jn-sign jn-segno|jn-coda">` with no `data-m`. Never the characters 𝄋 / 𝄌: most fonts have no glyph, and a PNG export would show an empty box.
 - **Everything else** (`fine`, `dc`, `ds`, `tocoda`, unknown words) marks where the music leaves: italic text at `currentX - 4`, `currentY - 20`, text-anchor end. `spellSigns` prints a 𝄌 / 𝄋 inside such a label as `Coda` / `Segno`, or drops it when the label has that word already (`𝄌 To Coda`).
+
+**Several on one bar** (`_directions.length > 1`): the signs stand side by side in list order (`SIGN_GAP` apart, one common height) and the words make one `<text>` at the bar's end, the second and later in `<tspan dx>`. A bar with one direction draws exactly as before. The pair of words is long, so its box is reckoned (`WORDS_CHAR_WIDTH` per letter) and, like a sign, lifted over whatever the line already holds under it (`lineAbove`: earlier bars' marks, signs and words), taking headroom when there is no room. It runs left of its bar as far as the measure number at the line's start; with less room than that it is squeezed (`textLength`), never below `WORDS_SQUEEZE` (0.75) of its width, and then runs on past the bar's end. A box that passes the end of its bar is `carried`, and the next bars' signs and words clear it.
 
 Sign placement:
 - Left edge at `measureStartX + 2`, plus `labelShift` (the measure number's width at a line start, shared with the volta label), plus the volta's `N.` label where one is printed. It never moves further right: over a later beat it would mark the wrong place to jump to.

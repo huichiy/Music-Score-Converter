@@ -2,7 +2,7 @@
 // Route B header lines, tuplet factors, unpitched notes in playback.
 // Run via: npx tsx scripts/test-shared.ts
 
-import { classifyDirection } from '../src/lib/directions'
+import { classifyDirection, addDirections } from '../src/lib/directions'
 import { parseMeter, barBeatsOf } from '../src/lib/meter'
 import { HEADER_LINE_RE, cleanTitle, parseHeaderLine } from '../src/lib/textHeader'
 import { tupletFactor } from '../src/lib/duration'
@@ -42,6 +42,14 @@ function note(p: Partial<NoteObject> = {}): NoteObject {
 const measure = (notes: NoteObject[], meta: Partial<MeasureArray> = {}): MeasureArray =>
   Object.assign(notes.slice() as unknown as MeasureArray, meta)
 
+describe('addDirections: one of each kind on a bar, in reading order', () => {
+  assertEq('two kinds are both kept, as written', addDirections([], ['To Coda', 'D.S.']), ['To Coda', 'D.S.'])
+  assertEq('a repeated kind keeps the last one, where it was written', addDirections(['D.S.', 'To Coda'], ['D.S. al Coda']), ['To Coda', 'D.S. al Coda'])
+  assertEq('D.C. and D.S. are two kinds', addDirections(['D.C.'], ['D.S.']), ['D.C.', 'D.S.'])
+  assertEq('free text is no kind: kept, and not doubled', addDirections(['rit.'], ['Fine', 'rit.']), ['Fine', 'rit.'])
+  assertEq('an empty text adds nothing, and nothing given is an empty list', [addDirections(undefined, ['']), addDirections(undefined, [])], [[], []])
+})
+
 describe('classifyDirection: one reading of the printed words', () => {
   const kinds = (xs: string[]) => [...new Set(xs.map(classifyDirection))]
   assertEq('Fine', kinds(['Fine', 'FINE', ' fine ', 'Fine.']), ['fine'])
@@ -58,7 +66,7 @@ describe('classifyDirection: one reading of the printed words', () => {
 
 describe('D.C. spellings drive playback the same way', () => {
   const order = (dir: string) => expandRepeats([
-    measure([note()]), measure([note()], { _direction: 'Fine' }), measure([note()], { _direction: dir }),
+    measure([note()]), measure([note()], { _directions: ['Fine'] }), measure([note()], { _directions: [dir] }),
   ]).map(e => e.measureIdx).join(' ')
   for (const dir of ['D.C.', 'DC al Fine', 'Da Capo', 'D. C. al Fine']) assertEq(dir, order(dir), '0 1 2 0 1')
 })

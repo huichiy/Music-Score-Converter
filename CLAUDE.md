@@ -81,7 +81,7 @@ Music-Score-Converter/
 │   │   ├── parser.ts                — MusicXML parser, MIDI reader (midiToJianpu), pitch conversion, transposition
 │   │   ├── renderer.ts              — SVG layout engine
 │   │   ├── editor.ts                — Route B serialize/parse + token positions + Route A `editedNote`
-│   │   ├── directions.ts            — `classifyDirection`: Fine / D.C. / D.S. / Segno / To Coda / Coda from a direction's text
+│   │   ├── directions.ts            — `classifyDirection`: Fine / D.C. / D.S. / Segno / To Coda / Coda from a direction's text; `addDirections`: a bar's list
 │   │   ├── meter.ts                 — `parseMeter` / `barBeatsOf` (additive `3+2/8`, "none", clamped)
 │   │   ├── textHeader.ts            — Route B header lines (`parseHeaderLine`, `HEADER_LINE_RE`, `cleanTitle`)
 │   │   ├── slurs.ts                 — `scoreArcs`: every arc a score draws, from one pairing — slurs (start → stop) and short-tie arcs (digit → continuation shorter than a beat)
@@ -140,7 +140,7 @@ Measure arrays also carry these properties (see `MeasureArray` in `score.ts`):
 ```ts
 measure._repeatStart: boolean
 measure._repeatEnd: boolean
-measure._direction: string      // e.g. "Fine", "D.C.", "D.S."
+measure._directions: string[]   // e.g. ["To Coda", "D.S."]: reading order, at most one of each kind (`addDirections`)
 measure._dynamic: string        // e.g. "mf", "ff"
 measure._wedge: 'cresc' | 'dim' | null
 measure._volta: number | undefined    // 跳房子 ending number; Route B `{N}`

@@ -37,7 +37,7 @@ export function isUnpitched(n: NoteObject): boolean {
 export interface MeasureArray extends Array<NoteObject> {
   _repeatStart?: boolean
   _repeatEnd?: boolean
-  _direction?: string
+  _directions?: string[] // Fine / D.C. / D.S. / Segno / To Coda / Coda (or free text), in reading order, one of each kind (`addDirections`)
   _dynamic?: string
   _wedge?: 'cresc' | 'dim' | null
   _volta?: number

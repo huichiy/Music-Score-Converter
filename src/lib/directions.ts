@@ -23,3 +23,18 @@ export function classifyDirection(text: string | undefined | null): DirectionKin
   if (/^coda\b/.test(d)) return 'coda'
   return null
 }
+
+/**
+ * A bar's directions with `texts` written after them, in reading order: at most one of each kind,
+ * a repeated kind keeps the last one written. Free text ("rit.") is no kind and is only never
+ * doubled. The import and the text reader both build a bar's list here.
+ */
+export function addDirections(list: readonly string[] | undefined, texts: readonly string[] = []): string[] {
+  let out = [...(list ?? [])]
+  for (const text of texts) {
+    if (!text) continue
+    const kind = classifyDirection(text)
+    out = [...out.filter(d => (kind ? classifyDirection(d) !== kind : d !== text)), text]
+  }
+  return out
+}

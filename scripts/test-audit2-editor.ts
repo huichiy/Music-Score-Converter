@@ -16,6 +16,9 @@ import { scoreArcs } from '../src/lib/slurs'
 import { isUnpitched } from '../src/types/score'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
+// A bar's directions as one string, so expectations stay short ('' = none)
+const dirText = (m: unknown) => ((m as { _directions?: string[] })._directions ?? []).join('+')
+
 let pass = 0
 let fail = 0
 
@@ -48,7 +51,7 @@ const measure = (notes: NoteObject[], meta: Partial<MeasureArray> = {}): Measure
   const arr = notes.slice() as unknown as MeasureArray
   arr._repeatStart = false
   arr._repeatEnd = false
-  arr._direction = ''
+  arr._directions = []
   arr._dynamic = ''
   arr._wedge = null
   return Object.assign(arr, meta)
@@ -64,7 +67,7 @@ function shape(measures: Measure[]): string[] {
     if (!isMeasure(m)) return `[${(m as { _multiRest: number })._multiRest}]`
     const notes = m.map(n => n.rest ? '0' : isUnpitched(n) ? 'X' : String(n.degree)).join('')
     const marks = [
-      m._repeatStart && '|:', m._repeatEnd && ':|', m._direction && `&${m._direction}`,
+      m._repeatStart && '|:', m._repeatEnd && ':|', dirText(m) && `&${dirText(m)}`,
       m._dynamic && `&${m._dynamic}`, m._wedge && m._wedge, m._volta !== undefined && `{${m._volta}}`,
       m._timeSig && `@${m._timeSig}`, m._key && `1=${m._key}`, m._pickup && 'pickup',
     ].filter(Boolean).join(' ')
@@ -241,7 +244,7 @@ describe('8. unpitched notes are X', () => {
 })
 
 describe('9. directions go through classifyDirection', () => {
-  const tag = (d: string) => bodyOf([bar({ _direction: d }), bar()])
+  const tag = (d: string) => bodyOf([bar({ _directions: [d] }), bar()])
   assertEq('Da Capo al Fine', tag('Da Capo al Fine'), '| 1 2 3 4 ||&dc | 1 2 3 4 ||')
   assertEq('D.C al Fine', tag('D.C al Fine'), '| 1 2 3 4 ||&dc | 1 2 3 4 ||')
   assertEq('D.S. al Coda', tag('D.S. al Coda'), '| 1 2 3 4 ||&ds | 1 2 3 4 ||')
@@ -252,18 +255,18 @@ describe('9. directions go through classifyDirection', () => {
   assertEq('To Coda', tag('To Coda'), '| 1 2 3 4 ||&tocoda | 1 2 3 4 ||')
   assertEq('To Coda', tag('to coda'), '| 1 2 3 4 ||&tocoda | 1 2 3 4 ||')
   assertEq('free text has no syntax', tag('rit.'), '| 1 2 3 4 | 1 2 3 4 ||')
-  assertEq('||&segno parses to Segno', (ms('| 1 2 3 4 ||&segno')[0] as MeasureArray)._direction, 'Segno')
-  assertEq('||&fine, ||&dc, ||&ds still parse', ['fine', 'dc', 'ds'].map(t => (ms(`| 1 ||&${t}`)[0] as MeasureArray)._direction), ['Fine', 'D.C.', 'D.S.'])
-  assertEq('||&coda / ||&tocoda parse to Coda / To Coda', ['coda', 'tocoda'].map(t => (ms(`| 1 ||&${t}`)[0] as MeasureArray)._direction), ['Coda', 'To Coda'])
-  assertEq('an unknown tag is just a double bar', (ms('| 1 ||&xyz')[0] as MeasureArray)._direction, '')
+  assertEq('||&segno parses to Segno', dirText(ms('| 1 2 3 4 ||&segno')[0] as MeasureArray), 'Segno')
+  assertEq('||&fine, ||&dc, ||&ds still parse', ['fine', 'dc', 'ds'].map(t => dirText(ms(`| 1 ||&${t}`)[0] as MeasureArray)), ['Fine', 'D.C.', 'D.S.'])
+  assertEq('||&coda / ||&tocoda parse to Coda / To Coda', ['coda', 'tocoda'].map(t => dirText(ms(`| 1 ||&${t}`)[0] as MeasureArray)), ['Coda', 'To Coda'])
+  assertEq('an unknown tag is just a double bar', dirText(ms('| 1 ||&xyz')[0] as MeasureArray), '')
 })
 
 describe('10. repeat end + direction on one measure', () => {
   for (const [dir, tag] of [['Fine', 'fine'], ['D.C.', 'dc'], ['D.S.', 'ds'], ['Segno', 'segno'], ['Coda', 'coda'], ['To Coda', 'tocoda']] as const) {
-    const text = bodyOf([bar({ _repeatEnd: true, _direction: dir }), bar()])
+    const text = bodyOf([bar({ _repeatEnd: true, _directions: [dir] }), bar()])
     assertEq(`write :|&${tag}`, text, `| 1 2 3 4 :|&${tag} | 1 2 3 4 ||`)
     const back = ms(text)[0] as MeasureArray
-    assertEq(`read :|&${tag}`, [back._repeatEnd, back._direction], [true, dir])
+    assertEq(`read :|&${tag}`, [back._repeatEnd, dirText(back)], [true, dir])
   }
   assertEq('a plain :| is still a plain :|', shape(ms('| 1 2 3 4 :| 2 |')), ['1234 :|', '2'])
   assertEq(':|&fine then more music', shape(ms('| 1 2 3 4 :|&fine | 2 |')), ['1234 :| &Fine', '2'])
@@ -334,9 +337,9 @@ describe('Review: only known tags belong to a closing barline', () => {
   const rep = p('|: 1 2 3 4 :|&mf 5 6 7 1 ||')
   assertEq(':|&mf is a repeat end, and mf belongs to the next bar', [rep[0]._repeatEnd, rep[0]._dynamic, rep[1]._dynamic], [true, '', 'mf'])
   const dbl = p('| 1 2 3 4 ||&ff 5 6 7 1 ||')
-  assertEq('||&ff likewise', [dbl[0]._direction, dbl[1]._dynamic], ['', 'ff'])
+  assertEq('||&ff likewise', [dirText(dbl[0]), dbl[1]._dynamic], ['', 'ff'])
   const glued = p('| 1 2 3 4 ||&fine| 5 6 7 1 :|&dc| 1 ||')
-  assertEq('a tag glued to the next barline is still read', [glued[0]._direction, glued[1]._direction, glued[1]._repeatEnd], ['Fine', 'D.C.', true])
+  assertEq('a tag glued to the next barline is still read', [dirText(glued[0]), dirText(glued[1]), glued[1]._repeatEnd], ['Fine', 'D.C.', true])
 })
 
 describe('Review: a block of no length takes no data-m', () => {
@@ -511,7 +514,7 @@ describe('Coda / To Coda: a D.S. al Coda piece survives 应用', () => {
     <measure number="4"><direction><direction-type><coda/></direction-type></direction>${pn('F')}</measure>
   </part></score-partwise>`
   const fromXml = parseXMLToNoteObjects(new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document)
-  const dirs = (m: Measure[]) => (m as MeasureArray[]).map(x => x._direction)
+  const dirs = (m: Measure[]) => (m as MeasureArray[]).map(x => dirText(x))
   const back = parseFromText(serializeToText(fromXml, 'C', '4/4', '', ''), 'C', '4/4', '', '')
   assertEq('MusicXML: Segno, To Coda, D.S. and Coda come back on their measures', dirs(back.measures), ['Segno', 'To Coda', 'D.S.', 'Coda'])
   assertEq('…and playback goes the same way round: 0 1 2 0 1 3', expandRepeats(back.measures).map(e => e.measureIdx), [0, 1, 2, 0, 1, 3])
@@ -1044,13 +1047,13 @@ describe('Direction tags work anywhere in a bar', () => {
   }
   assertEq('other words stay dynamics', ['mf', 'ff', 'sfz', 'xyz', 'Segno', 'constructor'].map(w => {
     const m = ms(`| &${w} 1 2 3 4 |`)[0] as MeasureArray
-    return [m._dynamic, m._direction]
+    return [m._dynamic, dirText(m)]
   }), [['mf', ''], ['ff', ''], ['sfz', ''], ['xyz', ''], ['Segno', ''], ['constructor', '']])
   assertEq('||&constructor is a double bar and a dynamic', shape(ms('| 1 ||&constructor 2 |')), ['1 pickup', '2 &constructor'])
   assertEq('a dynamic and a direction on one bar', shape(ms('| &mf &segno 1 2 3 4 |')), ['1234 &Segno &mf'])
   assertEq(':|&mf is still the next bar\'s dynamic', shape(ms('| 1 :|&mf 2 |')), ['1 :| pickup', '2 &mf'])
-  assertEq('the last direction written wins', shape(ms('| 1 &segno 2 ||&ds |')), ['12 &D.S.'])
-  assertEq('…also inside the bar', shape(ms('| &fine 1 &dc 2 |')), ['12 &D.C.'])
+  assertEq('a tag in the bar and one on its barline: both', shape(ms('| 1 &segno 2 ||&ds |')), ['12 &Segno+D.S.'])
+  assertEq('…also two inside the bar', shape(ms('| &fine 1 &dc 2 |')), ['12 &Fine+D.C.'])
   assertEq('after the last barline', shape(ms('| 1 2 3 4 | &fine')), ['1234 &Fine'])
   assertEq('…with a closing barline behind it', shape(ms('| 1 2 3 4 | &fine ||')), ['1234 &Fine'])
   assertEq('before a repeat end with no notes', shape(ms('| 1 2 3 4 | &fine :|')), ['1234 :| &Fine'])
@@ -1066,12 +1069,12 @@ describe('Direction tags work anywhere in a bar', () => {
   assertEq('…with a volta, still only the first', shape(ms('| {1} &segno [2] |')), ['0 &Segno {1}', '0 {1}'])
   assertEq('after [N]: the last bar', shape(ms('| [4] &ds |')), ['[3]', '0 &D.S.'])
   assertEq('after [N] with no barline', shape(ms('| [4] &ds')), ['[3]', '0 &D.S.'])
-  assertEq('after [N], two tags', shape(ms('| [4] &fine &ds | 1 |')), ['[3]', '0 &D.S.', '1'])
+  assertEq('after [N], two tags', shape(ms('| [4] &fine &ds | 1 |')), ['[3]', '0 &Fine+D.S.', '1'])
   assertEq('after [N] and a barline, at the end of the text', shape(ms('| [4] | &fine')), ['[3]', '0 &Fine'])
   assertEq('positions around a split block', positionsAgree('| 1 | [4] &ds | 2 3 |'), true)
   // No bar before the closing mark (start of the text): the tag waits for the first notes
   assertEq('a tag then :| before any note', shape(ms('&fine :| 1 2 3 4 |')), ['1234 &Fine'])
-  assertEq('…then ||&tag: the later one wins', shape(ms('&ds ||&fine 1 2 3 4 |')), ['1234 &Fine'])
+  assertEq('…then ||&tag: both', shape(ms('&ds ||&fine 1 2 3 4 |')), ['1234 &D.S.+Fine'])
   assertEq('||&tag before any note', shape(ms('||&segno 1 2 3 4 |')), ['1234 &Segno'])
   assertEq(':|&tag before any note', shape(ms(':|&segno 1 2 3 4 |')), ['1234 &Segno'])
   assertEq('…the repeat start written with it stays', shape(ms('|: &segno :| 1 2 3 4 |')), ['1234 |: &Segno'])
@@ -1119,6 +1122,35 @@ describe('a rest at an arc edge is not part of the arc', () => {
   assertEq('( 0 5 5 ) is one long 5', sound('( 0 5 5 ) 1'), [[1, 2, 67], [3, 1, 60]])
   assertEq('( 5 6 0 ): the slur ends on the 6', flags(ms('| ( 5 6 0 ) 1 |'))[0], '5( 6) 0 1')
   assertEq('( 0 5 6 ): the slur starts on the 5', flags(ms('| ( 0 5 6 ) 1 |'))[0], '0 5( 6) 1')
+})
+
+// ── Several directions on one bar (followups-2026-12 03) ──────────────────
+describe('several directions on one bar', () => {
+  const dirs = (t: string) => shape(ms(t))
+  const want = ['1234 &To Coda+D.S.']
+  for (const t of ['| 1 2 3 4 &tocoda &ds |', '| 1 2 3 4 ||&tocoda&ds', '| 1 2 3 4 ||&tocoda&ds |', '| &tocoda 1 2 &ds 3 4 |',
+    '| 1 2 3 4 &tocoda ||&ds', '| 1 2 3 4 | &tocoda&ds', '| 1 2 3 4 | &tocoda &ds']) {
+    assertEq(t, dirs(t), want)
+  }
+  assertEq('on a repeat end', dirs('|: 1 2 3 4 :|&tocoda&ds'), ['1234 |: :| &To Coda+D.S.'])
+  assertEq('a repeated kind keeps the last', dirs('| 1 2 3 4 ||&fine&ds&fine'), ['1234 &D.S.+Fine'])
+  assertEq('…glued to the barline, but not across a space: the next bar', dirs('| 1 2 3 4 ||&tocoda &ds 5 6 7 1 |'), ['1234 &To Coda', '5671 &D.S.'])
+  assertEq('a dynamic after the glued tags is the next bar\'s', dirs('| 1 2 3 4 ||&tocoda&ds&mf 5 6 7 1 |'), ['1234 &To Coda+D.S.', '5671 &mf'])
+  assertEq('before [N]: on the first rest', dirs('&segno &fine [4] 1 |'), ['0 &Segno+Fine', '[3]', '1'])
+  assertEq('after [N]: on the last rest', dirs('| [4] ||&tocoda&ds'), ['[3]', '0 &To Coda+D.S.'])
+  assertEq('…spaced too', dirs('| [4] &tocoda &ds |'), ['[3]', '0 &To Coda+D.S.'])
+
+  const two = [bar({ _directions: ['To Coda', 'D.S.'] }), bar()]
+  assertEq('written glued, in order', bodyOf(two), '| 1 2 3 4 ||&tocoda&ds | 1 2 3 4 ||')
+  assertEq('…with a repeat end', bodyOf([bar({ _repeatEnd: true, _directions: ['D.S.', 'Fine'] })]), '| 1 2 3 4 :|&ds&fine |')
+  assertEq('…free text has no tag', bodyOf([bar({ _directions: ['rit.', 'Fine'] }), bar()]), '| 1 2 3 4 ||&fine | 1 2 3 4 ||')
+  const once = bodyOf(two)
+  assertEq('应用 twice: the text has settled', bodyOf(ms(bodyOf(ms(once)))), once)
+
+  const typed = ms('| 1 2 3 4 ||&tocoda&ds | 1 2 3 4 |')
+  assertEq('transposing keeps both', shape(transposeNoteObjects(typed, 'C', 'G'))[0].split(' &')[1], 'To Coda+D.S.')
+  assertEq('the note popup keeps both', shape(withNoteEdited(typed, 0, 0, { degree: 5 }))[0], '5234 &To Coda+D.S.')
+  assertEq('a marked rest is not collapsed into [N]', bodyOf(ms('| 0--- ||&segno&fine | 0--- | 1 2 3 4 |')), '| 0--- ||&segno&fine | 0--- | 1 2 3 4 ||')
 })
 
 // ============================================================================

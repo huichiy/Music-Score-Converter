@@ -40,7 +40,7 @@ const MAX_PASSES = 8
  * notation behavior: `A :| B :|` plays A A B B.
  *
  * D.C. / D.S. is the standard single jump: at the end of a measure whose
- * `_direction` is "D.C." the performance goes back to measure 0; "D.S." goes
+ * `_directions` hold "D.C." the performance goes back to measure 0; "D.S." goes
  * back to the nearest "Segno" (to measure 0 when there is none). Afterwards
  * repeats are NOT taken again, only the last ending of each volta bracket
  * (a `{3}` when there is one) plays, and a "Fine" measure ends the piece (Fine
@@ -99,12 +99,15 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
     return ending
   }
 
+  // The kinds of the directions on a bar, in the order they are written
+  const kindsOf = (idx: number) => (arrOf(idx)?._directions ?? []).map(classifyDirection)
+
   // D.S. target: the nearest Segno at or before the jump, else any Segno, else the start (= D.C.)
   const segnoFor = (from: number): number => {
     for (let k = from; k >= 0; k--) {
-      if (classifyDirection(arrOf(k)?._direction) === 'segno') return k
+      if (kindsOf(k).includes('segno')) return k
     }
-    const any = measures.findIndex((_, k) => classifyDirection(arrOf(k)?._direction) === 'segno')
+    const any = measures.findIndex((_, k) => kindsOf(k).includes('segno'))
     return any >= 0 ? any : 0
   }
 
@@ -154,19 +157,21 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
       continue
     }
 
-    const direction = classifyDirection(arr?._direction)
-    if (afterJump && direction === 'fine') break
-    if (afterJump && !codaTaken && direction === 'tocoda') {
-      const coda = measures.findIndex((_, k) => k > i && classifyDirection(arrOf(k)?._direction) === 'coda')
+    // A bar can carry several: To Coda first, then Fine (both only after a jump), then D.C. / D.S.
+    const kinds = kindsOf(i)
+    if (afterJump && !codaTaken && kinds.includes('tocoda')) {
+      const coda = measures.findIndex((_, k) => k > i && kindsOf(k).includes('coda'))
       if (coda >= 0) {
         codaTaken = true
         i = coda
         continue
       }
     }
-    if (!afterJump && (direction === 'dc' || direction === 'ds')) {
+    if (afterJump && kinds.includes('fine')) break
+    const jump = kinds.filter((k) => k === 'dc' || k === 'ds').pop() // both on a bar: the last written
+    if (!afterJump && jump) {
       afterJump = true
-      i = direction === 'ds' ? segnoFor(i) : 0
+      i = jump === 'ds' ? segnoFor(i) : 0
       continue
     }
 

@@ -25,6 +25,9 @@ import type { Measure, MeasureArray } from '../src/types/score'
 const { Midi } = midiPackage as unknown as typeof import('@tonejs/midi')
 const readMidi: MidiReader = (data) => new Midi(data)
 
+// A bar's directions as one string, so expectations stay short ('' = none)
+const dirText = (m: unknown) => ((m as { _directions?: string[] })._directions ?? []).join('+')
+
 let pass = 0
 let fail = 0
 
@@ -336,7 +339,7 @@ const lean = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (_k, x) => (x
 // A direction is compared by what it does (the text writes "D.S. al Coda" as D.S., as the format doc says)
 const marks = (m: Measure) => {
   const a = m as MeasureArray
-  return lean({ r0: a._repeatStart, r1: a._repeatEnd, d: classifyDirection(a._direction ?? '') ?? a._direction, dyn: a._dynamic, w: a._wedge, v: a._volta, t: a._timeSig, k: a._key, p: a._pickup })
+  return lean({ r0: a._repeatStart, r1: a._repeatEnd, d: classifyDirection(dirText(a)) ?? dirText(a), dyn: a._dynamic, w: a._wedge, v: a._volta, t: a._timeSig, k: a._key, p: a._pickup })
 }
 const measuresShape = (ms: Measure[]) => ms.map((m) => ({ notes: lean(Array.from(m as MeasureArray)), marks: marks(m) }))
 const timeline = (ms: Measure[], key: string, time: string) => {
@@ -383,7 +386,7 @@ suite('Acceptance: a key change survives 应用', async () => {
 
 suite('Acceptance: D.S. al Coda survives 应用', async () => {
   const { loaded, text, svg } = await roundTrip('fidelity_b_ds_al_coda.xml')
-  assertEq('directions on the measures', loaded.measures.map((m) => (m as MeasureArray)._direction), ['', 'Segno', '', 'To Coda', 'D.S. al Coda', 'Coda', ''])
+  assertEq('directions on the measures', loaded.measures.map((m) => dirText(m as MeasureArray)), ['', 'Segno', '', 'To Coda', 'D.S. al Coda', 'Coda', ''])
   assertEq('plays 1-5, back to the Segno, jumps at To Coda to the Coda', order(loaded), [0, 1, 2, 3, 4, 1, 2, 3, 5, 6])
   assertEq('the text carries the three signs', ['&segno', '&tocoda', '&ds', '&coda'].map((t) => text.includes(t)), [true, true, true, true])
   assertEq('the Coda sign is drawn', count(svg, /𝄌|jn-coda|Coda/g) > 0, true)

@@ -64,7 +64,7 @@ function measure(notes: NoteObject[], meta: Meta = {}): MeasureArray {
   const arr = notes.slice() as unknown as MeasureArray
   arr._repeatStart = false
   arr._repeatEnd = false
-  arr._direction = ''
+  arr._directions = []
   arr._dynamic = ''
   arr._wedge = null
   Object.assign(arr, meta)
@@ -697,7 +697,7 @@ const noGlyph = (svg: string) => !/[𝄋𝄌]/u.test(svg)
 
 describe('Segno / Coda are drawn as signs at the start of their bar', () => {
   for (const [kind, label] of [['coda', 'Coda'], ['segno', 'Segno']]) {
-    const svg = render([bar(), bar({ _direction: label }), bar()])
+    const svg = render([bar(), bar({ _directions: [label] }), bar()])
     const s = signs(svg)
     const b = signBox(svg)
     // bar 2 starts at x = 20 + 8 lead-less quarters of 40
@@ -706,7 +706,7 @@ describe('Segno / Coda are drawn as signs at the start of their bar', () => {
     assertNear(`${label}: left edge 2px into its bar`, b.x1, start + 2, 1)
     assertEq(`${label}: 14–16px tall, resting at the direction text's height`, [b.y2 - b.y1 >= 14, b.y2 - b.y1 <= 16, b.y2 <= 80, b.y2 > 78], [true, true, true, true])
     assertEq(`${label}: no word, no glyph, nothing touched`, [byText(svg, label).length, noGlyph(svg), touching(svg)], [0, true, []])
-    assertEq(`${label}: in the score colour, dark too`, renderJianpuSVG([bar({ _direction: label })], 'C', '4/4', 'T', 800, '', true).match(SIGN)?.[0].includes('#FFFFFF'), true)
+    assertEq(`${label}: in the score colour, dark too`, renderJianpuSVG([bar({ _directions: [label] })], 'C', '4/4', 'T', 800, '', true).match(SIGN)?.[0].includes('#FFFFFF'), true)
   }
 
   // from typed tags and from MusicXML <segno/> <coda/>
@@ -720,18 +720,18 @@ describe('Segno / Coda are drawn as signs at the start of their bar', () => {
 
   // the leaving marks and unknown text are where they always were
   for (const d of ['D.C.', 'D.S. al Coda', 'Fine', 'To Coda', 'rit.']) {
-    const t = byText(render([bar({ _direction: d }), bar()]), d)[0]
-    assertEq(`${d}: still right-aligned at the end of its bar`, [t?.x, t?.y, t?.attrs.includes('text-anchor="end"'), signs(render([bar({ _direction: d })])).length], [176, 80, true, 0])
+    const t = byText(render([bar({ _directions: [d] }), bar()]), d)[0]
+    assertEq(`${d}: still right-aligned at the end of its bar`, [t?.x, t?.y, t?.attrs.includes('text-anchor="end"'), signs(render([bar({ _directions: [d] })])).length], [176, 80, true, 0])
   }
 
   // printed labels holding a music glyph read as words
   for (const [raw, shown] of [['D.S. al 𝄌', 'D.S. al Coda'], ['To 𝄌', 'To Coda'], ['D.S. al Coda 𝄌', 'D.S. al Coda'], ['dal 𝄋 al Fine', 'dal Segno al Fine'],
     ['𝄌 To Coda', 'To Coda'], ['To 𝄌 Coda', 'To Coda'], ['D.S. 𝄋 al Coda', 'D.S. Segno al Coda']]) {
-    const svg = render([bar({ _direction: raw })])
+    const svg = render([bar({ _directions: [raw] })])
     assertEq(`${raw} is printed as ${shown}`, [byText(svg, shown).length, noGlyph(svg)], [1, true])
   }
 
-  const rest = render([bar(), wholeRest({ _direction: 'Coda' }), bar()])
+  const rest = render([bar(), wholeRest({ _directions: ['Coda'] }), bar()])
   assertNear('a whole-rest bar draws its sign at its start', signBox(rest).x1, 182, 1)
   assertEq('…outside the rest group, touching nothing', [/jn-rest-group"[^>]*>(?:(?!<\/g>)[\s\S])*jn-sign/.test(rest), touching(rest)], [false, []])
 })
@@ -739,7 +739,7 @@ describe('Segno / Coda are drawn as signs at the start of their bar', () => {
 describe('a Segno / Coda sign touches nothing the bar draws', () => {
   const triplet = (p: Partial<NoteObject> = {}) => note({ degree: 5, type: 'eighth', tuplet: 3, ...p })
   const mark = (first: NoteObject[], meta: Meta = {}) =>
-    render([bar(), measure([...first, note({ degree: 2 }), note({ degree: 3 })], { _direction: 'Segno', ...meta }), bar()])
+    render([bar(), measure([...first, note({ degree: 2 }), note({ degree: 3 })], { _directions: ['Segno'], ...meta }), bar()])
   const start = 182
   const cases: [string, NoteObject[], Meta][] = [
     ['one high dot', [note({ octave: 1 })], {}],
@@ -768,29 +768,29 @@ describe('a Segno / Coda sign touches nothing the bar draws', () => {
   const volta = signBox(mark([note()], { _volta: 2 }))
   const label = byText(mark([note()], { _volta: 2 }), '2.')[0]
   assertEq('a volta label: the sign sits right of it', volta.x1 > label.x + 8, true)
-  const continued = render([bar({ _volta: 1 }), bar({ _volta: 1, _direction: 'Segno' })])
+  const continued = render([bar({ _volta: 1 }), bar({ _volta: 1, _directions: ['Segno'] })])
   assertNear('a volta that only continues prints no label: at the bar start', signBox(continued).x1, start, 1)
 
   // crowded under a volta line: never through the line, and never moved to a later beat
   const boxed = mark([triplet(), triplet(), triplet()], { _volta: 1 })
   assertEq('a volta over a triplet: under the line, right of the label, over the first beat', [signBox(boxed).y1 > 100 - 44, signBox(boxed).y2 < 100 - 28, signBox(boxed).x1 - start < 20], [true, true, true])
-  const fullSlur = render([measure([note({ slurStart: true }), note(), note(), note({ slurStop: true })], { _volta: 1, _direction: 'Segno' })])
+  const fullSlur = render([measure([note({ slurStart: true }), note(), note(), note({ slurStop: true })], { _volta: 1, _directions: ['Segno'] })])
   assertEq('no room at all: the sign stays at the bar start under the volta line', [signBox(fullSlur).y1 > 100 - 44, signBox(fullSlur).x1 < 60], [true, true])
 
   // a slur arriving from the previous bar
-  const arriving = render([measure([note({ slurStart: true }), note(), note(), note()]), measure([note({ slurStop: true }), note()], { _direction: 'Coda' })])
+  const arriving = render([measure([note({ slurStart: true }), note(), note(), note()]), measure([note({ slurStop: true }), note()], { _directions: ['Coda'] })])
   assertEq('a slur arriving from the bar before: clear', touching(arriving), [])
 })
 
 describe('a Segno / Coda sign at a line start', () => {
   // ten one-bar lines: the last carries the sign beside measure number 10
-  const ten = render([...Array.from({ length: 9 }, () => bar()), bar({ _direction: 'Segno' })], '4/4', 1)
+  const ten = render([...Array.from({ length: 9 }, () => bar()), bar({ _directions: ['Segno'] })], '4/4', 1)
   const num = sized(ten, 10).find(t => t.text === '10')!
   assertEq('clears a two-digit measure number', [signBox(ten).x1 >= num.x + 12, signBox(ten).x1 < 50, touching(ten)], [true, true, []])
 
   for (const tempo of ['', '120']) {
     for (const [name, octave] of [['plain', 0], ['two high dots', 2]] as const) {
-      const svg = render([measure([note({ octave }), note()], { _direction: 'Segno' })], '4/4', 0, 800, tempo)
+      const svg = render([measure([note({ octave }), note()], { _directions: ['Segno'] })], '4/4', 0, 800, tempo)
       const header = tempo ? 71 + 4 : 54 + 4
       assertEq(`first line, ${name}, tempo "${tempo}": under the header, touching nothing`, [signBox(svg).y1 >= header, touching(svg)], [true, []])
     }
@@ -825,7 +825,7 @@ describe('a crowded sign bar moves its line down by what it lacks', () => {
 
   // sign + volta + triplet at a line start (340 wide: one bar per line). The sign's top must be
   // 1 under the volta line and its foot 2 over the "3": 5 more than there is
-  const bars = (d: string) => [bar(), trip({ _volta: 1, _direction: d }), bar()]
+  const bars = (d: string) => [bar(), trip({ _volta: 1, _directions: d ? [d] : [] }), bar()]
   const a = render(bars('Segno'), '4/4', 0, 340)
   assertEq('sign + volta + triplet at a line start: nothing overlaps', collisions(a), [])
   assertEq('…its line and every later one move down 5, the line above stays', baselines(a), [100, 185, 265])
@@ -834,32 +834,97 @@ describe('a crowded sign bar moves its line down by what it lacks', () => {
     [notesX(a), height(a)], [notesX(render(bars(''), '4/4', 0, 340)), height(render(bars(''), '4/4', 0, 340)) + 5])
 
   for (const [tempo, y] of [['', 100], ['120', 120]] as const) {
-    const b = render([slurred({ _direction: 'Segno' }), bar()], '4/4', 0, 800, tempo)
+    const b = render([slurred({ _directions: ['Segno'] }), bar()], '4/4', 0, 800, tempo)
     assertEq(`sign + slur on the first line, tempo "${tempo}": nothing overlaps, under the header`, [collisions(b), signBox(b).y1 >= y - 43], [[], true])
     assertEq('…the line moves down 9', baselines(b), [y + 9])
   }
 
-  const c = render([bar(), slurred({ _volta: 1, _direction: 'Coda' })], '4/4', 0, 340)
+  const c = render([bar(), slurred({ _volta: 1, _directions: ['Coda'] })], '4/4', 0, 340)
   assertEq('sign + volta + slur: nothing overlaps', collisions(c), [])
   assertEq('…9 down, the volta line stays', [baselines(c), voltas(c)[0].y], [[100, 189], 136])
 
-  const joined = render([slurred({ _volta: 1, _direction: 'Segno' }), bar({ _volta: 1 })])
+  const joined = render([slurred({ _volta: 1, _directions: ['Segno'] }), bar({ _volta: 1 })])
   assertEq('a volta that runs on stays one line on a moved line', distinct(voltas(joined).map(v => v.y)), [56])
 
-  const tall = render([bar(), measure([note({ degree: 5, octave: 3, articulation: 'accent' }), note()], { _direction: 'Segno' })], '4/4', 0, 340)
+  const tall = render([bar(), measure([note({ degree: 5, octave: 3, articulation: 'accent' }), note()], { _directions: ['Segno'] })], '4/4', 0, 340)
   assertEq('a sign over a very high accented note: clear, 11 down', [touching(tall), baselines(tall)], [[], [111]])
 
-  const mid = render([bar(), slurred({ _direction: 'Segno' })], '4/4', 0, 340)
+  const mid = render([bar(), slurred({ _directions: ['Segno'] })], '4/4', 0, 340)
   assertEq('a sign + slur with room enough: nothing moves', baselines(mid), [100, 180])
 
   // a hairpin on the line above reaches 53 over this baseline: a sign at 52 looked joined to it
-  const under = (first: Meta) => render([bar(first), slurred({ _direction: 'Segno' })], '4/4', 0, 340)
+  const under = (first: Meta) => render([bar(first), slurred({ _directions: ['Segno'] })], '4/4', 0, 340)
   assertEq('a sign + slur under a hairpin: 2 further down than the hairpin alone', baselines(under({ _wedge: 'cresc' })), [100, 190])
-  assertEq('…a plain sign under a hairpin has room: nothing more', baselines(render([bar({ _wedge: 'cresc' }), bar({ _direction: 'Segno' })], '4/4', 0, 340)), [100, 188])
+  assertEq('…a plain sign under a hairpin has room: nothing more', baselines(render([bar({ _wedge: 'cresc' }), bar({ _directions: ['Segno'] })], '4/4', 0, 340)), [100, 188])
 
   // the most crowded bar of a line decides, not the sum
-  const two = render([slurred({ _direction: 'Segno' }), slurred({ _direction: 'Coda' })])
+  const two = render([slurred({ _directions: ['Segno'] }), slurred({ _directions: ['Coda'] })])
   assertEq('two crowded bars on one line: moved once', baselines(two), [109])
+})
+
+// ── Several directions on one bar (followups-2026-12 03) ──────────────────
+describe('several directions on one bar', () => {
+  // The word labels of a bar: one <text>, the words after the first in <tspan>s
+  const labels = (svg: string) =>
+    [...svg.matchAll(/<text x="([\d.-]+)" y="([\d.-]+)"([^>]*text-anchor="end"[^>]*)>((?:[^<]|<tspan[^>]*>|<\/tspan>)*)<\/text>/g)]
+      .map(m => {
+        const words = m[4].split(/<\/?tspan[^>]*>/).filter(Boolean)
+        const squeezed = m[3].match(/textLength="([\d.]+)"/)
+        // as wide as the renderer reckons it, unless squeezed
+        const width = squeezed ? +squeezed[1] : words.join('').length * 6 + 8 * (words.length - 1)
+        return { x1: +m[1] - width, x2: +m[1], y: +m[2], words, squeezed: !!squeezed }
+      })
+  const apart = (a: { x1: number; x2: number; y1: number; y2: number }, b: typeof a) => a.x2 <= b.x1 || b.x2 <= a.x1 || a.y2 <= b.y1 || b.y2 <= a.y1
+  const box = (l: ReturnType<typeof labels>[number]) => ({ x1: l.x1, x2: l.x2, y1: l.y - 9, y2: l.y + 2 })
+  const boxesOf = (svg: string) => signs(svg).map(s => s.box)
+  const clash = (svg: string) => {
+    const all = [...boxesOf(svg), ...labels(svg).map(box)]
+    return all.flatMap((a, i) => all.slice(i + 1).filter(b => !apart(a, b)).map(b => [a, b]))
+  }
+
+  const both = render([bar({ _directions: ['Segno', 'Coda'] }), bar()])
+  const s = signs(both)
+  assertEq('two signs, in order, side by side at the bar start', [s.map(v => v.kind), s[1].box.x1 >= s[0].box.x2, s[0].box.y2 === s[1].box.y2], [['jn-segno', 'jn-coda'], true, true])
+  assertNear('…from 2px into the bar, right of the measure number', s[0].box.x1, 32, 1)
+
+  const two = labels(render([bar({ _directions: ['To Coda', 'D.S. al 𝄌'] }), bar()]))
+  assertEq('two word labels: one line at the bar end, in order, glyphs spelled out', two.map(l => [l.words, l.x2, l.y, l.squeezed]), [[['To Coda', 'D.S. al Coda'], 176, 80, false]])
+
+  const mixed = render([bar({ _directions: ['Segno', 'Fine'] }), bar()])
+  assertEq('a sign at the start, words at the end', [signs(mixed).map(v => v.kind), labels(mixed).map(l => l.words), clash(mixed)], [['jn-segno'], [['Fine']], []])
+
+  // a narrow bar: the pair runs left of its bar, over the neighbour's sign and words if it must
+  const one = (meta: Meta) => measure([note()], meta)
+  const narrow = render([bar({ _directions: ['Segno'] }), one({ _directions: ['Coda'] }), one({ _directions: ['To Coda', 'D.S.'] }), bar()])
+  assertEq('narrow bars in the middle of a line: nothing runs into anything', clash(narrow), [])
+  const after = render([bar({ _directions: ['D.S. al Coda'] }), one({ _directions: ['To Coda', 'D.C. al Fine'] }), bar({ _directions: ['Segno', 'Coda'] })])
+  assertEq('…nor into a neighbour\'s words', clash(after), [])
+
+  // at a line start there is no room to the left: squeezed a little, then on to the right
+  const edgeOf = (dirs: string[], next: Meta) => render([...Array.from({ length: 4 }, () => bar()), one({ _directions: dirs }), one(next), bar()], '4/4', 4, 340)
+  const edge = render([...Array.from({ length: 4 }, () => bar()), one({ _directions: ['To Coda', 'D.S. al Coda'] })], '4/4', 4)
+  const l = labels(edge)[0]
+  assertEq('a narrow first bar of a line: kept off the page edge and the measure number, still readable', [l.squeezed, l.x1 >= 26, l.x2 - l.x1 >= 0.75 * (19 * 6 + 8)], [true, true, true])
+  const narrowFirst = [one({ _directions: ['To Coda', 'D.S. al Coda'] }), one({ _directions: ['Segno'] }), one({ _directions: ['Fine'] })]
+  assertEq('…the next bars\' sign and word clear what runs past the bar', clash(render(narrowFirst)), [])
+  assertEq('…the sheet is wide enough for it', labels(edge).every(v => v.x2 <= +edge.match(/width="(\d+)"/)![1]), true)
+  assertEq('…two narrow pairs in a row', clash(edgeOf(['To Coda', 'D.S.'], { _directions: ['Segno', 'Coda'] })), [])
+
+  // headroom: marks under either kind of pair move them up, and the line down when there is no room
+  const high = (dirs: string[]) => render([bar(), measure([note({ octave: 3, articulation: 'accent' }), note(), note(), note({ octave: 3 })], { _directions: dirs })])
+  const words = high(['To Coda', 'D.S.'])
+  const top = mainNotes(words)[7].y - 30 - 1.5 // the third dot of the last note, under the words
+  assertEq('words over high dots are lifted clear of them', labels(words)[0].y + 2 <= top, true)
+  const signed = high(['Segno', 'Coda'])
+  assertEq('two signs over an accented high note: clear', signs(signed).map(v => v.box.y2 < mainNotes(signed)[4].y - 40), [true, true])
+  assertEq('…and the line moved down for them', mainNotes(signed)[0].y > 100, true)
+  const lone = render([measure([note({ slurStart: true }), note({ slurStop: true }), note(), note()], { _volta: 1, _directions: ['To Coda', 'D.S.'] })])
+  assertEq('words with a volta and a slur: under the volta line', labels(lone)[0].y - 9 > voltas(lone)[0].y, true)
+
+  const rest = render([bar(), wholeRest({ _directions: ['Coda', 'Fine'] }), bar()])
+  assertEq('a whole-rest bar draws both', [signs(rest).length, labels(rest).map(v => v.words), clash(rest)], [1, [['Fine']], []])
+  assertEq('free text alone on the list is written as before', byText(render([bar({ _directions: ['rit.'] }), bar()]), 'rit.').length, 1)
+  assertEq('dark: both in the score colour', renderJianpuSVG([bar({ _directions: ['Segno', 'Fine'] })], 'C', '4/4', 'T', 800, '', true).includes('fill="#FFFFFF" text-anchor="end">Fine'), true)
 })
 
 // ── The last two marks on a label above the line (followups-2026-12 04) ────
@@ -939,8 +1004,8 @@ describe('a fermata on a line\'s first note clears the measure number', () => {
   assertEq('the second line: it and the later ones move 8, the numbers stay', [baselines(second), lineNumbers(second).map(n => n.y)], [[100, 188, 268], [70, 150, 238]])
 
   // a sign on the same line: the number goes where the sign's headroom takes it, the fermata further
-  const signed = render([held(2), measure([note({ slurStart: true }), note({ slurStop: true })], { _direction: 'Segno' })])
-  const without = render([bar(), measure([note({ slurStart: true }), note({ slurStop: true })], { _direction: 'Segno' })])
+  const signed = render([held(2), measure([note({ slurStart: true }), note({ slurStop: true })], { _directions: ['Segno'] })])
+  const without = render([bar(), measure([note({ slurStart: true }), note({ slurStop: true })], { _directions: ['Segno'] })])
   assertEq('with a crowded Segno: both amounts add up', [baselines(signed), lineNumbers(signed)[0].y, gap(signed) >= 1], [[baselines(without)[0] + 8], lineNumbers(without)[0].y, true])
 })
 

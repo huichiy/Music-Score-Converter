@@ -16,7 +16,7 @@ function note(degree: number, octave: number, type: NoteObject['type']): NoteObj
 function measure(notes: NoteObject[]): MeasureArray {
   const arr = notes as MeasureArray
   arr._repeatStart = false; arr._repeatEnd = false
-  arr._direction = ''; arr._dynamic = ''; arr._wedge = null
+  arr._directions = []; arr._dynamic = ''; arr._wedge = null
   return arr
 }
 const SAMPLE_MEASURES: Measure[] = [
