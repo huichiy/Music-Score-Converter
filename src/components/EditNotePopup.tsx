@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useScoreStore } from '@/store/scoreStore'
 import type { NoteObject, Ornament } from '@/types/score'
 import { offeredOrnaments } from '@/lib/editor'
@@ -12,34 +12,27 @@ interface EditNotePopupProps {
 
 const DEGREES = [1, 2, 3, 4, 5, 6, 7]
 
-export default function EditNotePopup({ onConfirm, onClose }: EditNotePopupProps) {
+// The card starts from its note's values, so each note gets a card of its own (the key): kept
+// between notes, it showed the last note's values for one frame
+export default function EditNotePopup(props: EditNotePopupProps) {
   const popupNote = useScoreStore((s) => s.popupNote)
+  return popupNote && <NoteCard key={`${popupNote.m}-${popupNote.n}`} popupNote={popupNote} {...props} />
+}
+
+function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popupNote: { m: number; n: number; note: NoteObject } }) {
   // Close only when the press began on the backdrop: dragging inside the card (a select,
   // a text selection) and releasing outside used to dismiss it
   const backdrop = useBackdropClose(onClose)
 
-  const [degree, setDegree] = useState(1)
-  const [octave, setOctave] = useState(0)
-  const [type, setType] = useState<NoteObject['type']>('quarter')
-  const [dot, setDot] = useState(false)
-  const [accidental, setAccidental] = useState<'#' | 'b' | ''>('')
-  const [isRest, setIsRest] = useState(false)
-  const [ornaments, setOrnaments] = useState<Ornament[]>([])
-
-  useEffect(() => {
-    if (!popupNote) return
-    const n = popupNote.note
-    // A rest has degree 0, which isn't a pitch: seed 1 so un-ticking 休止符 yields a real note
-    setDegree(n.rest ? 1 : n.degree)
-    setOctave(n.octave)
-    setType(n.type)
-    setDot(n.dot)
-    setAccidental(n.accidental)
-    setIsRest(n.rest)
-    setOrnaments(n.ornaments ?? [])
-  }, [popupNote])
-
-  if (!popupNote) return null
+  const n = popupNote.note
+  // A rest has degree 0, which isn't a pitch: seed 1 so un-ticking 休止符 yields a real note
+  const [degree, setDegree] = useState(n.rest ? 1 : n.degree)
+  const [octave, setOctave] = useState(n.octave)
+  const [type, setType] = useState(n.type)
+  const [dot, setDot] = useState(n.dot)
+  const [accidental, setAccidental] = useState(n.accidental)
+  const [isRest, setIsRest] = useState(n.rest)
+  const [ornaments, setOrnaments] = useState<Ornament[]>(n.ornaments ?? [])
 
   const updated: Partial<NoteObject> = {
     degree: isRest ? 0 : degree,
@@ -51,7 +44,7 @@ export default function EditNotePopup({ onConfirm, onClose }: EditNotePopupProps
   }
   // Follows the edits: a rest takes only the breath, a held note none. A choice that is not
   // offered now stays ticked unseen (un-tick 休止符 and it is back) but is not sent
-  const offered = offeredOrnaments(popupNote.note, updated)
+  const offered = offeredOrnaments(n, updated)
 
   const handleConfirm = () => {
     onConfirm(popupNote.m, popupNote.n, { ...updated, ornaments: ornaments.filter((o) => offered.includes(o)) })

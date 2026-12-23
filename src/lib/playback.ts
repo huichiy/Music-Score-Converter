@@ -237,9 +237,11 @@ interface Sounded { ornament: Ornament; upper: number; lower: number }
  * its own, so nothing moves. Too short for the ornament: `main` alone, plain.
  */
 function ornamentNotes(main: PlaybackEvent, { ornament, upper, lower }: Sounded, trill: number): PlaybackEvent[] {
-  const len = ornament === 'trill' ? trill : ORNAMENT_BEATS
-  const slots = Math.floor(main.durBeats / len + 1e-6)
+  const slotsOf = (len: number) => Math.floor(main.durBeats / len + 1e-6)
   const least = ornament === 'trill' ? 4 : ornament === 'mordent' ? 3 : 2
+  // A trill too short for the tempo's length (an eighth at 120) goes in 32nds, or it would be silent
+  const len = ornament === 'trill' && slotsOf(trill) >= least ? trill : ORNAMENT_BEATS
+  const slots = slotsOf(len)
   if (slots < least) return [main]
   const own = main.midi
   // Every note but the last is one slot long

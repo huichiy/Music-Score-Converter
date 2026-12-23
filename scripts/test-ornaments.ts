@@ -304,6 +304,21 @@ describe('drawing: slurs, ties and tuplets clear the stack', () => {
   assertEq('a slur on the next line', clashes(draw('| 1 2 3 ( 4 | 1[tr][又][打] ) 2 3 4 ||', 800, 1)), [])
 })
 
+describe('drawing: wide marks on neighbouring short notes', () => {
+  const beat = (mark: string, len: string) => `1${len}[${mark}] 2${len}[${mark}] 3${len}[${mark}]`
+  for (const mark of ['~', 'TK', '又', 'tr']) {
+    for (const len of ['//', '///']) {
+      const body = `| ~3 ${beat(mark, len)} ~3 ${beat(mark, len)} | ~3 ${beat(mark, len)} ||`
+      assertEq(`[${mark}] on triplet ${len}: none touches the next`, [orns(draw(body)).length, clashes(draw(body))], [9, []])
+    }
+  }
+  const wavy = orns(draw(`| ~3 ${beat('~', '//')} ||`))
+  assertEq('neighbouring wavy lines do not read as one', wavy.slice(1).every((o, i) => o.x1 - wavy[i].x2 >= 2), true)
+  const width = (body: string) => orns(draw(body)).map((o) => +(o.x2 - o.x1).toFixed(2))
+  assertEq('where they fit they keep their size', [width('| 1//[~] 2//[TK] 3//[~] 4// 1 2 3 ||'), width('| 1 2 | 1//[~] ||')], [[12, 11, 12], [12]])
+  assertEq('across a line break nothing is narrowed', orns(draw('| 1//[~] | 1//[~] ||', 800, 1)).map((o) => +(o.x2 - o.x1).toFixed(2)), [12, 12])
+})
+
 describe('drawing: before and after marks take their own room', () => {
   const bar = (mark: string) => `| 1// 2//${mark} 3// 4// 1// 2// 3// 4// 1 2 ||`
   const plain = draw(bar(''))
@@ -559,8 +574,10 @@ describe('playback: a trill\'s speed follows the written tempo', () => {
   }
   assertEq('no tempo: a 32nd', at('| 1[tr] 2 ||'), at('| 1[tr] 2 ||', 90))
   assertEq('a tempo of 0 is none', at('| 1[tr] 2 ||', 0), at('| 1[tr] 2 ||'))
-  // At least 4 notes' worth, counted in that length
-  assertEq('an eighth at 180 is too short', at('| 1/[tr] ||', 180).length, 1)
+  // At least 4 notes' worth of that length, else of a 32nd
+  assertEq('an eighth at 120 and 180, too short for that: 32nds', [at('| 1/[tr] ||', 120), at('| 1/[tr] ||', 180)], Array(2).fill(at('| 1/[tr] ||')))
+  assertEq('a triplet quarter at 180 too', at('| ~3 1[tr] 2 3 ||', 180), at('| ~3 1[tr] 2 3 ||'))
+  assertEq('a 16th at 120 is too short for either', at('| 1//[tr] ||', 120).length, 1)
   assertEq('an eighth at 40 has 8 slots', at('| 1/[tr] ||', 40).length, 7)
   assertEq('a 16th at 40 has 4', at('| 1//[tr] ||', 40).length, 3)
   for (const o of ['又', '打', '~']) {

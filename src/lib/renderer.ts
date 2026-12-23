@@ -570,10 +570,12 @@ interface Placed extends Mark { id: Ornament }
 
 // The ornaments `ids` at a note. `x` is the note's left edge, `inkEnd` where its ink ends (the 赠音 arc hangs on
 // that), `slot` what it takes of the line with its rooms, `next` where the next digit is (a grace note's
-// counts), or the barline (a repeat end's dots): the breath stands midway from `inkEnd` to it. `keep` as in roomOf
+// counts), or the barline (a repeat end's dots): the breath stands midway from `inkEnd` to it. `keep` as in roomOf.
+// `apart`: how far the nearest digit beside this one is; an above mark wider than that is drawn narrower,
+// so two on neighbouring 16th triplets do not touch
 function placeOrnaments(
   note: NoteObject, ids: Ornament[], x: number, numXOffset: number, inkEnd: number,
-  slot: { x1: number; x2: number }, next: number, keep: number, redrawn: boolean,
+  slot: { x1: number; x2: number }, next: number, keep: number, redrawn: boolean, apart = Infinity,
 ): Placed[] {
   if (ids.length === 0) return []
   const up = Math.max(0, note.octave)
@@ -588,7 +590,9 @@ function placeOrnaments(
     inkEnd + 1 + (ids.includes('zengyin') ? ORNAMENT_INK.zengyin.w + 1 : 0), (inkEnd + next - breathW) / 2))
   // Stacked in the table's order, but the 剁音 arrow on top of the others
   return [...ids].sort((a, b) => Number(a === 'duoyin') - Number(b === 'duoyin')).map((id) => {
-    const { w, h, side, foot: fixed = 0 } = ORNAMENT_INK[id]
+    const { w: full, h, side, foot: fixed = 0 } = ORNAMENT_INK[id]
+    // Two wavy lines need more air than two characters, or they read as one long line
+    const w = side ? full : Math.min(full, apart - (ORNAMENT_CHARS[id] ? 0.5 : 2.5))
     if (side) {
       const x1 = side === 'before' ? before : id === 'breath' ? breathAt : inkEnd + 1.5
       if (side === 'before') before += w + 1
@@ -632,7 +636,8 @@ function renderOrnaments(els: string[], marks: Placed[], y: number, color: strin
       const baseline = /[A-Za-z]/.test(char) ? b : b - 1
       shape = `<text x="${mx}" y="${baseline}" font-family="${FONT_FAMILY}" font-size="${size}"${style} fill="${color}" text-anchor="middle" textLength="${x2 - x1}" lengthAdjust="spacingAndGlyphs">${char}</text>`
     } else if (id === 'mordent') {
-      shape = path(`M ${x1},${my} Q ${x1 + 1.5},${t} ${x1 + 3},${my} Q ${x1 + 4.5},${b} ${x1 + 6},${my} Q ${x1 + 7.5},${t} ${x1 + 9},${my} Q ${x1 + 10.5},${b} ${x2},${my}`)
+      const at = (eighths: number) => x1 + (x2 - x1) * eighths / 8
+      shape = path(`M ${x1},${my} Q ${at(1)},${t} ${at(2)},${my} Q ${at(3)},${b} ${at(4)},${my} Q ${at(5)},${t} ${at(6)},${my} Q ${at(7)},${b} ${x2},${my}`)
     } else if (id === 'flutter') {
       shape = path(`M ${x1},${my} L ${x2},${my} M ${x1 + 1},${t} L ${x2 - 1},${b} M ${x1 + 1},${b} L ${x2 - 1},${t}`)
     } else if (id === 'harmonic') {
@@ -946,6 +951,8 @@ function drawScore(
   let lineOrns: Above[] = []
   // Signs or words of an earlier bar that run past its end: the next bar's clear them
   let carried: Above[] = []
+  // The digit drawn last, on the baseline `y`
+  let prevDigit = { x: 0, y: -1 }
   // Volta continuity: consecutive measures with the same _volta share one bracket
   let prevVoltaNum: number | null = null
 
@@ -1200,7 +1207,12 @@ function drawScore(
       const numXOffset = renderNote(svgElements, note, x, currentY, svgColor, origIdx, j, isRedrawn)
       const keep = measureArr._repeatEnd && j === measureArr.length - 1 ? REPEAT_END_KEEP : 0
       const next = j < noteCount - 1 ? slotEnd + rooms[j + 1].lead + firstDigitOf(measureArr[j + 1]) : slotEnd - keep
-      const orns = placeOrnaments(note, ornamentsAt.get(note) ?? [], x, numXOffset, x + inkEndOf(note, numXOffset, noteWidth), { x1: slotX, x2: slotEnd }, next, keep, isRedrawn)
+      // To the digits on both sides, over a barline too
+      const digit = x + numXOffset
+      const nextDigit = slotEnd + (j < noteCount - 1 ? rooms[j + 1].lead + digitOffsetOf(measureArr[j + 1]) : 2)
+      const apart = Math.min(nextDigit - digit, prevDigit.y === currentY ? digit - prevDigit.x : Infinity)
+      prevDigit = { x: digit, y: currentY }
+      const orns = placeOrnaments(note, ornamentsAt.get(note) ?? [], x, numXOffset, x + inkEndOf(note, numXOffset, noteWidth), { x1: slotX, x2: slotEnd }, next, keep, isRedrawn, apart)
       renderOrnaments(svgElements, orns, currentY, svgColor)
       const top = topOf(orns)
       // Arcs and brackets over this note go above its ornaments
