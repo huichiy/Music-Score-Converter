@@ -44,13 +44,16 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
   // Supersede whatever play() is mid-await; it returns at its next run check.
   const cancelRun = useCallback(() => { runRef.current++ }, [])
 
+  // The tempo the score writes, if any: a trill's speed follows it. The slider is not part of it
+  const tempo = parseInt(originalTempoStr) || undefined
+
   const events = useMemo(() => {
     if (!currentMeasures || currentMeasures.length === 0) return []
-    return buildPlaybackEvents(expandRepeats(currentMeasures), currentMeasures, currentKeyStr, originalTimeStr)
-  }, [currentMeasures, currentKeyStr, originalTimeStr])
+    return buildPlaybackEvents(expandRepeats(currentMeasures), currentMeasures, currentKeyStr, originalTimeStr, tempo)
+  }, [currentMeasures, currentKeyStr, originalTimeStr, tempo])
 
   const totalBeats = useMemo(() => totalBeatsOf(events), [events])
-  const bpm = parseInt(originalTempoStr) || DEFAULT_BPM
+  const bpm = tempo ?? DEFAULT_BPM
 
   const setPos = useCallback((beat: number) => {
     positionRef.current = beat

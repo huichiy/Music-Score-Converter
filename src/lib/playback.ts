@@ -194,8 +194,19 @@ export interface PlaybackEvent {
 /** Grace note (倚音) length, taken from the front of its main note. */
 export const GRACE_BEATS = 0.125
 
-/** The length of one ornament note: a 32nd */
+/** The length of one ornament note: a 32nd. A trill's follows the tempo (`trillBeats`) */
 const ORNAMENT_BEATS = 0.125
+
+// A trill's note lengths, and the speed it aims at
+const TRILL_LENGTHS = [1 / 16, 1 / 12, 1 / 8, 1 / 6, 1 / 4]
+const TRILL_NOTES_PER_SECOND = 12
+
+/** The length of a trill's notes at `tempo` (beats a minute): the one closest to 12 a second */
+function trillBeats(tempo: number | undefined): number {
+  if (!tempo || tempo <= 0) return ORNAMENT_BEATS
+  const off = (len: number) => Math.abs(tempo / 60 / len - TRILL_NOTES_PER_SECOND)
+  return TRILL_LENGTHS.reduce((best, len) => (off(len) < off(best) ? len : best))
+}
 
 // The ornaments that are heard, the winner first: a note with several sounds only that one
 const SOUNDED: Ornament[] = ['trill', 'dieyin', 'dayin', 'mordent']
@@ -225,8 +236,9 @@ interface Sounded { ornament: Ornament; upper: number; lower: number }
  * The notes `main`, at its full length (ties included), is played as. Their lengths add up to
  * its own, so nothing moves. Too short for the ornament: `main` alone, plain.
  */
-function ornamentNotes(main: PlaybackEvent, { ornament, upper, lower }: Sounded): PlaybackEvent[] {
-  const slots = Math.floor(main.durBeats / ORNAMENT_BEATS + 1e-6)
+function ornamentNotes(main: PlaybackEvent, { ornament, upper, lower }: Sounded, trill: number): PlaybackEvent[] {
+  const len = ornament === 'trill' ? trill : ORNAMENT_BEATS
+  const slots = Math.floor(main.durBeats / len + 1e-6)
   const least = ornament === 'trill' ? 4 : ornament === 'mordent' ? 3 : 2
   if (slots < least) return [main]
   const own = main.midi
@@ -240,8 +252,8 @@ function ornamentNotes(main: PlaybackEvent, { ornament, upper, lower }: Sounded)
   return pitches.map((midi, k) => ({
     ...main,
     midi,
-    startBeat: main.startBeat + k * ORNAMENT_BEATS,
-    durBeats: k === last ? main.durBeats - last * ORNAMENT_BEATS : ORNAMENT_BEATS,
+    startBeat: main.startBeat + k * len,
+    durBeats: k === last ? main.durBeats - last * len : len,
     ...(k > 0 && { ornamentPart: true as const }),
   }))
 }
@@ -259,12 +271,16 @@ function ornamentNotes(main: PlaybackEvent, { ornament, upper, lower }: Sounded)
  * measure on, but is resolved here in SCORE order and looked up by each
  * entry's measure index: a repeat or D.C. jump back to an earlier measure must
  * use the key and meter in force THERE, not whatever the performance last saw.
+ *
+ * `tempo` is the score's written tempo (beats a minute), read only for how fast a
+ * trill's notes go; the speed slider scales them with everything else.
  */
 export function buildPlaybackEvents(
   expanded: ExpandedEntry[],
   measures: Measure[],
   keyStr: string,
   timeStr: string,
+  tempo?: number,
 ): PlaybackEvent[] {
   const origIdxMap = computeOrigIdxMap(measures)
   const events: PlaybackEvent[] = []
@@ -398,12 +414,13 @@ export function buildPlaybackEvents(
   }
 
   if (ornamented.size === 0) return events
+  const trill = trillBeats(tempo)
   // Chord notes are left as they are, held through. The sort (stable) puts them back in
   // start order among the ornament's notes, which the follow highlight relies on.
   return events
     .flatMap((ev) => {
       const sounded = ornamented.get(ev)
-      return sounded ? ornamentNotes(ev, sounded) : [ev]
+      return sounded ? ornamentNotes(ev, sounded, trill) : [ev]
     })
     .sort((a, b) => a.startBeat - b.startBeat)
 }

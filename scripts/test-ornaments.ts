@@ -544,5 +544,33 @@ describe('MusicXML: tests/test_ornaments.xml', () => {
   assertEq('through the text editor unchanged', ornamentsOf(parseFromText(text).measures), ornamentsOf(ms))
 })
 
+describe('playback: a trill\'s speed follows the written tempo', () => {
+  const at = (body: string, tempo?: number) => {
+    const ms = parse(body)
+    return buildPlaybackEvents(expandRepeats(ms), ms, 'C', '4/4', tempo)
+  }
+  // The note length closest to 12 notes a second
+  for (const [tempo, len] of [[30, 1 / 16], [40, 1 / 16], [60, 1 / 12], [90, 1 / 8], [120, 1 / 6], [130, 1 / 6], [150, 1 / 4], [180, 1 / 4], [300, 1 / 4]] as const) {
+    const ev = at('| 1[tr] 2 ||', tempo)
+    const slots = Math.round(1 / len)
+    const count = slots % 2 ? slots : slots - 1
+    assertEq(`tempo ${tempo}: ${slots} to the beat, note at both ends`, [ev.length - 1, r6(ev[0].durBeats), ev[0].midi, ev[ev.length - 2].midi], [count, r6(len), 60, 60])
+    assertEq(`tempo ${tempo}: the length is the note's own`, [r6(ev[ev.length - 2].startBeat + ev[ev.length - 2].durBeats), ev[ev.length - 1].startBeat], [1, 1])
+  }
+  assertEq('no tempo: a 32nd', at('| 1[tr] 2 ||'), at('| 1[tr] 2 ||', 90))
+  assertEq('a tempo of 0 is none', at('| 1[tr] 2 ||', 0), at('| 1[tr] 2 ||'))
+  // At least 4 notes' worth, counted in that length
+  assertEq('an eighth at 180 is too short', at('| 1/[tr] ||', 180).length, 1)
+  assertEq('an eighth at 40 has 8 slots', at('| 1/[tr] ||', 40).length, 7)
+  assertEq('a 16th at 40 has 4', at('| 1//[tr] ||', 40).length, 3)
+  for (const o of ['又', '打', '~']) {
+    for (const tempo of [40, 180]) assertEq(`[${o}] keeps its 32nd at ${tempo}`, at(`| 1[${o}] 2 ||`, tempo), at(`| 1[${o}] 2 ||`))
+  }
+  assertEq('nothing else moves with the tempo', at('| 1[5] 2:4 ( 3 | 3 ) 4 ||', 40), at('| 1[5] 2:4 ( 3 | 3 ) 4 ||'))
+  const ev = at('|: 1 5[tr] - 1 :|', 60)
+  assertEq('one occurrence to seek to', [1, 1.95, 2.9].map((b) => nearestNoteStart(ev, 0, 1, b)), [1, 1, 1])
+  assertEq('its events follow each other', ev.every((e, i) => i === 0 || e.startBeat >= ev[i - 1].startBeat), true)
+})
+
 console.log(`\nResults: ${pass} passed, ${fail} failed`)
 if (fail > 0) process.exit(1)
