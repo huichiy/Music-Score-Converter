@@ -123,6 +123,18 @@ describe('text: rests and X', () => {
   assertEq('0[tr] is dropped', [ornamentsOf(parse('0[tr] 1 2 3 ||'))[0], rewrite('0[tr] 1 2 3 ||')], [null, '| 0 1 2 3 ||'])
   assertEq('X[T] stays', [ornamentsOf(parse('X[T] 1 2 3 ||'))[0], rewrite('X[T] 1 2 3 ||')], [['tongueT'], '| X[T] 1 2 3 ||'])
   assertEq('X[tr] is dropped', [ornamentsOf(parse('X[tr] 1 2 3 ||'))[0], rewrite('X[tr] 1 2 3 ||')], [null, '| X 1 2 3 ||'])
+  // A rest past four beats is several rests; a dash after it joins them into one again
+  for (const body of ['0----[v] - ||', '0 - - - -[v] - ||']) {
+    assertEq(`${body}: the breath stays`, [ornamentsOf(parse(body)), rewrite(body)], [[['breath']], '| 0-----[v] ||'])
+  }
+})
+
+describe('text editor: the caret range of a note covers its brackets', () => {
+  const ranges = (body: string) => parseFromText(body).positions.map((p) => [p.measureIdx, p.noteIdx, p.restMeasureIdx ?? null, body.slice(p.start, p.end)])
+  assertEq('several brackets, a note glued on', ranges('1[2][tr][>]2[*] 3'), [[0, 0, null, '1[2][tr][>]'], [0, 1, null, '2[*]'], [0, 2, null, '3']])
+  // Array index for a rest's group (data-rest-m); the lone whole rests take no data-m
+  assertEq('a whole rest with a breath, then a [N] block', ranges('1 | 0---[v] | [2] | 5[tr]'),
+    [[0, 0, null, '1'], [-1, 0, 1, '0---[v]'], [3, 0, null, '5[tr]']])
 })
 
 describe('a whole rest with an ornament stays its own bar', () => {

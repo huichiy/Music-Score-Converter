@@ -78,7 +78,7 @@ export function editedNote(old: NoteObject, updated: Partial<NoteObject>): NoteO
     // new pitch on it showed nothing at all; it is a note of its own now
     note.tie = false
   }
-  // An X (unpitched hit) keeps only its length: an octave or accidental picked in the popup
+  // An X (unpitched hit) has no pitch: an octave or accidental picked in the popup
   // would stick to it unseen (an X draws neither and the text editor never writes them)
   if (isUnpitched(note)) {
     note.octave = 0
@@ -1377,6 +1377,8 @@ export function parseFromText(
         const spelled = values.reduce((sum, v) => sum + durationBeats(v.type, v.dot), 0)
         if (!fullTuplet(lastNote) && Math.abs(spelled - newBeats) < 1e-6) {
           if (inRun) {
+            // A breath written after the rest's last piece (`0----[v] -`) goes with the rest
+            for (const o of longRun.slice(1).flatMap(n => n.ornaments ?? [])) longRun[0].ornaments = withOrnament(longRun[0].ornaments, o)
             current.length = headIdx + 1
             positions.length -= longRun.length - 1
             lastNote = longRun[0]
