@@ -196,8 +196,10 @@ describe('4. Grace notes get their own room', () => {
   const a = render(without(loaded))
   const b = render(withGrace(loaded))
   const shift = (x: number[], y: number[]) => x.map((v, i) => y[i] - v)
-  assertEq('duration dot', shift(circles(a, '1.5').filter(c => c.y === 96).map(c => c.x), circles(b, '1.5').filter(c => c.y === 96).map(c => c.x)), [14])
-  assertEq('octave dot', shift(circles(a, '1.5').filter(c => c.y === 82).map(c => c.x), circles(b, '1.5').filter(c => c.y === 82).map(c => c.x)), [14])
+  // The accent moves its line down under the measure number, so heights are read from the digit
+  const digitY = (svg: string) => mainNotes(svg)[0].y
+  assertEq('duration dot', shift(circles(a, '1.5').filter(c => c.y === digitY(a) - 4).map(c => c.x), circles(b, '1.5').filter(c => c.y === digitY(b) - 4).map(c => c.x)), [14])
+  assertEq('octave dot', shift(circles(a, '1.5').filter(c => c.y === digitY(a) - 18).map(c => c.x), circles(b, '1.5').filter(c => c.y === digitY(b) - 18).map(c => c.x)), [14])
   assertEq('articulation', shift(byText(a, '&gt;').map(t => t.x), byText(b, '&gt;').map(t => t.x)), [14])
   assertEq('chord row', shift(sized(a, 16).map(t => t.x), sized(b, 16).map(t => t.x)), [14])
   const half = render([measure([note({ type: 'half', graceNote: g() }), note({ type: 'half' })])])
@@ -480,12 +482,16 @@ describe('16. A multi-rest block with no length does not crash', () => {
 })
 
 describe('17. Articulations clear every octave dot', () => {
-  const accentY = (octave: number) => byText(render([measure([note({ octave, articulation: 'accent' })])]), '&gt;')[0].y
-  assertEq('octave 0..4', [0, 1, 2, 3, 4].map(accentY), [80, 74, 68, 62, 56])
+  // Above the digit: the line itself may move down under the measure number
+  const accentRise = (octave: number) => {
+    const svg = render([measure([note({ octave, articulation: 'accent' })])])
+    return mainNotes(svg)[0].y - byText(svg, '&gt;')[0].y
+  }
+  assertEq('octave 0..4', [0, 1, 2, 3, 4].map(accentRise), [20, 26, 32, 38, 44])
   for (const o of [3, 4]) {
     const svg = render([measure([note({ octave: o, articulation: 'accent' })])])
     const topDot = Math.min(...circles(svg, '1.5').map(c => c.y))
-    assertEq(`octave ${o}: the mark sits above the topmost dot`, accentY(o) < topDot - 1.5, true)
+    assertEq(`octave ${o}: the mark sits above the topmost dot`, byText(svg, '&gt;')[0].y < topDot - 1.5, true)
   }
   const fermata = render([measure([note({ octave: 3, articulation: 'fermata' })])])
   const arc = /<path d="M [\d.]+,([\d.]+) Q/.exec(fermata)
@@ -922,7 +928,7 @@ describe('a fermata on a line\'s first note clears the measure number', () => {
   }
   assertEq('four dots up it rides clear above the number: nothing moves', baselines(render([held(4), bar()])), [100])
   const tieUp = render([measure([note({ octave: 4 })]), measure([note({ octave: 4, type: 'eighth', tie: true }), note()], { _volta: 1 })])
-  assertEq('…and so does a tie arc lifted clear above a volta label', baselines(tieUp), [100])
+  assertEq('…and so does a tie arc lifted clear above a volta label: only the four dots under it ask for 8', baselines(tieUp), [108])
   assertEq('no octave dot: there is room', baselines(render([held(0)])), [100])
   assertEq('on the second note: nothing moves', baselines(render([measure([note(), note({ octave: 2, articulation: 'fermata' })])])), [100])
   assertEq('on a later bar: nothing moves', baselines(render([bar(), held(2)])), [100])
@@ -936,6 +942,34 @@ describe('a fermata on a line\'s first note clears the measure number', () => {
   const signed = render([held(2), measure([note({ slurStart: true }), note({ slurStop: true })], { _direction: 'Segno' })])
   const without = render([bar(), measure([note({ slurStart: true }), note({ slurStop: true })], { _direction: 'Segno' })])
   assertEq('with a crowded Segno: both amounts add up', [baselines(signed), lineNumbers(signed)[0].y, gap(signed) >= 1], [[baselines(without)[0] + 8], lineNumbers(without)[0].y, true])
+})
+
+describe('every mark on a line\'s first note clears the measure number and a volta label', () => {
+  const baselines = (svg: string) => distinct(mainNotes(svg).map(t => t.y))
+  const started = (o: Partial<NoteObject>, meta: Meta = {}) => measure([note(o), note(), note(), note()], meta)
+  // One bar per line; the second line begins with bar 2 or bar 12
+  const moved = (o: Partial<NoteObject>, before = 1) =>
+    Math.max(...baselines(render([before > 1 ? { _multiRest: before } : bar(), started(o)], '4/4', 1))) - 180
+  assertEq('accent, one and two dots up', [moved({ octave: 1, articulation: 'accent' }), moved({ octave: 2, articulation: 'accent' })], [5, 11])
+  assertEq('marcato, one and two dots up', [moved({ octave: 1, articulation: 'marcato' }), moved({ octave: 2, articulation: 'marcato' })], [7, 13])
+  assertEq('tenuto: room at one dot, not at two', [moved({ octave: 1, articulation: 'tenuto' }), moved({ octave: 2, articulation: 'tenuto' })], [0, 7])
+  assertEq('without a dot every mark has room', (['accent', 'staccato', 'tenuto', 'marcato', 'fermata'] as const).map(articulation => moved({ articulation }, 11)), [0, 0, 0, 0, 0])
+  assertEq('staccato, one dot up: half a pixel under the number, so it moves too',
+    [moved({ octave: 1, articulation: 'staccato' }), moved({ octave: 1, articulation: 'staccato' }, 11)], [2, 2])
+  assertEq('three octave dots too, except beside a 1', [moved({ octave: 3 }), moved({ octave: 3 }, 11), moved({ octave: 2 }, 11), baselines(render([started({ octave: 4 })]))[0]], [4, 4, 0, 100])
+  assertEq('a mark over four dots: the whole stack goes under the number', moved({ octave: 4, articulation: 'fermata' }, 11), 20)
+  assertEq('a grace note four dots up', moved({ graceNote: { degree: 3, octave: 4, accidental: '' } }, 11), 4)
+
+  // Mid-line, "1." is right above the first note of its bar
+  const volta = (o: Partial<NoteObject>, meta: Meta = { _volta: 1 }) => render([bar(), started(o, meta)])
+  assertEq('fermata / accent / staccato / dots under a volta label', [
+    volta({ octave: 2, articulation: 'fermata' }), volta({ octave: 1, articulation: 'accent' }),
+    volta({ octave: 2, articulation: 'staccato' }), volta({ octave: 3 }),
+  ].map(svg => [baselines(svg)[0] - 100, voltas(svg)[0].y, lineNumbers(svg)[0].y]), [[6, 56, 70], [3, 56, 70], [6, 56, 70], [2, 56, 70]])
+  assertEq('a volta that only runs on prints no label: nothing moves',
+    baselines(render([bar({ _volta: 1 }), started({ octave: 2, articulation: 'fermata' }, { _volta: 1 })])), [100])
+  assertEq('a rest or a tie draws no mark: nothing moves', [
+    moved({ rest: true, degree: 0, octave: 2, articulation: 'fermata' }, 11), moved({ tie: true, octave: 3, articulation: 'accent' }, 11)], [0, 0])
 })
 
 describe('fermata and passing slur together, on the first line under the header', () => {

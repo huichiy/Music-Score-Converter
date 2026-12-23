@@ -63,8 +63,15 @@ const NUMBER_REACH = 30
 // The 10px digits of either reach this far above their baseline
 const LABEL_HEIGHT = 7.5
 const ARC_HALF_STROKE = 0.6
-const FERMATA_REACH = 24
-const FERMATA_HALF_WIDTH = 6
+// Each articulation's ink around the point renderArticulation puts it at (20 above the baseline, 6 more
+// per octave dot): half its width, and how far above that point its foot and its top are
+const ARTICULATION_INK: Record<string, { half: number; foot: number; top: number }> = {
+  accent: { half: 4, foot: 0.5, top: 7 },
+  staccato: { half: 1.5, foot: 0.5, top: 3.5 },
+  tenuto: { half: 3.6, foot: 1.4, top: 2.6 },
+  marcato: { half: 4, foot: 4, top: 9 },
+  fermata: { half: 6, foot: 0, top: 4 },
+}
 
 function escapeSVG(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -539,8 +546,8 @@ function signRise(above: Above[], x: number): number {
   return Math.max(SIGN_REST, ...under.map(a => a.rise + SIGN_GAP))
 }
 
-// The two marks a line's headroom clears besides signs. Each returns how far the line has to move
-// down for it, 0 when the two do not touch: the volta line, its label and the measure number stay
+// What a line's headroom clears besides signs. Each returns how far the line has to move down for
+// it, 0 when the two do not touch: the volta line, its label and the measure number stay
 
 // An arc passing over a volta label ("1.", its baseline LABEL_REACH above the line's)
 function arcOverLabel(arc: DrawnArc, label: { x1: number; x2: number }): number {
@@ -554,14 +561,36 @@ function arcOverLabel(arc: DrawnArc, label: { x1: number; x2: number }): number 
   return rise + ARC_HALF_STROKE > LABEL_REACH ? Math.ceil(rise + SIGN_GAP - LABEL_REACH) : 0
 }
 
-// A fermata under the measure number (its baseline NUMBER_REACH above the line's), which ends at `numberEnd`
-function fermataUnderNumber(note: NoteObject, x: number, numXOffset: number, numberEnd: number): number {
-  if (note.articulation !== 'fermata' || note.rest || note.tie) return 0
-  if (x + numXOffset + 5 - FERMATA_HALF_WIDTH >= numberEnd) return 0
-  const rise = FERMATA_REACH + 6 * Math.max(0, note.octave)
-  // Its foot is 4 under its top: four dots up it rides clear above the number
-  if (rise < NUMBER_REACH || rise - 4 > NUMBER_REACH + LABEL_HEIGHT + 1) return 0
-  return rise + SIGN_GAP - NUMBER_REACH
+// One mark above a digit: where it lies across, and its lowest and highest point above the baseline
+interface Mark { x1: number; x2: number; foot: number; top: number }
+
+// The octave dots, articulation and grace note dots of one note, one by one (`aboveOfNote` is their
+// rough outline, for signs). `x` is the note's left edge
+function marksOfNote(note: NoteObject, x: number, numXOffset: number, redrawn: boolean): Mark[] {
+  const up = Math.max(0, note.octave)
+  const marks: Mark[] = []
+  const dot = (cx: number, cy: number, r: number) => marks.push({ x1: cx - r, x2: cx + r, foot: cy - r, top: cy + r })
+  if (drawsOctaveDots(note, redrawn)) for (let i = 0; i < up; i++) dot(x + numXOffset + 5.5, 18 + 6 * i, 1.5)
+  const ink = note.articulation && !note.rest && !note.tie ? ARTICULATION_INK[note.articulation] : undefined
+  if (ink) {
+    const cx = x + numXOffset + 5
+    const at = 20 + 6 * up
+    marks.push({ x1: cx - ink.half, x2: cx + ink.half, foot: at + ink.foot, top: at + ink.top })
+  }
+  if (drawsGrace(note)) {
+    const g = note.graceNote!
+    for (let i = 0; i < g.octave; i++) dot(x + (g.accidental ? 10 : 6), 15 + 5 * i, 1.2)
+  }
+  return marks
+}
+
+// A note's marks under a label (the measure number or a volta's "1."), whose baseline is `reach` above
+// the line's. When one of them comes within 1px of it, everything under the label goes below it.
+// Marks that all ride above the label, or end under it, ask for nothing
+function marksUnderLabel(marks: Mark[], label: { x1: number; x2: number }, reach: number): number {
+  const across = marks.filter(m => m.x1 < label.x2 && m.x2 > label.x1)
+  if (!across.some(m => m.top > reach - 1 && m.foot < reach + LABEL_HEIGHT + 1)) return 0
+  return Math.ceil(Math.max(...across.map(m => m.top)) + SIGN_GAP - reach)
 }
 
 // The two signs, as shapes in a SIGN_SIZE box whose bottom left corner is (x, y). Paths, never the
@@ -607,17 +636,17 @@ export function renderJianpuSVG(
   // line is drawn again with those lines moved down: no second copy of the layout to keep in step
   const draw = (headroom: Headroom[]) => drawScore(headroom, measures, keyStr, timeStr, titleStr, containerWidth, tempoStr, isDark, measuresPerLine)
   const first = draw([])
-  // A fermata under the number needs its room on top of a sign's, which the number moves down with;
-  // an arc under a volta label only needs the line to be that far down
-  const headroom = first.lacking.map(l => ({ down: Math.max(l.sign + l.fermata, l.arc), number: l.sign }))
+  // A mark under the number needs its room on top of a sign's, which the number moves down with; a
+  // mark or an arc under a volta label only needs the line to be that far down
+  const headroom = first.lacking.map(l => ({ down: Math.max(l.sign + l.number, l.volta), number: l.sign }))
   return headroom.some(h => h && h.down > 0) ? draw(headroom).svg : first.svg
 }
 
 // How far a line's baseline moves down, and how much of that its measure number moves with it
 interface Headroom { down: number; number: number }
 
-// What a line lacks: for a sign's top, under a fermata on its first note, over an arc under a label
-interface Lacking { sign: number; fermata: number; arc: number }
+// What a line lacks: for a sign's top, for marks under its measure number, for marks and arcs under a volta label
+interface Lacking { sign: number; number: number; volta: number }
 
 // `headroom[line]` moves that line down (volta lines stay, so they end up that much higher above
 // the notes). `lacking[line]` is what the line needs
@@ -650,13 +679,13 @@ function drawScore(
   let line = 0
   const lacking: Lacking[] = []
   const lack = (kind: keyof Lacking, by: number) => {
-    const l = (lacking[line] ??= { sign: 0, fermata: 0, arc: 0 })
+    const l = (lacking[line] ??= { sign: 0, number: 0, volta: 0 })
     l[kind] = Math.max(l[kind], by)
   }
   // Where the volta labels printed on the current line lie across
   let voltaLabels: { x1: number; x2: number }[] = []
   const clearOfLabels = (arc: DrawnArc) => {
-    for (const label of voltaLabels) lack('arc', arcOverLabel(arc, label))
+    for (const label of voltaLabels) lack('volta', arcOverLabel(arc, label))
     return arc
   }
   let currentY = paddingTop + 20 + (headroom[0]?.down ?? 0)
@@ -942,7 +971,13 @@ function drawScore(
 
       renderBeamingUnderlines(svgElements, measureArr, j, currentX, noteWidth, naturalWidth, currentY, cumulative, beamGroup, svgColor)
       above.push(...aboveOfNote(note, currentX, numXOffset, isRedrawn))
-      if (numberDigits > 0) lack('fermata', fermataUnderNumber(note, currentX, numXOffset, startX + 6 * numberDigits))
+      if (numberDigits > 0 || voltaHead) {
+        const marks = marksOfNote(note, currentX, numXOffset, isRedrawn)
+        // Every digit but a 1 reaches a little past its 6px
+        const numberEnd = startX + 6 * numberDigits + (actualMeasureNum % 10 === 1 ? 0 : 0.5)
+        if (numberDigits > 0) lack('number', marksUnderLabel(marks, { x1: startX, x2: numberEnd }, NUMBER_REACH))
+        if (voltaHead) lack('volta', marksUnderLabel(marks, voltaLabels[voltaLabels.length - 1], LABEL_REACH))
+      }
 
       currentX += noteWidth
 

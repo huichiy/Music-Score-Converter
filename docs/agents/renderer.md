@@ -87,11 +87,11 @@ Sign placement:
 ### Headroom: a line with no room above moves down
 Three things ask for it. Each takes what is lacking and nothing when the marks do not touch, so a line with none of them is drawn byte for byte as before.
 - **A crowded Segno / Coda bar:** the sign's top over its limit above.
-- **A fermata on a line's first note, one or two dots up (three still grazes):** it would sit on the measure number (`fermataUnderNumber`). Four dots up it rides above the number.
+- **A mark on a note under the measure number or a volta's `N.` label** (`marksUnderLabel`): an articulation, the third octave dot or higher, a grace note four dots up. `marksOfNote` lists them one by one and `ARTICULATION_INK` holds each articulation's size. When one comes within 1px of the label, everything of that note under the label goes below it. A mark that rides above the label (a fermata four dots up over a one-digit number) asks for nothing. An accent or marcato needs this from one dot up, a fermata from one under a number and two under a volta label.
 - **An arc passing over a volta label** mid-line, a slur or a tie arc lifted over octave dots (`arcOverLabel`): its height over the label's width, so an arc that only passes near the label with its low end asks for nothing.
 - A line's baseline moves down; later lines follow and the SVG grows by the same. Only y changes, for the whole line: x, widths and the index spaces stay.
 - A volta line and its label stay at the y they had, so on a moved line they are that much higher above the notes (every volta on the line, so a bracket that runs on stays joined).
-- The measure number moves with the line by the sign's share only, and stays put for a fermata or an arc. A sign and a fermata on one line therefore add up (`down = max(sign + fermata, arc)`, `number = sign`).
+- The measure number moves with the line by the sign's share only, and stays put for a mark or an arc. A sign and a mark under the number on one line therefore add up; a mark or an arc under a volta label only needs the line that far down (`down = max(sign + number, volta)`, the number moves by `sign`).
 - The need is only known after a line's bars are drawn, so `renderJianpuSVG` calls `drawScore` once to collect `lacking[line]` and, if any line lacks something, a second time with `headroom[line]`. Don't replace this with a separate measuring pass: it would be a second copy of the layout.
 - Drawing twice costs about 3 ms on 300 bars, and only a score with such a line pays it.
 - Slurs that start on a label are not a headroom case: their start moves (**Arcs and the labels at a bar's start**).
