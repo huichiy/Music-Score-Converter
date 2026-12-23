@@ -765,57 +765,81 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
       given(sound, 'segno') && 'Segno', given(sound, 'tocoda') && 'To Coda', given(sound, 'coda') && 'Coda',
     ].filter((t): t is string => !!t)
 
+    // Whether a note of the bar is written before this element
+    const afterNote = (el: Element) => {
+      let child = el
+      while (child.parentNode !== measures[i]) child = child.parentNode as Element
+      for (let prev = child.previousElementSibling; prev; prev = prev.previousElementSibling) if (prev.tagName === 'note') return true
+      return false
+    }
+
     // Every direction of the bar is read. One <direction> says its printed words, else its sign,
     // else its <sound>: a sign or words and their own <sound> are one direction, not two
-    const found: string[] = []
+    const found: { text: string; after: boolean; bareSign?: 'segno' | 'coda' }[] = [] // bareSign: no <sound> says what the sign is
     let freeText = '' // "al Coda": holds a keyword but is no kind; kept only when nothing else is
     let lastWord = '' // "D.C. al" + "Fine" (or + 𝄌) is one direction printed in two pieces
-    let codaSign = '' // a Coda read off a <coda/> with no <sound coda> of its own
     const bare: Element[] = [] // <sound>s with no words or sign of their own
+    const measureSounds = Array.from(measures[i].getElementsByTagName('sound')).filter(sound => (sound.parentNode as Element | null)?.tagName !== 'direction')
+    const soundedSegno = [...directionNodes.flatMap(soundsOf), ...measureSounds].some(sound => given(sound, 'segno'))
     const knownKeywords = ['d.c.', 'd.s.', 'fine', 'coda', 'segno', 'al fine', 'al coda']
     const completesLast = () => /\bal$/i.test(lastWord)
+    const complete = (text: string) => {
+      const last = found[found.length - 1]
+      if (last && last.text === lastWord) last.text += ` ${text}`
+    }
     for (const d of directionNodes) {
       const texts = wordsOf(d)
+      const after = afterNote(d)
       let spoken = false
       for (let w = 0; w < texts.length; w++) {
         // "To" and "Coda" / "𝄌" in two <words> are one text, or the second reads as the Coda
         const joined = w > 0 && isTo(texts[w - 1]) ? `To ${texts[w]}` : ''
         const text = classifyDirection(joined) === 'tocoda' ? joined : texts[w]
+        const known = classifyDirection(text) !== null
         const completes = completesLast()
+        if (known && completes) complete(text)
         lastWord = text
-        if (classifyDirection(text) !== null) {
+        if (known) {
           spoken = true
-          if (!completes) found.push(text)
+          if (!completes) found.push({ text, after })
         } else if (knownKeywords.some(kw => text.toLowerCase().includes(kw))) {
           freeText ||= text
         }
       }
-      if (spoken || completesLast()) continue
-      if (has(d, 'segno')) found.push('Segno')
-      if (isToCoda(d)) found.push('To Coda')
-      else if (has(d, 'coda')) {
-        found.push('Coda')
-        if (!soundsOf(d).some(sound => given(sound, 'coda'))) codaSign = 'Coda'
+      if (completesLast() && has(d, 'coda')) {
+        complete('Coda')
+        lastWord = ''
+        continue
       }
+      if (spoken) continue
+      if (has(d, 'segno')) {
+        // Like To Coda below: the sign's own <sound dalsegno> makes it the D.S.
+        if (!soundedSegno && soundsOf(d).some(sound => given(sound, 'dalsegno'))) found.push({ text: 'D.S.', after })
+        else found.push({ text: 'Segno', after, bareSign: soundedSegno ? undefined : 'segno' })
+      }
+      if (isToCoda(d)) found.push({ text: 'To Coda', after })
+      else if (has(d, 'coda')) found.push({ text: 'Coda', after, bareSign: soundsOf(d).some(sound => given(sound, 'coda')) ? undefined : 'coda' })
       if (!has(d, 'segno') && !has(d, 'coda')) bare.push(...soundsOf(d))
     }
-    // A bare <coda/> beside "To Coda" or "D.S. al Coda" words is the sign those words name, not a
-    // Coda starting here as well (which playback would jump to)
-    const namesCoda = (t: string) => classifyDirection(t) === 'tocoda' || /\bal\s*(coda\b|𝄌)/iu.test(t)
-    if (codaSign && found.some(namesCoda)) found.splice(found.indexOf(codaSign), 1)
     // A <sound> with nothing printed, in its own <direction> or straight under <measure>, adds only
     // a kind the bar has not got: it often repeats a printed one. Beside a <coda/> it says nothing
     // about the coda: the sign beats it
     const signedCoda = directionNodes.some(d => has(d, 'coda'))
-    bare.push(...Array.from(measures[i].getElementsByTagName('sound')).filter(sound => (sound.parentNode as Element | null)?.tagName !== 'direction'))
-    for (const sound of bare) {
+    for (const sound of [...bare, ...measureSounds]) {
       for (const text of saidBy(sound)) {
         const kind = classifyDirection(text)
         if (signedCoda && (kind === 'coda' || kind === 'tocoda')) continue
-        if (!found.some(t => classifyDirection(t) === kind)) found.push(text)
+        if (!found.some(f => classifyDirection(f.text) === kind)) found.push({ text, after: afterNote(sound) })
       }
     }
-    measureNotes._directions = addDirections([], found.length > 0 ? found : [freeText])
+    // A bare sign beside words that name it is part of those words, not a Segno / Coda starting here as
+    // well (playback would jump to it): <coda/> beside "To Coda" or "D.S. al Coda", <segno/> beside
+    // "D.S.". Only a <segno/> before the first note with its D.S. after one is the bar's own Segno
+    const namesCoda = (t: string) => classifyDirection(t) === 'tocoda' || /\bal\s*(coda\b|𝄌)/iu.test(t)
+    const directions = found.filter(sign => !found.some(f =>
+      sign.bareSign === 'coda' ? namesCoda(f.text)
+        : sign.bareSign === 'segno' && classifyDirection(f.text) === 'ds' && (sign.after || !f.after)))
+    measureNotes._directions = addDirections([], directions.length > 0 ? directions.map(f => f.text) : [freeText])
 
     let dynamicText = ''
     for (let d = 0; d < directionNodes.length && !dynamicText; d++) {

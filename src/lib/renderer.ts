@@ -52,8 +52,9 @@ const SIGN_TOP = 52
 const SIGN_TOP_HAIRPIN = 50
 const SIGN_TOP_LOW = 43
 // The word labels (11px italic): their height, their resting baseline, and on a bar with several
-// directions the width reckoned per letter and the gap between two
+// directions the width reckoned per letter, the gap between two and the step from one line to the next
 const WORDS_HEIGHT = 9
+const WORDS_LINE = 11
 const WORDS_REST = 20
 const WORDS_CHAR_WIDTH = 6
 const WORDS_GAP = 8
@@ -653,7 +654,7 @@ export function renderJianpuSVG(
 // How far a line's baseline moves down, and how much of that its measure number moves with it
 interface Headroom { down: number; number: number }
 
-// What a line lacks: for a sign's top, for marks under its measure number, for marks and arcs under a volta label
+// What a line lacks: for the top of a sign or of words, for marks under its measure number, for marks, arcs and words under a volta label
 interface Lacking { sign: number; number: number; volta: number }
 
 // `headroom[line]` moves that line down (volta lines stay, so they end up that much higher above
@@ -1060,35 +1061,38 @@ function drawScore(
       }
 
       if (words.length > 0) {
-        const natural = words.join('').length * WORDS_CHAR_WIDTH + (words.length - 1) * WORDS_GAP
+        const widthOf = (line: string[]) => line.join('').length * WORDS_CHAR_WIDTH + (line.length - 1) * WORDS_GAP
+        // Words too long for their bar stand one above the other: side by side, the first would sit
+        // over the bar before and be read as that bar's
+        const stacked = words.length > 1 && widthOf(words) > currentX - 4 - measureStartX - labelShift
+        const lines = stacked ? words.map(w => [w]) : [words]
+        const natural = Math.max(...lines.map(widthOf))
+        const height = WORDS_HEIGHT + (lines.length - 1) * WORDS_LINE
         let right = currentX - 4
-        let y = currentY - WORDS_REST
-        let fit = ''
         let width = natural
         let rise = WORDS_REST
         if (several) {
-          // Two labels are long: they run left of their bar as far as the line's start, lifted over
-          // whatever is there. With less room they are squeezed a little, then run on to the right
+          // They may still run left of their bar as far as the line's start, lifted over whatever is
+          // there. With less room they are squeezed a little, then run on to the right
           width = Math.max(Math.min(natural, right - lineStartX), natural * WORDS_SQUEEZE)
-          if (width < natural) fit = ` textLength="${width}" lengthAdjust="spacingAndGlyphs"`
           right = Math.max(right, lineStartX + width)
           const x = right - width
-          const under = [...lineAbove, ...above]
-          rise = signRise(under, x, width, WORDS_REST)
-          // A volta's "N." is only in the way of words lifted to its height
-          if (rise + WORDS_HEIGHT > LABEL_REACH) {
-            rise = signRise([...under, ...voltaLabels.map(l => ({ ...l, rise: LABEL_REACH + LABEL_HEIGHT }))], x, width, WORDS_REST)
-          }
-          lack('sign', rise + WORDS_HEIGHT - ceilingAt(x))
-          y = currentY - rise
+          rise = signRise([...lineAbove, ...above], x, width, WORDS_REST)
+          lack('sign', rise + height - ceilingAt(x))
+          // Words as high as a volta's "N." go below it: the label stays where it is
+          if (voltaLabels.some(l => l.x1 < right && l.x2 > x)) lack('volta', rise + height + SIGN_GAP - LABEL_REACH)
           if (right > maxTotalWidth) maxTotalWidth = right
         }
-        const box = { x1: right - width, x2: right, rise: rise + WORDS_HEIGHT }
+        const box = { x1: right - width, x2: right, rise: rise + height }
         drawn.push(box)
         // A lone label is in the way of a later bar's pair, but of nothing in its own bar
         lineAbove.push(box)
-        const spans = words.map((w, k) => k === 0 ? escapeSVG(w) : `<tspan dx="${WORDS_GAP}">${escapeSVG(w)}</tspan>`).join('')
-        svgElements.push(`<text x="${right}" y="${y}" font-family="${FONT_FAMILY}" font-size="11" font-style="italic" font-weight="500" fill="${svgColor}" text-anchor="end"${fit}>${spans}</text>`)
+        lines.forEach((line, k) => {
+          const y = currentY - rise - (lines.length - 1 - k) * WORDS_LINE
+          const fit = widthOf(line) > width ? ` textLength="${width}" lengthAdjust="spacingAndGlyphs"` : ''
+          const spans = line.map((w, n) => n === 0 ? escapeSVG(w) : `<tspan dx="${WORDS_GAP}">${escapeSVG(w)}</tspan>`).join('')
+          svgElements.push(`<text x="${right}" y="${y}" font-family="${FONT_FAMILY}" font-size="11" font-style="italic" font-weight="500" fill="${svgColor}" text-anchor="end"${fit}>${spans}</text>`)
+        })
       }
     }
     carried = [...carried, ...drawn].filter(d => d.x2 > currentX)

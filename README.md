@@ -307,7 +307,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - [x] Measures-per-line setting (default 4, lines justified) and an export hint on the upload area — from orchestra pilot feedback
 - [x] Percussion `X` notes sound in playback — one drum hit for every instrument, quieter than the melody
 - [x] Score fidelity — the text editor keeps mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties; To Coda and third endings play; short ties drawn as digit + arc; MIDI tracks selectable as parts
-- [x] Held notes stay one note after 应用, across barlines too; direction tags (`&segno`, `&ds` …) anywhere in a bar; Segno / Coda drawn as signs
+- [x] Held notes stay one note after 应用, across barlines too; direction tags (`&segno`, `&ds` …) anywhere in a bar, several on one bar too (`||&tocoda&ds`); Segno / Coda drawn as signs
 - [ ] Flute-specific ornaments — 颤音 / 波音 / 叠音 / 打音 / 花舌
 - [ ] Multi-voice rendering — duet parts side by side
 
@@ -511,7 +511,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 - [x] 每行小节数设置（默认 4 小节、左右对齐）与上传区导出提示——来自乐团试用反馈
 - [x] 打击乐 `X` 音符播放时会响——所有乐器同一个鼓声，比旋律轻一些
 - [x] 乐谱保真——文本编辑器保留中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音与短延音；播放跟随 To Coda 和第三房；短延音画成「数字 + 延音线」；MIDI 音轨可选声部
-- [x] 按住的长音应用后仍只发一次声（跨小节也一样）；方向标签（`&segno` `&ds` 等）可写在小节里任何位置；Segno / Coda 画成符号
+- [x] 按住的长音应用后仍只发一次声（跨小节也一样）；方向标签（`&segno` `&ds` 等）可写在小节里任何位置，一个小节可以有几个（`||&tocoda&ds`）；Segno / Coda 画成符号
 - [ ] 笛子专属技巧（颤音 / 波音 / 叠音 / 打音 / 花舌）
 - [ ] 多声部并排渲染
 

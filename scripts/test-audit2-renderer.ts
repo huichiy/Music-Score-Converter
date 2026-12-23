@@ -900,11 +900,27 @@ describe('several directions on one bar', () => {
   const after = render([bar({ _directions: ['D.S. al Coda'] }), one({ _directions: ['To Coda', 'D.C. al Fine'] }), bar({ _directions: ['Segno', 'Coda'] })])
   assertEq('…nor into a neighbour\'s words', clash(after), [])
 
+  // words too long for their bar stand one above the other: side by side, the first would sit over the
+  // bar before and be read as that bar's
+  const half = (meta: Meta = {}) => measure([note(), note()], meta) // 2/4: 80 wide, its words may start at 100
+  const stacked = labels(render([half(), half({ _directions: ['To Coda', 'D.S. al Coda'] }), half()], '2/4'))
+  assertEq('a 2/4 bar: two lines, in order, both ending at its barline', stacked.map(v => [v.words, v.x2, v.y]), [[['To Coda'], 176, 69], [['D.S. al Coda'], 176, 80]])
+  assertEq('…neither over the bar before', stacked.every(v => v.x1 >= 100), true)
+  assertEq('…a pair that fits stays on one line', labels(render([half(), half({ _directions: ['To Coda', 'D.S.'] })], '2/4')).map(v => v.words), [['To Coda', 'D.S.']])
+  const three = render([half(), half({ _directions: ['Segno', 'To Coda', 'Fine', 'D.S. al Coda'], _volta: 1 }), half()], '2/4')
+  assertEq('…three words, a sign and a volta: nothing runs into anything', [labels(three).length, clash(three), Math.min(...labels(three).map(v => v.y - 9)) > voltas(three)[0].y], [3, [], true])
+
+  // the "2." of a volta label stays readable beside them
+  const volta2 = render([half(), half({ _volta: 1, _repeatEnd: true, _directions: ['To Coda', 'Fine'] }), half({ _volta: 2, _directions: ['To Coda', 'D.S. al Coda'] }), half()], '2/4')
+  const numbers = [...volta2.matchAll(/<text x="([\d.]+)" y="([\d.]+)"[^>]*>\d\.<\/text>/g)].map(m => ({ x1: +m[1], x2: +m[1] + 9, y1: +m[2] - 8, y2: +m[2] }))
+  assertEq('…clear of the volta labels', [numbers.length, labels(volta2).flatMap(v => numbers.filter(n => !apart(box(v), n))), clash(volta2)], [2, [], []])
+
   // at a line start there is no room to the left: squeezed a little, then on to the right
   const edgeOf = (dirs: string[], next: Meta) => render([...Array.from({ length: 4 }, () => bar()), one({ _directions: dirs }), one(next), bar()], '4/4', 4, 340)
   const edge = render([...Array.from({ length: 4 }, () => bar()), one({ _directions: ['To Coda', 'D.S. al Coda'] })], '4/4', 4)
-  const l = labels(edge)[0]
-  assertEq('a narrow first bar of a line: kept off the page edge and the measure number, still readable', [l.squeezed, l.x1 >= 26, l.x2 - l.x1 >= 0.75 * (19 * 6 + 8)], [true, true, true])
+  const l = labels(edge)
+  assertEq('a narrow first bar of a line: kept off the page edge and the measure number, still readable',
+    [l.length, l[1].squeezed, l.every(v => v.x1 >= 26), l[1].x2 - l[1].x1 >= 0.75 * 12 * 6], [2, true, true, true])
   const narrowFirst = [one({ _directions: ['To Coda', 'D.S. al Coda'] }), one({ _directions: ['Segno'] }), one({ _directions: ['Fine'] })]
   assertEq('…the next bars\' sign and word clear what runs past the bar', clash(render(narrowFirst)), [])
   assertEq('…the sheet is wide enough for it', labels(edge).every(v => v.x2 <= +edge.match(/width="(\d+)"/)![1]), true)

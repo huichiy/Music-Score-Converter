@@ -26,3 +26,7 @@ Decisions:
 - Drawing: two words that do not fit run left of their bar (lifted over what is there); at a line start they are squeezed to at least 75% and then run past the bar, and the next bars' signs and words clear them.
 - Unchanged: which bar a tag belongs to. So `||&tocoda &ds` (a space) still puts the D.S. on the next bar.
 
+2026-12-23 (review): three changes.
+- MusicXML: a `<segno/>` printed beside "D.S." words is part of them, not a Segno on that bar, so the D.S. no longer jumps to its own bar. A `<sound segno>`, or a sign before the first note with the D.S. after one, still makes it a Segno. "D.C. al" + "Fine" in two pieces prints whole.
+- Drawing: words too wide for their bar stand one above the other, not on one line as decided above. In a 2/4 bar "To Coda" sat over the bar before and read as that bar's.
+- Drawing: words no longer run through a volta's "2." label; the line moves down for them.

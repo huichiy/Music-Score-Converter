@@ -111,6 +111,7 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
       ['||&tocoda', 'To Coda（D.C. / D.S. 之后跳到 Coda）'],
       ['||&coda', 'Coda 记号'],
       [':|&fine', '反复结束 + Fine（dc / ds / segno / coda / tocoda 同理）'],
+      ['||&tocoda&ds', '一个小节几个记号：连写'],
       ['&segno', '也可以直接写在小节里（fine / dc / ds / coda / tocoda 同理）'],
     ],
   },

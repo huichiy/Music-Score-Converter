@@ -723,16 +723,31 @@ describe('7c. several directions on one bar (followups-2026-12 03)', () => {
   // one direction, not two
   assertEq('a sign and its own <sound>', dirs(direction('<segno/>', '<sound segno="s"/>')), ['Segno'])
   assertEq('words and their own <sound>', dirs(direction('<words>D.S.</words>', '<sound dalsegno="s"/>')), ['D.S.'])
-  assertEq('words, a glyph and a <sound> in one <direction>', dirs(direction('<words>D.S. al</words></direction-type><direction-type><coda/>', '<sound dalsegno="s"/>')), ['D.S. al'])
+  assertEq('words, a glyph and a <sound> in one <direction>', dirs(direction('<words>D.S. al</words></direction-type><direction-type><coda/>', '<sound dalsegno="s"/>')), ['D.S. al Coda'])
   assertEq('a direction and the same <sound> straight under the measure', dirs(words('D.C.') + '<sound dacapo="yes"/>'), ['D.C.'])
   assertEq('"To Coda" words and a <coda/> sign of their own are one To Coda', dirs(words('To Coda') + coda), ['To Coda'])
   assertEq('…but a Coda with its own <sound coda> is a Coda', dirs(words('To Coda') + direction('<coda/>', '<sound coda="c"/>')), ['To Coda', 'Coda'])
-  assertEq('"D.C. al" + "Fine" in two <words> is one direction', dirs(direction('<words>D.C. al</words></direction-type><direction-type><words>Fine</words>')), ['D.C. al'])
+  assertEq('"D.C. al" + "Fine" in two <words> is one direction', dirs(direction('<words>D.C. al</words></direction-type><direction-type><words>Fine</words>')), ['D.C. al Fine'])
+  assertEq('…in two <direction>s too, a sign as the second piece', [dirs(words('D.C. al') + words('Fine')), dirs(words('D.S. al') + coda), dirs(words('D.S. al') + words('𝄌'))], [['D.C. al Fine'], ['D.S. al Coda'], ['D.S. al 𝄌']])
   // a sound is read beside another direction's words
   assertEq('words and a bare <sound tocoda>', dirs(words('D.S. al Coda') + '<sound tocoda="c"/>'), ['D.S. al Coda', 'To Coda'])
   assertEq('two <sound>s', dirs('<sound tocoda="c"/><sound dalsegno="s"/>'), ['To Coda', 'D.S.'])
   assertEq('free text beside a direction is dropped, as before', dirs(words('al coda') + words('D.S.')), ['D.S.'])
   assertEq('nothing: an empty list', dirs(words('rit.')), [])
+
+  // A 𝄋 printed inside a D.S. ("D.S. 𝄋") names the bar to go to: this bar is no Segno
+  const quarter = (n: number) => noteXml('C', 5, 1, 'quarter').repeat(n)
+  const bar = (inner: string) => parseXml(`<measure number="1">${attrs()}${inner}</measure>`)[0]._directions
+  assertEq('"D.S." and a <segno/> beside it, either order', [dirs(words('D.S.') + segno), dirs(segno + words('D.S. al Coda'))], [['D.S.'], ['D.S. al Coda']])
+  assertEq('…at the end of the bar', bar(quarter(4) + words('D.S.') + segno), ['D.S.'])
+  assertEq('…on two sides of the last note', bar(quarter(3) + words('D.S.') + quarter(1) + segno), ['D.S.'])
+  assertEq('…the D.S. a bare <sound>', dirs(segno + '<sound dalsegno="s"/>'), ['D.S.'])
+  assertEq('…To Coda beside them stays', dirs(words('To Coda') + words('D.S.') + segno), ['To Coda', 'D.S.'])
+  assertEq('a <segno/> with its own <sound dalsegno> is the D.S.', dirs(direction('<segno/>', '<sound dalsegno="s"/>')), ['D.S.'])
+  assertEq('a <segno/> with a <sound segno> is a Segno, D.S. or not',
+    [dirs(direction('<segno/>', '<sound segno="s"/>') + words('D.S.')), dirs(segno + '<sound segno="s"/>' + words('D.S.'))], [['Segno', 'D.S.'], ['Segno', 'D.S.']])
+  assertEq('a <segno/> before the first note and a D.S. after it: the bar starts at the Segno and ends in the D.S.', bar(segno + quarter(4) + words('D.S.')), ['Segno', 'D.S.'])
+  assertEq('a <segno/> beside a D.C. is a Segno', dirs(segno + words('D.C.')), ['Segno', 'D.C.'])
 })
 
 

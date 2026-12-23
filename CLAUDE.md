@@ -297,6 +297,7 @@ Scope: optional, one lowercase word naming the area: `app`, `parser`, `renderer`
 - [x] X notes make a sound in playback (2026-11): one drum-like hit for every X, a fixed step under the melody — `.scratch/percussion-sound/`
 - [x] Score fidelity (2026-12): the text editor keeps `1=X` mid-piece key changes, `&coda` / `&tocoda`, notes longer than a whole note and short ties (`( 5/ | 5/ )`, chains included); To Coda playback after D.C. / D.S.; third endings play; short ties drawn as digit + tie arc on the page; MIDI tracks selectable as parts (remembered part, melody scoring, selector) — `.scratch/score-fidelity/`
 - [x] Round-trip and direction marks (2026-12): a held note sounds once after 应用 (tie chains, across a barline too), a dash after a full tuplet is a whole beat, direction tags anywhere in a bar, every MusicXML form of To Coda, Segno / Coda drawn as signs at the start of their bar; a property test guards it — `.scratch/roundtrip-invariant/`, `.scratch/direction-placement/`
+- [x] Follow-ups (2026-12): several directions on one bar (`_directions`), a rest at an arc's edge is outside the arc, a mark inside a tie's arc is kept, a crowded line moves down so the marks above it do not touch (headroom), a tab icon — `.scratch/followups-2026-12/`
 
 ### Pending
 - [ ] 笛子 ornaments — parse MusicXML `<ornaments>` + render symbols; Route B syntax extension: `1[tr]` 颤音, `1[~]` 波音, `1[又]` 叠音, `1[打]` 打音, `1[*]` 花舌
