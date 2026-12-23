@@ -688,8 +688,9 @@ function wholeRestSymbols(beats: number, beatType: number): { count: number; dot
 }
 
 // A layout item's width before stretching: `flex` stretches when a line is
-// justified (notes, multi-rest block), `fixed` doesn't (time-sig label, repeat sign)
-interface ItemWidth { flex: number; fixed: number }
+// justified (notes, multi-rest block), `fixed` doesn't (time-sig label, repeat sign).
+// `atEnd`: more fixed width when the item is the last of its line
+interface ItemWidth { flex: number; fixed: number; atEnd?: number }
 
 interface LinePlan { lineStart: boolean[]; scale: number[] }
 
@@ -757,7 +758,7 @@ function planLines(widths: ItemWidth[], breaks: boolean[], available: number, pe
     for (const count of split(widths.slice(from, end), available, perLine)) {
       const items = widths.slice(from, from + count)
       const flex = items.reduce((sum, w) => sum + w.flex, 0)
-      const fixed = items.reduce((sum, w) => sum + w.fixed, 0)
+      const fixed = items.reduce((sum, w) => sum + w.fixed, items[count - 1].atEnd ?? 0)
       // A lone measure wider than the line overflows as before; never squash notes
       const fill = perLine === Infinity || flex <= 0 ? 1 : Math.max(1, (available - fixed) / flex)
       lines.push({ from, to: from + count, full: from + count < end || count === perLine, fill })
@@ -1049,14 +1050,17 @@ function drawScore(
   }
   const doubleWidthOf = (i: number) => hasDoubleBar(i) && !repeatTakesIt(i) ? DOUBLE_BAR_GAP : 0
   const itemWidth = (m: Measure, i: number): ItemWidth => {
+    // At a line's end the double line is drawn after all, inside the line's width
+    const atEnd = hasDoubleBar(i) && repeatTakesIt(i) ? DOUBLE_BAR_GAP : 0
     if (!Array.isArray(m)) {
-      return { flex: Math.min(RENDER_CONFIG.multiRestMaxWidth, maxWidth * 0.4), fixed: doubleWidthOf(i) }
+      return { flex: Math.min(RENDER_CONFIG.multiRestMaxWidth, maxWidth * 0.4), fixed: doubleWidthOf(i), atEnd }
     }
     if (m._timeSig) widthMeter = parseMeter(m._timeSig)
     return {
       flex: m.reduce((sum, note) => sum + noteWidthOf(note), 0),
       fixed: doubleWidthOf(i) + timeSigWidthOf(m._timeSig) + (m._key ? keySigWidth : 0)
         + (m._repeatStart ? RENDER_CONFIG.repeatSignWidth : 0) + roomWidth(roomsOf(m, widthMeter, ornamentsAt)),
+      atEnd,
     }
   }
   // 0 = auto: wrap whenever the next measure doesn't fit (ragged right edge). A score with line

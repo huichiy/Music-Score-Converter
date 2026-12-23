@@ -1136,7 +1136,7 @@ describe('several directions on one bar', () => {
   }
   assertEq('on a repeat end', dirs('|: 1 2 3 4 :|&tocoda&ds'), ['1234 |: :| &To Coda+D.S.'])
   assertEq('a repeated kind keeps the last', dirs('| 1 2 3 4 ||&fine&ds&fine'), ['1234 &D.S.+Fine'])
-  assertEq('…glued to the barline, but not across a space: the next bar', dirs('| 1 2 3 4 ||&tocoda &ds 5 6 7 1 |'), ['1234 &To Coda', '5671 &D.S.'])
+  assertEq('…glued to the barline, an end sign across a space too', dirs('| 1 2 3 4 ||&tocoda &ds 5 6 7 1 |'), ['1234 &To Coda+D.S.', '5671'])
   assertEq('a dynamic after the glued tags is the next bar\'s', dirs('| 1 2 3 4 ||&tocoda&ds&mf 5 6 7 1 |'), ['1234 &To Coda+D.S.', '5671 &mf'])
   assertEq('before [N]: on the first rest', dirs('&segno &fine [4] 1 |'), ['0 &Segno+Fine', '[3]', '1'])
   assertEq('after [N]: on the last rest', dirs('| [4] ||&tocoda&ds'), ['[3]', '0 &To Coda+D.S.'])

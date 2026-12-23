@@ -5,10 +5,10 @@
 import { computeOrigIdxMap, parseFromText, serializeToText, withNoteEdited } from '../src/lib/editor'
 import { parseXMLToNoteObjects, transposeNoteObjects } from '../src/lib/parser'
 import { parseABC } from '../src/lib/abcParser'
-import { keepTrailingTag } from '../src/lib/editor'
+import { buildPlaybackEvents, expandRepeats } from '../src/lib/playback'
 import { DOMParser } from 'linkedom'
 import { renderJianpuSVG } from '../src/lib/renderer'
-import { normalizeOcrText } from '../src/lib/vision/utils'
+import { mergeOcrResults, normalizeOcrText } from '../src/lib/vision/utils'
 import type { Measure, MeasureArray } from '../src/types/score'
 
 let pass = 0
@@ -252,10 +252,21 @@ describe('signs after `||` or `:|`', () => {
   assertEq('a segno, then an end sign', marksOf('1 || &segno &ds 5 |'), ['1 || &D.S.', '5 &Segno'])
   assertEq('a sign and nothing after it', [marksOf('1 | 2 || &ds'), marksOf('1 | 2 || &segno')], [['1', '2 &D.S.'], ['1', '2 &Segno']])
   assertEq('`|| &ds ||`', marksOf('1 || &ds || 2 |'), ['1 || &D.S.', '2'])
-  assertEq('after a dynamic it is the next bar\'s', marksOf('1 || &mf &ds 5 |'), ['1 ||', '5 &D.S.'])
+  for (const [body, before] of [['1 || &mf &ds 5 |', '1 || &D.S.'], ['1 ||&mf &ds 5 |', '1 || &D.S.'], ['1 :| &mf &ds 5 |', '1 :| &D.S.']]) {
+    assertEq(`${body}: the sign is the bar before's, the dynamic the next bar's`,
+      [marksOf(body), (parse(body).measures[1] as MeasureArray)._dynamic], [[before, '5'], 'mf'])
+  }
+  assertEq('after a segno and a dynamic too', marksOf('1 || &segno &mf &ds 5 |'), ['1 || &D.S.', '5 &Segno'])
+  for (const head of ['{2}', '1=D', '@3/4', '<', '|:']) {
+    assertEq(`${head} opens the next bar: a sign after it is that bar's`, (parse(`1 || ${head} &fine 5 |`).measures[1] as MeasureArray)._directions, ['Fine'])
+    assertEq(`a sign before ${head} is the bar before's`, (parse(`1 || &fine ${head} 5 |`).measures[0] as MeasureArray)._directions, ['Fine'])
+  }
   assertEq('a plain `|` is unchanged', [marksOf('1 | &ds 5 |'), marksOf('1 |\n\n&ds 5 |')], [['1', '5 &D.S.'], ['1', '5 &D.S.']])
   assertEq('`|| | &ds` is the bar after', marksOf('1 || | &ds 5 |'), ['1 ||', '5 &D.S.'])
-  assertEq('a glued tag keeps its old reading', marksOf('1 ||&tocoda &ds 5 |'), ['1 &To Coda', '5 &D.S.'])
+  assertEq('a second end sign after a glued one is the same bar\'s', [marksOf('1 ||&tocoda &ds 5 |'), marksOf('1 :|&fine\n&ds 5 |')],
+    [['1 &To Coda+D.S.', '5'], ['1 :| &Fine+D.S.', '5']])
+  assertEq('a segno after a glued one goes on', marksOf('1 ||&fine &segno 5 |'), ['1 &Fine', '5 &Segno'])
+  assertEq('glued, before any bar', marksOf('||&segno &ds 5 |'), ['5 &Segno+D.S.'])
   assertEq('before any bar', marksOf('|| &ds 5 |'), ['5 &D.S.'])
   assertEq('after [4] ||', marksOf('1 | [4] || &fine 2 |'), ['1', '[3]', '0 || &Fine', '2'])
   assertEq('after [4] | ||', marksOf('1 | [4] | || &fine 2 |'), ['1', '[3]', '0 || &Fine', '2'])
@@ -287,9 +298,36 @@ describe('copies keep the double line', () => {
   assertEq('popup edit', doubles(withNoteEdited(ms, 0, 0, { degree: 2 })), [0, 1])
 })
 
-describe('OCR merging keeps a bare `||` before an end sign', () => {
-  assertEq('left as typed', [keepTrailingTag('| 1 || &fine'), keepTrailingTag('| 1 ||\n&ds &fine |')], ['| 1 || &fine', '| 1 ||\n&ds &fine |'])
-  assertEq('a segno is still glued', keepTrailingTag('| 1 || &segno'), '| 1 ||&segno')
+describe('a sign after a double line plays as one written before it', () => {
+  // Segno, a bar, then the sign that jumps back, then two bars
+  const heard = (body: string) => {
+    const ms = parse(body).measures
+    const order = expandRepeats(ms)
+    return [order, buildPlaybackEvents(order, ms, 'C', '4/4')]
+  }
+  for (const [after, before] of [
+    ['1 | &segno 2 || &ds 3 | 4 ||', '1 | &segno 2 &ds || 3 | 4 ||'],
+    ['1 | &segno 2 ||\n\n&mf &ds 3 | 4 ||', '1 | &segno 2 &ds ||\n\n&mf 3 | 4 ||'],
+    ['1 || &fine 2 | 3 || &dc 4 ||', '1 &fine || 2 | 3 &dc || 4 ||'],
+    ['1 |: 2 :| &fine 3 | 4 || &dc 5 ||', '1 |: 2 :|&fine 3 | 4 &dc || 5 ||'],
+    ['1 ||&tocoda &fine 2 || &ds &coda 3 ||', '1 &tocoda &fine | 2 &ds || &coda 3 ||'],
+    ['1 | [4] || &dc 2 ||', '1 | [4] &dc || 2 ||'],
+  ]) assertEq(JSON.stringify(after), heard(after), heard(before))
+})
+
+describe('OCR merging: the closing `||` of a picture is no section end', () => {
+  const joined = (prev: string, next = '| 2 ||') => mergeOcrResults(prev, next)
+  assertEq('it becomes a plain `|`', joined('| 1 || 3 ||'), '| 1 || 3 |\n| 2 ||')
+  assertEq('three pictures', joined(joined('Key: C\n| 1 ||')), 'Key: C\n| 1 |\n| 2 |\n| 2 ||')
+  assertEq('spaces and a stray barline after it', [joined('| 1 ||  '), joined('| 1 || |'), joined('| 1 | ||')], Array(3).fill('| 1 |\n| 2 ||'))
+  assertEq('a sign inside the bar stays there', joined('| 1 &ds ||'), '| 1 &ds |\n| 2 ||')
+  assertEq('`:|` and a glued sign keep their meaning', [joined('| 1 :|'), joined('| 1 :||'), joined('| 1 ||&fine'), joined('| 1 :|&fine')],
+    ['| 1 :|\n| 2 ||', '| 1 :|\n| 2 ||', '| 1 ||&fine\n| 2 ||', '| 1 :|&fine\n| 2 ||'])
+  assertEq('a sign after it is glued, a single line', [joined('| 1 || &fine'), joined('| 1 ||\n&ds &fine |'), joined('| 1 || &segno')],
+    ['| 1 ||&fine\n| 2 ||', '| 1 ||&ds&fine |\n| 2 ||', '| 1 ||&segno\n| 2 ||'])
+  assertEq('a repeat start stays', joined('| 1 |:'), '| 1 |:\n| 2 ||')
+  assertEq('a blank line the user adds between them stays', breaksOf(joined('| 1 ||').replace('\n', '\n\n')), [1])
+  assertEq('nothing to join, nothing changed', [mergeOcrResults(null, '| 1 ||'), mergeOcrResults('| 1 ||', 'Key: G')], ['| 1 ||', '| 1 ||'])
 })
 
 describe('a number in brackets at the start of a line is a [N] block, not a grace note', () => {
@@ -320,6 +358,14 @@ describe('drawing double barlines', () => {
   assertEq('before `|:` the repeat sign replaces it', xs(`${BAR} || |: ${BAR} :|`), xs(`${BAR} | |: ${BAR} :|`))
   assertEq('before `|:` on a new line it is drawn', xs(`${BAR} ||\n\n|: ${BAR} :|`).slice(0, 3), [20, 180, 184])
   assertEq('before `|:` that wraps by width it is drawn', xs(`${BAR} || |: ${BAR} :|`, 260, 0).slice(0, 3), [20, 180, 184])
+  // The first line ends at the same x with a plain barline, a double one, and one the repeat sign would replace
+  for (const gap of ['\n', '\n\n']) {
+    const lineEnd = (bar: string) => {
+      const all = barlines(svgOf(`${BAR} | ${BAR} ${bar} ${BAR} | ${BAR} ||`, 1000, 2))
+      return all.filter((l) => l[1] === all[0][1]).pop()![0]
+    }
+    assertEq('a stretched line before `|:` ends flush too', [lineEnd('|'), lineEnd(`||${gap}`), lineEnd(`||${gap}|:`)], [960, 960, 960])
+  }
   const key = svgOf(`${BAR} || 1=D |: ${BAR} :|`, 1000, 0)
   assertEq('before a key change it stands left of the label', [barlines(key).map((l) => l[0]).slice(1, 3), /<text x="186"[^>]*>1=D</.test(key)], [[180, 184], true])
   assertEq('a [N] block', xs(`[4] || ${BAR} ||`), [20, 180, 184, 344, 348])
@@ -336,7 +382,14 @@ describe('importing double barlines', () => {
     bars.map((b, i) => `<measure number="${i + 1}">${i ? '' : '<attributes><divisions>1</divisions></attributes>'}${b}</measure>`).join('')}</part></score-partwise>`, 'text/xml') as unknown as Document)
   assertEq('MusicXML light-light on the right', doubles(xml(note + double, note, note + double)), [0])
   assertEq('no location is the right', doubles(xml(note + '<barline><bar-style>light-light</bar-style></barline>', note)), [0])
-  assertEq('not a left barline', doubles(xml(double.replace('right', 'left') + note, note)), [])
+  const left = double.replace('right', 'left')
+  assertEq('on the next bar\'s left it is the same line', doubles(xml(note, note, left + note)), [1])
+  assertEq('…with a repeat start there', marks(xml(note, left.replace('</bar-style>', '</bar-style><repeat direction="forward"/>') + note, note)), ['1 ||', '1 |:', '1'])
+  assertEq('…after a repeat end', marks(xml(note + '<barline location="right"><repeat direction="backward"/></barline>', left + note)), ['1 :|', '1'])
+  assertEq('the first bar\'s left and a line in the middle are no bar\'s end', doubles(xml(left + note, double.replace('right', 'middle') + note, note)), [])
+  const ending = (type: string, where: string, style = '') => `<barline location="${where}">${style}<ending number="1" type="${type}"/></barline>`
+  const volta = xml(note, ending('start', 'left') + note + ending('stop', 'right', '<bar-style>light-light</bar-style>'), note)
+  assertEq('with the end of a volta', [doubles(volta), volta.map((m) => m._volta)], [[1], [undefined, 1, undefined]])
   assertEq('a repeat end wins', doubles(xml(note + double.replace('</bar-style>', '</bar-style><repeat direction="backward"/>'), note)), [])
   const abc = (body: string) => doubles(parseABC(`X:1\nL:1/4\nK:C\n${body}`, 'a.abc').measures)
   assertEq('ABC ||', abc('CDEF || GABc || c4 ||'), [0, 1])

@@ -212,13 +212,13 @@ describe('mergeOcrResults accumulates crops', () => {
   eq('nothing before → the new text as is', mergeOcrResults(null, a), a)
   eq('blank before → the new text as is', mergeOcrResults('  \n ', a), a)
   eq('duplicate headers dropped, body appended on a new line', mergeOcrResults(a, b),
-    'Title: 小星星\nKey: C   Time: 4/4   Tempo: 100\n| 1 1 5 5 | 6 6 5- ||\n| 4 4 3 3 | 2 2 1- ||')
+    'Title: 小星星\nKey: C   Time: 4/4   Tempo: 100\n| 1 1 5 5 | 6 6 5- |\n| 4 4 3 3 | 2 2 1- ||')
   eq('empty new body → previous unchanged', mergeOcrResults(a, 'Key: C   Time: 4/4'), a)
   eq('a field only the new crop has is folded into the header',
     mergeOcrResults('Key: C   Time: 4/4\n| 1 2 3 4 ||', 'Title: 月亮\nTempo: 90\n| 5 6 7 1\' ||'),
-    'Title: 月亮\nKey: C   Time: 4/4\nTempo: 90\n| 1 2 3 4 ||\n| 5 6 7 1\' ||')
-  eq('headerless previous + headerless next', mergeOcrResults('| 1 2 3 4 ||', '| 5 6 7 1 ||'), '| 1 2 3 4 ||\n| 5 6 7 1 ||')
-  eq('headerless previous picks up the next crop\'s Key', mergeOcrResults('| 1 2 3 4 ||', 'Key: G   Time: 3/4\n| 5 6 7 |'), 'Key: G   Time: 3/4\n| 1 2 3 4 ||\n| 5 6 7 |')
+    'Title: 月亮\nKey: C   Time: 4/4\nTempo: 90\n| 1 2 3 4 |\n| 5 6 7 1\' ||')
+  eq('headerless previous + headerless next', mergeOcrResults('| 1 2 3 4 ||', '| 5 6 7 1 ||'), '| 1 2 3 4 |\n| 5 6 7 1 ||')
+  eq('headerless previous picks up the next crop\'s Key', mergeOcrResults('| 1 2 3 4 ||', 'Key: G   Time: 3/4\n| 5 6 7 |'), 'Key: G   Time: 3/4\n| 1 2 3 4 |\n| 5 6 7 |')
 
   // A tag with no notes after it ends the bar before; appending must not hand it to the next crop
   const next = '| 5 6 7 1 ||'

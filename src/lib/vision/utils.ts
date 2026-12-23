@@ -264,6 +264,8 @@ function readHeaderFields(lines: string[]): HeaderFields {
 // A bar ends / starts with one of | || |: :| ||&tag (the tokens editor.ts tokenizes).
 const ENDS_WITH_BARLINE_RE = /(?:\|\|?|\|:|:\|)(?:&[^\s|]*)?$/
 const STARTS_WITH_BARLINE_RE = /^(?:\|\|?|\|:|:\|)/
+// The plain barlines a text ends with: `|`, `||`, and the last stroke of `:||`
+const CLOSING_BARLINES_RE = /\|[\s|]*$/
 
 /**
  * Accumulate OCR results: each 框选 crop is a separate request, but the result
@@ -277,6 +279,9 @@ const STARTS_WITH_BARLINE_RE = /^(?:\|\|?|\|:|:\|)/
  * one that starts without an opening barline would fuse into ONE bar — line
  * breaks mean nothing to the parser — so a ` |` closes the first. A direction tag
  * after the last barline of `prev` is rewritten onto a barline (`keepTrailingTag`).
+ *
+ * The model ends every picture with `||`. Between two pictures that is no section end and would be
+ * drawn as a double line, so `prev`'s closing `||` becomes `|`; `:|` and `||&fine` keep their meaning.
  */
 export function mergeOcrResults(prev: string | null | undefined, next: string): string {
   if (!prev || !prev.trim()) return next
@@ -293,7 +298,7 @@ export function mergeOcrResults(prev: string | null | undefined, next: string): 
     .map(f => `${f[0].toUpperCase()}${f.slice(1)}: ${extra[f]}`)
   if (missing.length > 0) header.push(missing.join('   '))
 
-  const before = keepTrailingTag(a.body)
+  const before = keepTrailingTag(a.body).replace(CLOSING_BARLINES_RE, '|')
   const joined = before && !ENDS_WITH_BARLINE_RE.test(before) && !STARTS_WITH_BARLINE_RE.test(b.body)
     ? `${before} |`
     : before

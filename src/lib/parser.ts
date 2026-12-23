@@ -492,6 +492,7 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
     let repeatStart = false
     let repeatEnd = false
     let doubleBar = false
+    let doubleBefore = false
     let endingStart: number | null = null
     let endingCloses = false
     const barlineNodes = measures[i].getElementsByTagName('barline')
@@ -503,7 +504,12 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
         if (dir === 'backward') repeatEnd = true
       }
       const style = barlineNodes[b].getElementsByTagName('bar-style')[0]?.textContent?.trim()
-      if (style === 'light-light' && (barlineNodes[b].getAttribute('location') ?? 'right') === 'right') doubleBar = true
+      if (style === 'light-light') {
+        // Written on this bar's left it is the line that ends the bar before
+        const location = barlineNodes[b].getAttribute('location') ?? 'right'
+        if (location === 'right') doubleBar = true
+        else if (location === 'left') doubleBefore = true
+      }
       const endingNode = barlineNodes[b].getElementsByTagName('ending')[0]
       if (endingNode) {
         const type = endingNode.getAttribute('type')
@@ -788,6 +794,8 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
     measureNotes._repeatStart = repeatStart
     measureNotes._repeatEnd = repeatEnd
     if (doubleBar && !repeatEnd) measureNotes._doubleBar = true
+    const before = jianpuMeasures[jianpuMeasures.length - 1]
+    if (doubleBefore && before && !before._repeatEnd) before._doubleBar = true
 
     // Volta: a start opens the ending; the measure carrying stop/discontinue is
     // still part of it, so assign first and clear the cursor afterwards.

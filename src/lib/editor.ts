@@ -543,7 +543,7 @@ export function serializeToText(
       if (slurEnds.has(tieEndOf.get(note) ?? note)) body += ') '
     }
 
-    // Several tags are written glued (`||&tocoda&ds`): spaced, the second would belong to the next bar
+    // Several tags are written glued (`||&ds&segno`): spaced, a second Segno or Coda would belong to the next bar
     const tags = (m._directions ?? []).map(directionToTag).filter(Boolean)
     const tag = tags.join('')
     const isLast = mi === measures.length - 1
@@ -732,7 +732,7 @@ function directionTagEnd(text: string, from: number): number {
     end += m[0].length
   }
 }
-// The signs the music leaves from. Written after a bare `||` or a `:|` they are the bar before's;
+// The signs the music leaves from. Written after a `||` or a `:|` they are the bar before's;
 // Segno and Coda, which it jumps to, are the next bar's
 const END_DIRECTIONS = new Set(['D.S.', 'D.C.', 'Fine', 'To Coda'])
 // The directions of a barline token's glued tags
@@ -755,8 +755,6 @@ export function keepTrailingTag(body: string): string {
     // `||&fine` / `:|&tocoda&ds` already is the barline form
     const glued = bar !== '|' && gap === '' ? directionsOfTags(tags.split(/\s/)[0]).length : 0
     if (directions.length === glued) return all
-    // After a bare `||` an end sign is the bar before's already, and gluing it would make the line single
-    if (bar === '||' && glued === 0 && !gap.includes('|') && words.every(w => END_DIRECTIONS.has(directionOfTag(w.slice(1)) ?? ''))) return all
     const close = bar === ':|' ? ':|' : '||'
     return [close + directions.join(''), ...words.filter(w => !isDirection(w)), after].filter(Boolean).join(' ')
   })
@@ -1204,8 +1202,9 @@ export function parseFromText(
 
   // True when the token before this one was a `[N]` rest block
   let afterRest = false
-  // True from a bare `||` or a `:|` over the direction tags that follow it: the signs the music
-  // leaves from (END_DIRECTIONS) still go on the bar that barline closed
+  // True from a `||` or a `:|`, glued tags or not, over the `&` words that follow it: the signs the
+  // music leaves from (END_DIRECTIONS) still go on the bar that barline closed. Anything else (a note,
+  // a barline, `{2}`, `1=D` …) opens the next bar
   let afterEnd = false
 
   for (let ti = 0; ti < tokens.length; ti++) {
@@ -1233,7 +1232,7 @@ export function parseFromText(
     if (tok === ':|' || tok.startsWith(':|&')) {
       flushMeasure({ repeat: true, directions: directionsOfTags(tok.slice(2)) }, prevWasRestBlock)
       // With no bar before it there is nothing for a later sign to go back to
-      afterEnd = tok === ':|' && measures.length > 0
+      afterEnd = measures.length > 0
       continue
     }
     if (tok === '||') {
@@ -1245,6 +1244,7 @@ export function parseFromText(
     }
     if (tok.startsWith('||&')) {
       flushMeasure({ directions: directionsOfTags(tok.slice(2)) }, prevWasRestBlock)
+      afterEnd = measures.length > 0
       continue
     }
 
@@ -1406,11 +1406,11 @@ export function parseFromText(
     }
 
     if (tok.startsWith('&')) {
+      afterEnd = followsEnd
       // A direction tag is read wherever it stands in a bar. Directly after a `[N]` block it
       // closes the block's last bar, as `[4] ||&ds` does
       const direction = directionOfTag(tok.slice(1))
       if (direction) {
-        afterEnd = followsEnd
         if (prevWasRestBlock || (followsEnd && END_DIRECTIONS.has(direction))) {
           closeLast({ directions: [direction] }, true)
           afterRest = prevWasRestBlock
