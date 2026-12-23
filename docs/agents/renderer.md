@@ -84,12 +84,17 @@ Sign placement:
 - Its bottom rests at baseline − 20 and lifts 2px above whatever is drawn under it (`signRise`). The bar loop collects that as `above` (`Above`: x range + height): `aboveOfNote` for octave dots, articulation and grace note; tuplet brackets, slurs and tie arcs where they are drawn, plus arcs still open at the bar's end.
 - Its top has to stay at baseline − 52, − 50 when the line above carries a hairpin (which reaches 53), or − 43 under a volta line (at 44) and under the header text on the first line (`headerRight`, an estimate). A bar that needs more gets **headroom**.
 
-### Headroom: a crowded sign bar moves its line down
-- A line's baseline moves down by exactly what its most crowded sign bar lacks (the sign's top over the limit above); later lines follow and the SVG grows by the same. Only y changes, for the whole line: x, widths and the index spaces stay. A line that lacks nothing is drawn as before, byte for byte.
-- A volta line stays at the y it had, so on a moved line it is that much higher above the notes, still over the sign (every volta on the line, so a bracket that runs on stays joined).
-- The need is only known after a line's bars are drawn, so `renderJianpuSVG` calls `drawScore` once to collect `lacking[line]` and, if any line lacks something, a second time with it as `headroom[line]`. Don't replace this with a separate measuring pass: it would be a second copy of the layout.
-- Drawing twice costs about 3 ms on 300 bars, and only a score with a crowded sign bar pays it.
-- Only a Segno / Coda bar asks for headroom. Arcs clear the labels by moving their start instead (**Arcs and the labels at a bar's start**).
+### Headroom: a line with no room above moves down
+Three things ask for it. Each takes what is lacking and nothing when the marks do not touch, so a line with none of them is drawn byte for byte as before.
+- **A crowded Segno / Coda bar:** the sign's top over its limit above.
+- **A fermata on a line's first note, one or two dots up (three still grazes):** it would sit on the measure number (`fermataUnderNumber`). Four dots up it rides above the number.
+- **An arc passing over a volta label** mid-line, a slur or a tie arc lifted over octave dots (`arcOverLabel`): its height over the label's width, so an arc that only passes near the label with its low end asks for nothing.
+- A line's baseline moves down; later lines follow and the SVG grows by the same. Only y changes, for the whole line: x, widths and the index spaces stay.
+- A volta line and its label stay at the y they had, so on a moved line they are that much higher above the notes (every volta on the line, so a bracket that runs on stays joined).
+- The measure number moves with the line by the sign's share only, and stays put for a fermata or an arc. A sign and a fermata on one line therefore add up (`down = max(sign + fermata, arc)`, `number = sign`).
+- The need is only known after a line's bars are drawn, so `renderJianpuSVG` calls `drawScore` once to collect `lacking[line]` and, if any line lacks something, a second time with `headroom[line]`. Don't replace this with a separate measuring pass: it would be a second copy of the layout.
+- Drawing twice costs about 3 ms on 300 bars, and only a score with such a line pays it.
+- Slurs that start on a label are not a headroom case: their start moves (**Arcs and the labels at a bar's start**).
 
 ### Route B v3: volta / tuplet / temp time signature (renderer)
 - **Volta `{N}`** — horizontal bracket at `currentY - 44` from `measureStartX` to measure end, wrapped in `<g class="jn-volta">`; hook + `N.` label only drawn when the previous measure's `_volta` differs (consecutive same-number measures join into one visual bracket; line wraps break it naturally). At a line start the label shifts right of the measure number it would otherwise sit on. A hairpin reaches baseline + 35, so a line carrying one pushes the next line down by `HAIRPIN_CLEARANCE` (8) to keep the next volta bracket off it.
@@ -102,7 +107,7 @@ Sign placement:
 
 ### Arcs and the labels at a bar's start
 A slur is as high as the measure number and a volta's `N.` label, so its piece on a line starts at `labelEnd` or later: right of the number at a line start, and right of the label on a bar that prints one (mid-line too). `clearLabels` applies it to an arc that starts in the bar and to one continued from the line above; the sign uses the same `labelEnd`. A tie arc does this only when it is lifted over a second octave dot; a plain one passes below. Only the arc's start moves. `arcSpan` keeps every piece at least 8px long, so an arc that closes on a line's first note is a short arc right of the number, never a backwards one.
-- Not covered: a slur that comes from an earlier bar and passes over a mid-line volta label still crosses it.
+- An arc that comes from an earlier bar and passes over a mid-line volta label cannot be moved along: its line moves down instead (**Headroom**).
 
 ### Slurs
 The model has one arc at a time and no slur numbers. `scoreArcs().slurs` is the ONE list of drawable slurs, start note → stop note: a start only counts when the next slur event after it is a stop, so a start that never closes (its end was edited into a rest, or lives in a voice we don't convert) can't trail across every line or be closed by a later, unrelated slur. Renderer and serializer both draw / write from it, applying a note's stop **before** its start *(Architecture Rules)*: a note that ends one slur and opens the next (`<slur stop/><slur start/>`) draws both arcs, and the serializer writes `( 1 ( 2 ) 3 )` — note 2 closes the first slur and opens the second. A slur that crosses a line break is closed at the line end (also through a multi-rest block) and resumed at `startX + 22`, right of the measure number (further right beside a volta label), at least 8px long.

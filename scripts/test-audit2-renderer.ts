@@ -856,6 +856,100 @@ describe('a crowded sign bar moves its line down by what it lacks', () => {
   assertEq('two crowded bars on one line: moved once', baselines(two), [109])
 })
 
+// ── The last two marks on a label above the line (followups-2026-12 04) ────
+// Is an arc's curve, or a fermata, on a volta's "1." or on a measure number?
+function onLabels(svg: string): string[] {
+  const labels = texts(svg).filter(t => t.attrs.includes('font-size="10" font-style="italic"') && !t.attrs.includes('text-anchor'))
+    .map(t => ({ text: t.text, x1: t.x, x2: t.x + 6 * t.text.length, y1: t.y - 7.3, y2: t.y }))
+  const curves = [...svg.matchAll(/<path (?:class="jn-tie" )?d="M ([\d.-]+),([\d.-]+) Q ([\d.-]+),([\d.-]+) ([\d.-]+),([\d.-]+)"/g)]
+    .map(m => m.slice(1).map(Number))
+  const found: string[] = []
+  for (const [x1, y1, cx, cy, x2, y2] of curves) {
+    for (let k = 0; k <= 100; k++) {
+      const t = k / 100
+      const x = x1 * (1 - t) ** 2 + 2 * t * (1 - t) * cx + t * t * x2
+      const y = y1 * (1 - t) ** 2 + 2 * t * (1 - t) * cy + t * t * y2
+      const l = labels.find(l => x > l.x1 && x < l.x2 && y + 0.6 > l.y1 && y - 0.6 < l.y2)
+      if (l) { found.push(l.text); break }
+    }
+  }
+  return found
+}
+
+describe('a slur passing over a volta label mid-line moves its line down', () => {
+  const open = measure([note(), note(), note(), note({ slurStart: true })])
+  const close = (j: number, meta: Meta = { _volta: 1 }) => measure([0, 1, 2, 3].map(i => note({ slurStop: i === j })), meta)
+  const baselines = (svg: string) => distinct(mainNotes(svg).map(t => t.y))
+  const height = (svg: string) => parseFloat(svg.match(/height="([\d.]+)"/)![1])
+
+  const a = render([open, close(2), bar()])
+  assertEq('nothing on the label', onLabels(a), [])
+  assertEq('…the line moves down, the volta line and the number stay', [baselines(a)[0] > 100, voltas(a)[0].y, lineNumbers(a)[0].y], [true, 56, 70])
+  const flat = render([bar(), bar({ _volta: 1 }), bar()])
+  assertEq('…no note moves sideways; the sheet grows by the same', [mainNotes(a).map(t => t.x), height(a) - height(flat)], [mainNotes(flat).map(t => t.x), baselines(a)[0] - 100])
+
+  const over = render([open, bar({ _volta: 1 }), close(1, {})])
+  assertEq('a slur that runs on past the volta bar: clear', [onLabels(over), voltas(over)[0].y], [[], 56])
+
+  const first = render([open, close(0)])
+  assertEq('a slur ending on the volta bar\'s first note: clear', onLabels(first), [])
+
+  const next = render([bar(), open, close(2), bar()], '4/4', 2)
+  assertEq('on the second line only that line moves', [onLabels(next), baselines(next)[0]], [[], 100])
+  const wrapped = render([bar(), bar(), open, bar({ _volta: 1 }), close(1, {})], '4/4', 2)
+  assertEq('a slur continued from the line above: clear', onLabels(wrapped), [])
+
+  // a plain tie arc is lower than the label: nothing moves
+  const tie = render([measure([note(), note(), note(), note()]), measure([note({ type: 'eighth', tie: true }), note({ type: 'eighth' })], { _volta: 1 })])
+  assertEq('a plain tie arc under a label: nothing moves', baselines(tie), [100])
+  const high = render([measure([note({ octave: 3 })]), measure([note({ octave: 3, type: 'eighth', tie: true }), note()], { _volta: 1 })])
+  assertEq('a tie arc lifted over two dots, onto a label: clear', onLabels(high), [])
+  assertEq('a slur that ends before the volta bar: nothing moves', baselines(render([open, close(1, {}), bar({ _volta: 1 })])), [100])
+})
+
+describe('a fermata on a line\'s first note clears the measure number', () => {
+  const held = (octave: number, meta: Meta = {}) => measure([note({ octave, articulation: 'fermata' }), note(), note(), note()], meta)
+  const baselines = (svg: string) => distinct(mainNotes(svg).map(t => t.y))
+  // [the fermata's highest point, the number's baseline] on the first line
+  const gap = (svg: string) => {
+    const [, y, ctrl] = svg.match(/<path d="M [\d.]+,([\d.]+) Q [\d.]+,([\d.]+)/)!.map(Number)
+    return (y + ctrl) / 2 - 0.6 - lineNumbers(svg)[0].y
+  }
+  for (const octave of [1, 2, 3]) {
+    const a = render([held(octave), bar()])
+    assertEq(`octave ${octave}: below the number, which stays`, [gap(a) >= 1, lineNumbers(a)[0].y], [true, 70])
+    assertEq(`…the line moves down ${6 * octave - 4}`, baselines(a), [100 + 6 * octave - 4])
+  }
+  assertEq('four dots up it rides clear above the number: nothing moves', baselines(render([held(4), bar()])), [100])
+  const tieUp = render([measure([note({ octave: 4 })]), measure([note({ octave: 4, type: 'eighth', tie: true }), note()], { _volta: 1 })])
+  assertEq('…and so does a tie arc lifted clear above a volta label', baselines(tieUp), [100])
+  assertEq('no octave dot: there is room', baselines(render([held(0)])), [100])
+  assertEq('on the second note: nothing moves', baselines(render([measure([note(), note({ octave: 2, articulation: 'fermata' })])])), [100])
+  assertEq('on a later bar: nothing moves', baselines(render([bar(), held(2)])), [100])
+  assertEq('a pickup prints no number: nothing moves', baselines(render([held(2, { _pickup: true }), bar()])), [100])
+  assertEq('an accidental puts it right of a one-digit number: nothing moves',
+    baselines(render([measure([note({ octave: 2, articulation: 'fermata', accidental: '#' })])])), [100])
+  const second = render([bar(), held(2), bar()], '4/4', 1)
+  assertEq('the second line: it and the later ones move 8, the numbers stay', [baselines(second), lineNumbers(second).map(n => n.y)], [[100, 188, 268], [70, 150, 238]])
+
+  // a sign on the same line: the number goes where the sign's headroom takes it, the fermata further
+  const signed = render([held(2), measure([note({ slurStart: true }), note({ slurStop: true })], { _direction: 'Segno' })])
+  const without = render([bar(), measure([note({ slurStart: true }), note({ slurStop: true })], { _direction: 'Segno' })])
+  assertEq('with a crowded Segno: both amounts add up', [baselines(signed), lineNumbers(signed)[0].y, gap(signed) >= 1], [[baselines(without)[0] + 8], lineNumbers(without)[0].y, true])
+})
+
+describe('fermata and passing slur together, on the first line under the header', () => {
+  for (const [tempo, y] of [['', 100], ['120', 120]] as const) {
+    const svg = render([
+      measure([note({ octave: 2, articulation: 'fermata' }), note(), note(), note({ slurStart: true })]),
+      measure([note(), note(), note({ slurStop: true }), note()], { _volta: 1 }),
+    ], '4/4', 0, 800, tempo)
+    assertEq(`tempo "${tempo}": nothing on a label`, onLabels(svg), [])
+    assertEq('…moved by the larger of the two, number and volta line stay',
+      [distinct(mainNotes(svg).map(t => t.y)), lineNumbers(svg)[0].y, voltas(svg)[0].y], [[y + 8], y - 30, y - 44])
+  }
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)

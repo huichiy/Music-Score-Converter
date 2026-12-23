@@ -57,6 +57,14 @@ const TUPLET_LINE_REACH = 28.5
 const TUPLET_DIGIT_REACH = 32
 const SLUR_REACH = 36
 const TIE_REACH = 28
+// For the labels above a line: where their baselines are, and how far the marks under them reach
+const LABEL_REACH = 32
+const NUMBER_REACH = 30
+// The 10px digits of either reach this far above their baseline
+const LABEL_HEIGHT = 7.5
+const ARC_HALF_STROKE = 0.6
+const FERMATA_REACH = 24
+const FERMATA_HALF_WIDTH = 6
 
 function escapeSVG(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -488,23 +496,26 @@ function arcSpan(arc: OpenArc, end: number): { x1: number; x2: number } {
   return { x1, x2: Math.max(end, x1 + 8) }
 }
 
-// Both arc drawers return what they drew, for `above`
-function renderSlurArc(els: string[], arc: OpenArc, end: number, color: string): Above {
+// An arc as it was drawn: its ends sit `base` above the baseline and its control point `bow` higher
+interface DrawnArc extends Above { base: number; bow: number }
+
+function drawArc(els: string[], arc: OpenArc, end: number, color: string, base: number, bow: number, cls = ''): { x1: number; x2: number; base: number; bow: number } {
   const { x1, x2 } = arcSpan(arc, end)
-  const arcY = arc.y - 30
+  const arcY = arc.y - base
   const midX = (x1 + x2) / 2
-  els.push(`<path d="M ${x1},${arcY} Q ${midX},${arcY - 12} ${x2},${arcY}" fill="none" stroke="${color}" stroke-width="1.2"/>`)
-  return { x1, x2, rise: SLUR_REACH }
+  els.push(`<path ${cls}d="M ${x1},${arcY} Q ${midX},${arcY - bow} ${x2},${arcY}" fill="none" stroke="${color}" stroke-width="1.2"/>`)
+  return { x1, x2, base, bow }
+}
+
+// Both arc drawers return what they drew, for `above` and for the volta labels it passes over
+function renderSlurArc(els: string[], arc: OpenArc, end: number, color: string): DrawnArc {
+  return { ...drawArc(els, arc, end, color, 30, 12), rise: SLUR_REACH }
 }
 
 // The arc of a short tie: lower and flatter than a slur (which may run over it), and lifted above
 // the octave dots of its notes (the 2nd dot up sits at y - 24). Its own class keeps it apart from slurs.
-function renderTieArc(els: string[], arc: OpenArc, end: number, color: string): Above {
-  const { x1, x2 } = arcSpan(arc, end)
-  const arcY = arc.y - 24 - arc.lift
-  const midX = (x1 + x2) / 2
-  els.push(`<path class="jn-tie" d="M ${x1},${arcY} Q ${midX},${arcY - 8} ${x2},${arcY}" fill="none" stroke="${color}" stroke-width="1.2"/>`)
-  return { x1, x2, rise: TIE_REACH + arc.lift }
+function renderTieArc(els: string[], arc: OpenArc, end: number, color: string): DrawnArc {
+  return { ...drawArc(els, arc, end, color, 24 + arc.lift, 8, 'class="jn-tie" '), rise: TIE_REACH + arc.lift }
 }
 
 // Something drawn above a line's baseline: where it lies across, and how high it reaches
@@ -526,6 +537,31 @@ function aboveOfNote(note: NoteObject, x: number, numXOffset: number, redrawn: b
 function signRise(above: Above[], x: number): number {
   const under = above.filter(a => a.x1 < x + SIGN_SIZE && a.x2 > x)
   return Math.max(SIGN_REST, ...under.map(a => a.rise + SIGN_GAP))
+}
+
+// The two marks a line's headroom clears besides signs. Each returns how far the line has to move
+// down for it, 0 when the two do not touch: the volta line, its label and the measure number stay
+
+// An arc passing over a volta label ("1.", its baseline LABEL_REACH above the line's)
+function arcOverLabel(arc: DrawnArc, label: { x1: number; x2: number }): number {
+  const from = Math.max(label.x1, arc.x1)
+  const to = Math.min(label.x2, arc.x2)
+  // Beside the label, or a tie lifted so far that it rides above it
+  if (from >= to || arc.base > LABEL_REACH + LABEL_HEIGHT + 1) return 0
+  // The curve is highest at its middle: the point of the label nearest to it
+  const t = Math.min(Math.max(0.5, (from - arc.x1) / (arc.x2 - arc.x1)), (to - arc.x1) / (arc.x2 - arc.x1))
+  const rise = arc.base + 2 * arc.bow * t * (1 - t)
+  return rise + ARC_HALF_STROKE > LABEL_REACH ? Math.ceil(rise + SIGN_GAP - LABEL_REACH) : 0
+}
+
+// A fermata under the measure number (its baseline NUMBER_REACH above the line's), which ends at `numberEnd`
+function fermataUnderNumber(note: NoteObject, x: number, numXOffset: number, numberEnd: number): number {
+  if (note.articulation !== 'fermata' || note.rest || note.tie) return 0
+  if (x + numXOffset + 5 - FERMATA_HALF_WIDTH >= numberEnd) return 0
+  const rise = FERMATA_REACH + 6 * Math.max(0, note.octave)
+  // Its foot is 4 under its top: four dots up it rides clear above the number
+  if (rise < NUMBER_REACH || rise - 4 > NUMBER_REACH + LABEL_HEIGHT + 1) return 0
+  return rise + SIGN_GAP - NUMBER_REACH
 }
 
 // The two signs, as shapes in a SIGN_SIZE box whose bottom left corner is (x, y). Paths, never the
@@ -568,16 +604,25 @@ export function renderJianpuSVG(
 ): string {
   // A line's headroom must be known before its first bar is drawn, and it depends on what that
   // line's bars draw. So the drawing itself says what each line lacks, and a score with a crowded
-  // bar is drawn again with those lines moved down: no second copy of the layout to keep in step
-  const draw = (headroom: number[]) => drawScore(headroom, measures, keyStr, timeStr, titleStr, containerWidth, tempoStr, isDark, measuresPerLine)
+  // line is drawn again with those lines moved down: no second copy of the layout to keep in step
+  const draw = (headroom: Headroom[]) => drawScore(headroom, measures, keyStr, timeStr, titleStr, containerWidth, tempoStr, isDark, measuresPerLine)
   const first = draw([])
-  return first.lacking.some(h => h > 0) ? draw(first.lacking).svg : first.svg
+  // A fermata under the number needs its room on top of a sign's, which the number moves down with;
+  // an arc under a volta label only needs the line to be that far down
+  const headroom = first.lacking.map(l => ({ down: Math.max(l.sign + l.fermata, l.arc), number: l.sign }))
+  return headroom.some(h => h && h.down > 0) ? draw(headroom).svg : first.svg
 }
 
-// `headroom[line]` moves that line's baseline down (volta lines stay, so they end up that much
-// higher above the notes). `lacking[line]` is the headroom the line needs
+// How far a line's baseline moves down, and how much of that its measure number moves with it
+interface Headroom { down: number; number: number }
+
+// What a line lacks: for a sign's top, under a fermata on its first note, over an arc under a label
+interface Lacking { sign: number; fermata: number; arc: number }
+
+// `headroom[line]` moves that line down (volta lines stay, so they end up that much higher above
+// the notes). `lacking[line]` is what the line needs
 function drawScore(
-  headroom: number[],
+  headroom: Headroom[],
   measures: Measure[],
   keyStr: string,
   timeStr: string,
@@ -586,7 +631,7 @@ function drawScore(
   tempoStr: string,
   isDark: boolean | undefined,
   measuresPerLine: number,
-): { svg: string; lacking: number[] } {
+): { svg: string; lacking: Lacking[] } {
   const dark = isDark ?? document.documentElement.getAttribute('data-theme') === 'dark'
   const svgColor = dark ? '#FFFFFF' : '#0A0A0A'
   const { noteWidths, lineHeight, startX } = RENDER_CONFIG
@@ -603,8 +648,18 @@ function drawScore(
 
   let currentX = startX
   let line = 0
-  const lacking: number[] = []
-  let currentY = paddingTop + 20 + (headroom[0] ?? 0)
+  const lacking: Lacking[] = []
+  const lack = (kind: keyof Lacking, by: number) => {
+    const l = (lacking[line] ??= { sign: 0, fermata: 0, arc: 0 })
+    l[kind] = Math.max(l[kind], by)
+  }
+  // Where the volta labels printed on the current line lie across
+  let voltaLabels: { x1: number; x2: number }[] = []
+  const clearOfLabels = (arc: DrawnArc) => {
+    for (const label of voltaLabels) lack('arc', arcOverLabel(arc, label))
+    return arc
+  }
+  let currentY = paddingTop + 20 + (headroom[0]?.down ?? 0)
   const svgElements: string[] = []
   let maxTotalWidth = startX
   let maxBottomY = 0
@@ -666,11 +721,12 @@ function drawScore(
   // the measure number (startX + 22 — from startX it ran straight through it). Both the measure and
   // the multi-rest branch wrap through here.
   const wrapLine = () => {
-    if (slur.stop) renderSlurArc(svgElements, slur, currentX, svgColor)
-    if (tie.stop) renderTieArc(svgElements, tie, currentX, svgColor)
+    if (slur.stop) clearOfLabels(renderSlurArc(svgElements, slur, currentX, svgColor))
+    if (tie.stop) clearOfLabels(renderTieArc(svgElements, tie, currentX, svgColor))
+    voltaLabels = []
     currentX = startX
     line++
-    currentY += lineHeight + lineChordExtra + (headroom[line] ?? 0)
+    currentY += lineHeight + lineChordExtra + (headroom[line]?.down ?? 0)
     lineChordExtra = 0
     hairpinAbove = hairpinHere
     hairpinHere = false
@@ -687,7 +743,8 @@ function drawScore(
   const startLine = (): number => {
     let digits = 0
     if (actualMeasureNum > 0) {
-      svgElements.push(`<text x="${currentX}" y="${currentY - 30}" font-family="${FONT_FAMILY}" font-size="10" font-style="italic" fill="${svgColor}">${actualMeasureNum}</text>`)
+      const stays = (headroom[line]?.down ?? 0) - (headroom[line]?.number ?? 0)
+      svgElements.push(`<text x="${currentX}" y="${currentY - stays - NUMBER_REACH}" font-family="${FONT_FAMILY}" font-size="10" font-style="italic" fill="${svgColor}">${actualMeasureNum}</text>`)
       digits = String(actualMeasureNum).length
     }
     renderBarline(svgElements, currentX, currentY, svgColor, false)
@@ -748,6 +805,10 @@ function drawScore(
     // Right of the measure number and of a volta's "N." label: where a sign or an arc may begin
     const labelEnd = measureStartX + labelShift + (voltaHead ? 6 * String(measureArr._volta).length + 8 : 0)
     // Slurs, and tie arcs lifted over octave dots, are as high as those labels; a plain tie arc passes below
+    if (voltaHead) {
+      const x1 = measureStartX + labelShift + 4
+      voltaLabels.push({ x1, x2: x1 + 6 * String(measureArr._volta).length + 3 })
+    }
     const clearLabels = (arc: OpenArc) => {
       if (arc === tie && tie.lift === 0) return
       arc.x = Math.max(arc.x, labelEnd)
@@ -841,7 +902,7 @@ function drawScore(
       // <slur stop/><slur start/>). Starting first overwrote the open arc's
       // origin, so the first arc was lost and the second one drawn from nowhere.
       if (slur.stop === note) {
-        above.push(renderSlurArc(svgElements, slur, currentX + numXOffset + 12, svgColor))
+        above.push(clearOfLabels(renderSlurArc(svgElements, slur, currentX + numXOffset + 12, svgColor)))
         slur.stop = null
       }
       const pairedStop = slurEnds.get(note)
@@ -855,7 +916,7 @@ function drawScore(
 
       // A short tie arc closes the same way (stop before start: in a chain 5/ 5/ 5/ the middle note does both)
       if (tie.stop === note) {
-        above.push(renderTieArc(svgElements, tie, currentX + numXOffset + TIE_END_DX, svgColor))
+        above.push(clearOfLabels(renderTieArc(svgElements, tie, currentX + numXOffset + TIE_END_DX, svgColor)))
         tie.stop = null
       }
       const tieTo = tieEnds.get(note)
@@ -881,6 +942,7 @@ function drawScore(
 
       renderBeamingUnderlines(svgElements, measureArr, j, currentX, noteWidth, naturalWidth, currentY, cumulative, beamGroup, svgColor)
       above.push(...aboveOfNote(note, currentX, numXOffset, isRedrawn))
+      if (numberDigits > 0) lack('fermata', fermataUnderNumber(note, currentX, numXOffset, startX + 6 * numberDigits))
 
       currentX += noteWidth
 
@@ -911,7 +973,7 @@ function drawScore(
 
     if (measureArr._volta !== undefined) {
       // A volta line stays where it was: on a moved line it is that much higher, over the sign
-      renderVoltaBracket(svgElements, measureStartX, currentX, currentY - (headroom[line] ?? 0), measureArr._volta, voltaHead, svgColor, labelShift)
+      renderVoltaBracket(svgElements, measureStartX, currentX, currentY - (headroom[line]?.down ?? 0), measureArr._volta, voltaHead, svgColor, labelShift)
     }
     prevVoltaNum = measureArr._volta ?? null
 
@@ -928,7 +990,7 @@ function drawScore(
         const ceiling = measureArr._volta !== undefined || underHeader ? SIGN_TOP_LOW
           : hairpinAbove ? SIGN_TOP_HAIRPIN : SIGN_TOP
         const rise = signRise(above, x)
-        lacking[line] = Math.max(lacking[line] ?? 0, rise + SIGN_SIZE - ceiling)
+        lack('sign', rise + SIGN_SIZE - ceiling)
         renderSign(svgElements, kind, x, currentY - rise, svgColor)
       } else {
         // The marks the music leaves from, and any other words, stay at the bar's end

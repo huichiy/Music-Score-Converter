@@ -4,14 +4,18 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Decisions:
 - Use the headroom ticket 01 added: the line's notes move down by what is lacking, while the volta line and the measure number stay where they are. No second mechanism.
 - A line without either collision keeps its SVG byte for byte.
 
-- [ ] Renderer tests for both, plus both together on the first line under the header
-- [ ] Random scores: passing arcs that cross a volta label go from 129 in 6000 to 0
-- [ ] Looked at in a browser, light, dark and PNG export
-- [ ] `docs/agents/renderer.md` is up to date
-- [ ] `npm run test` and `npm run build` pass
+- [x] Renderer tests for both, plus both together on the first line under the header
+- [x] Random scores: passing arcs that cross a volta label go from 129 in 6000 to 0
+- [x] Looked at in a browser, light, dark and PNG export
+- [x] `docs/agents/renderer.md` is up to date
+- [x] `npm run test` and `npm run build` pass
+
+## Comments
+
+- 2026-12-23: resolved with the headroom of ticket 01 (renderer.md, Headroom). 6000 random scores: arcs crossing a label above a line 129 before, 0 after; 36 fermata-on-number hits, 0 after; only colliding scores differ, in y only. The measure number stays for these two cases; on a sign line it still moves with the sign's share, as before. Seen in Chrome: light, dark, PNG export.
