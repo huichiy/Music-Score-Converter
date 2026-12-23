@@ -113,6 +113,8 @@ const STACK_FOOT = 17 // the digit reaches about 13
 const STACK_GAP = 1.5
 // Before marks start this far into the slot: at a bar's start they would stand on the barline
 const BEFORE_GAP = 2.5
+// Between the two thin lines of a double barline
+const DOUBLE_BAR_GAP = 4
 // A repeat end's dots and lines stand inside its bar's last slot: after marks keep left of them
 const REPEAT_END_KEEP = 10
 // A slur, tie arc or tuplet bracket over a note with ornaments goes this far above the highest one
@@ -141,7 +143,7 @@ export function isCollapsibleRest(m: Measure): boolean {
   if (!isWholeRestMeasure(m)) return false
   const a = m as MeasureArray
   return a._volta === undefined && !a._timeSig && !a._key
-    && !a._repeatStart && !a._repeatEnd && !a._dynamic && !a._wedge && !a._directions?.length
+    && !a._repeatStart && !a._repeatEnd && !a._doubleBar && !a._dynamic && !a._wedge && !a._directions?.length
     && !a[0].ornaments?.length
 }
 
@@ -1035,14 +1037,25 @@ function drawScore(
   // The meter in force at each bar, for the room of a whole rest's breath
   let widthMeter = parseMeter(timeStr)
   const roomWidth = (rooms: Room[]) => rooms.reduce((sum, r) => sum + r.lead + r.tail, 0)
-  const itemWidth = (m: Measure): ItemWidth => {
+  // A double line at the end of measures[i] (never the last bar, and a repeat end has its own sign).
+  // `repeatTakesIt`: the next bar's repeat sign, with no label between, replaces it on the same line
+  const hasDoubleBar = (i: number) => {
+    const m = measures[i]
+    return i < measures.length - 1 && !!(m as MeasureArray)._doubleBar && !(m as MeasureArray)._repeatEnd
+  }
+  const repeatTakesIt = (i: number) => {
+    const next = measures[i + 1] as MeasureArray | undefined
+    return !!next?._repeatStart && !next._key && !next._timeSig
+  }
+  const doubleWidthOf = (i: number) => hasDoubleBar(i) && !repeatTakesIt(i) ? DOUBLE_BAR_GAP : 0
+  const itemWidth = (m: Measure, i: number): ItemWidth => {
     if (!Array.isArray(m)) {
-      return { flex: Math.min(RENDER_CONFIG.multiRestMaxWidth, maxWidth * 0.4), fixed: 0 }
+      return { flex: Math.min(RENDER_CONFIG.multiRestMaxWidth, maxWidth * 0.4), fixed: doubleWidthOf(i) }
     }
     if (m._timeSig) widthMeter = parseMeter(m._timeSig)
     return {
       flex: m.reduce((sum, note) => sum + noteWidthOf(note), 0),
-      fixed: timeSigWidthOf(m._timeSig) + (m._key ? keySigWidth : 0)
+      fixed: doubleWidthOf(i) + timeSigWidthOf(m._timeSig) + (m._key ? keySigWidth : 0)
         + (m._repeatStart ? RENDER_CONFIG.repeatSignWidth : 0) + roomWidth(roomsOf(m, widthMeter, ornamentsAt)),
     }
   }
@@ -1063,10 +1076,25 @@ function drawScore(
   let hairpinHere = false
   let hairpinAbove = false
 
+  // A double line that a repeat start replaces, kept until it is known whether that bar stays on
+  // the line: at a line's end it is drawn after all
+  let replaced: { x: number; y: number } | null = null
+  const secondLine = (x: number, y: number) => {
+    renderBarline(svgElements, x, y, svgColor, false)
+    if (x > maxTotalWidth) maxTotalWidth = x
+  }
+  // What closes measures[i] after its barline at currentX, when that is not the final one
+  const closeDouble = (i: number) => {
+    if (!hasDoubleBar(i)) return
+    if (repeatTakesIt(i)) replaced = { x: currentX, y: currentY }
+    else secondLine(currentX += DOUBLE_BAR_GAP, currentY)
+  }
+
   // Start a new line. An open slur or tie arc is closed at the line's end and picks up again after
   // the measure number (startX + 22 — from startX it ran straight through it). Both the measure and
   // the multi-rest branch wrap through here.
   const wrapLine = () => {
+    if (replaced) secondLine(replaced.x + DOUBLE_BAR_GAP, replaced.y)
     if (slur.stop) clearOfLabels(renderSlurArc(svgElements, slur, currentX, svgColor))
     if (tie.stop) clearOfLabels(renderTieArc(svgElements, tie, currentX, svgColor))
     voltaLabels = []
@@ -1110,7 +1138,8 @@ function drawScore(
       const N = blockLengthOf(measure)
       const blockW = Math.min(RENDER_CONFIG.multiRestMaxWidth, maxWidth * 0.4)
       origIdx += N
-      if (plan ? plan.lineStart[i] && i > 0 : currentX + blockW > maxWidth && currentX > startX) wrapLine()
+      if (plan ? plan.lineStart[i] && i > 0 : currentX + blockW + doubleWidthOf(i) > maxWidth && currentX > startX) wrapLine()
+      replaced = null
       if (currentX === startX) startLine()
       // Same data-rest-m group as a single whole rest, keyed by the block's first measure
       svgElements.push(`<g class="jn-rest-group" data-rest-m="${restIdx[i]}">`)
@@ -1122,6 +1151,7 @@ function drawScore(
         if (currentX + 4 > maxTotalWidth) maxTotalWidth = currentX + 4
       } else {
         renderBarline(svgElements, currentX, currentY, svgColor, false)
+        closeDouble(i)
       }
       if (currentX > maxTotalWidth) maxTotalWidth = currentX
       actualMeasureNum += N
@@ -1141,9 +1171,10 @@ function drawScore(
     measureWidth += timeSigWidthOf(measureArr._timeSig)
     if (measureArr._key) measureWidth += keySigWidth
     const rooms = roomsOf(measureArr, meter, ornamentsAt)
-    measureWidth += roomWidth(rooms)
+    measureWidth += roomWidth(rooms) + doubleWidthOf(i)
 
     if (plan ? plan.lineStart[i] && i > 0 : currentX + measureWidth > maxWidth && currentX > startX) wrapLine()
+    replaced = null
 
     const numberDigits = currentX === startX ? startLine() : 0
     // What a volta label, a tuplet bracket, a sign or an arc at a line start must clear: the measure
@@ -1364,6 +1395,7 @@ function drawScore(
       if (currentX + 4 > maxTotalWidth) maxTotalWidth = currentX + 4
     } else if (!measureArr._repeatEnd) {
       renderBarline(svgElements, currentX, currentY, svgColor, false)
+      closeDouble(i)
     }
 
     if (measureArr._repeatEnd) {

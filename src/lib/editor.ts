@@ -415,8 +415,20 @@ export function serializeToText(
   // A block of rests carries no hairpin. One still open before it is closed right here: read
   // back inside an open hairpin, `[N]` would come out as N rests each drawn with it
   const writeRestBlock = (n: number) => {
-    body += prevWedge ? `| ! [${n}] ` : `| [${n}] `
+    body += barStart() + (prevWedge ? `! [${n}] ` : `[${n}] `)
     prevWedge = null
+  }
+
+  // A bare `||` just written is also the barline the next bar starts after
+  let afterDouble = false
+  const barStart = () => {
+    const start = afterDouble ? '' : '| '
+    afterDouble = false
+    return start
+  }
+  const endDouble = () => {
+    body += '|| '
+    afterDouble = true
   }
 
   for (let mi = 0; mi < measures.length; mi++) {
@@ -427,6 +439,7 @@ export function serializeToText(
 
     if (!Array.isArray(measure) && (measure as { _multiRest?: number })._multiRest !== undefined) {
       writeRestBlock((measure as { _multiRest: number })._multiRest)
+      if ((measure as { _doubleBar?: true })._doubleBar && mi < measures.length - 1) endDouble()
       continue
     }
 
@@ -444,7 +457,8 @@ export function serializeToText(
     }
 
     const m = measure as MeasureArray
-    body += m._repeatStart ? '|: ' : '| '
+    if (m._repeatStart) { body += '|: '; afterDouble = false }
+    else body += barStart()
 
     // v3 measure-head markers, fixed order: {N} → 1=X → @N/M → &dyn → wedge
     // (`1=X` is the mid-piece key change `_key`; never on the first measure, the
@@ -530,11 +544,16 @@ export function serializeToText(
     }
 
     // Several tags are written glued (`||&tocoda&ds`): spaced, the second would belong to the next bar
-    const tag = (m._directions ?? []).map(directionToTag).join('')
+    const tags = (m._directions ?? []).map(directionToTag).filter(Boolean)
+    const tag = tags.join('')
     const isLast = mi === measures.length - 1
 
     if (m._repeatEnd) {
       body += tag ? `:|${tag} ` : ':| '
+    } else if (m._doubleBar && !isLast) {
+      // Glued to `||` a tag means a single line, so here the tags stand inside the bar
+      body += tags.map((t) => `${t} `).join('')
+      endDouble()
     } else if (tag) {
       body += `||${tag} `
     } else if (isLast) {
@@ -713,6 +732,9 @@ function directionTagEnd(text: string, from: number): number {
     end += m[0].length
   }
 }
+// The signs the music leaves from. Written after a bare `||` or a `:|` they are the bar before's;
+// Segno and Coda, which it jumps to, are the next bar's
+const END_DIRECTIONS = new Set(['D.S.', 'D.C.', 'Fine', 'To Coda'])
 // The directions of a barline token's glued tags
 const directionsOfTags = (tags: string): string[] => tags.split('&').map(directionOfTag).filter((d): d is string => !!d)
 
@@ -733,6 +755,8 @@ export function keepTrailingTag(body: string): string {
     // `||&fine` / `:|&tocoda&ds` already is the barline form
     const glued = bar !== '|' && gap === '' ? directionsOfTags(tags.split(/\s/)[0]).length : 0
     if (directions.length === glued) return all
+    // After a bare `||` an end sign is the bar before's already, and gluing it would make the line single
+    if (bar === '||' && glued === 0 && !gap.includes('|') && words.every(w => END_DIRECTIONS.has(directionOfTag(w.slice(1)) ?? ''))) return all
     const close = bar === ':|' ? ':|' : '||'
     return [close + directions.join(''), ...words.filter(w => !isDirection(w)), after].filter(Boolean).join(' ')
   })
@@ -881,7 +905,10 @@ function wholeRestMeasure(): MeasureArray {
 type Close = { repeat?: boolean; directions?: string[] }
 
 function applyClose(m: MeasureArray, close?: Close) {
-  if (close?.repeat) m._repeatEnd = true
+  if (close?.repeat) {
+    m._repeatEnd = true
+    delete m._doubleBar // the repeat sign stands where the double line would
+  }
   if (close?.directions) m._directions = addDirections(m._directions, close.directions)
 }
 
@@ -969,6 +996,7 @@ export function parseFromText(
     const tail = wholeRestMeasure()
     applyClose(tail, close)
     measures.push(tail)
+    if (last._doubleBar && !close.repeat) tail._doubleBar = true
     if (last._lineBreak) (measures[at] as MeasureArray)._lineBreak = true
   }
 
@@ -1176,11 +1204,16 @@ export function parseFromText(
 
   // True when the token before this one was a `[N]` rest block
   let afterRest = false
+  // True from a bare `||` or a `:|` over the direction tags that follow it: the signs the music
+  // leaves from (END_DIRECTIONS) still go on the bar that barline closed
+  let afterEnd = false
 
   for (let ti = 0; ti < tokens.length; ti++) {
     const { tok, start, end } = tokens[ti]
-    const prevWasRestBlock = afterRest
+    const prevWasRestBlock: boolean = afterRest
     afterRest = false
+    const followsEnd: boolean = afterEnd
+    afterEnd = false
     // A blank line inside a bar (it has notes, and this is no barline) does nothing
     const insideBar = !!current?.length && !/^:?\|/.test(tok)
     if (ti > 0 && !insideBar && BLANK_LINE_RE.test(text.slice(tokens[ti - 1].end, start))) pendingBreak = true
@@ -1196,10 +1229,15 @@ export function parseFromText(
     }
     if (tok === ':|' || tok.startsWith(':|&')) {
       flushMeasure({ repeat: true, directions: directionsOfTags(tok.slice(2)) }, prevWasRestBlock)
+      // With no bar before it there is nothing for a later sign to go back to
+      afterEnd = tok === ':|' && measures.length > 0
       continue
     }
     if (tok === '||') {
       flushMeasure()
+      const last = measures[measures.length - 1]
+      if (last && !(Array.isArray(last) && last._repeatEnd)) last._doubleBar = true
+      afterEnd = !!last
       continue
     }
     if (tok.startsWith('||&')) {
@@ -1367,9 +1405,10 @@ export function parseFromText(
       // closes the block's last bar, as `[4] ||&ds` does
       const direction = directionOfTag(tok.slice(1))
       if (direction) {
-        if (prevWasRestBlock) {
+        afterEnd = followsEnd
+        if (prevWasRestBlock || (followsEnd && END_DIRECTIONS.has(direction))) {
           closeLast({ directions: [direction] }, true)
-          afterRest = true
+          afterRest = prevWasRestBlock
         } else {
           if (!current) current = freshMeasure()
           current._directions = addDirections(current._directions, [direction])
@@ -1463,8 +1502,9 @@ export function parseFromText(
   // A direction tag typed after the last note's barline belongs to the last bar
   else if (current?._directions?.length) closeLast({ directions: current._directions }, true)
 
-  // The first bar starts the first line anyway
+  // The first bar starts the first line anyway, and the last ends with the final barline
   if (measures[0]) delete (measures[0] as MeasureArray)._lineBreak
+  if (measures.length) delete (measures[measures.length - 1] as MeasureArray)._doubleBar
 
   // Key changes: `_key` means "the key changes HERE" (CLAUDE.md), so a `1=X` on the first
   // measure is the opening key (the header's job), and one repeating the key already in

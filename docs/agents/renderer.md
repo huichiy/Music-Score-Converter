@@ -33,7 +33,7 @@ Strict check `isWholeRestMeasure()` (renderer.ts): `measure.length === 1 && meas
 - A lone whole rest shares the closing code with every other measure (barline, repeat sign, volta, direction, dynamic, hairpin); an early `continue` there drops them. It has no `data-m` and does **not** advance `origIdx`; its `0`s sit in `<g class="jn-rest-group" data-rest-m="…">`
 
 ### Multi-measure rest collapsing
-`collapseRestRuns()` in `src/lib/renderer.ts` — collapses 2+ consecutive whole-measure rests into `{ _multiRest: N }` bracket block. The predicate is the exported `isCollapsibleRest()`: the strict check above **minus any marked rest** — an ornament on the rest note, `_volta`, `_timeSig`, `_key`, `_repeatStart`, `_repeatEnd`, `_dynamic`, `_wedge`, `_directions` (the marking would vanish inside a `[N]` block). `editor.ts` (`computeOrigIdxMap`, `serializeToText`'s `[N]` auto-collapse) **imports** this predicate *(Architecture Rules: one copy)*.
+`collapseRestRuns()` in `src/lib/renderer.ts` — collapses 2+ consecutive whole-measure rests into `{ _multiRest: N }` bracket block. The predicate is the exported `isCollapsibleRest()`: the strict check above **minus any marked rest** — an ornament on the rest note, `_volta`, `_timeSig`, `_key`, `_repeatStart`, `_repeatEnd`, `_dynamic`, `_wedge`, `_directions`, `_doubleBar` (the marking would vanish inside a `[N]` block). `editor.ts` (`computeOrigIdxMap`, `serializeToText`'s `[N]` auto-collapse) **imports** this predicate *(Architecture Rules: one copy)*.
 
 A `{ _multiRest: N }` whose N is below 1 or not a number is a block of no length: `blockLengthOf()` reads it as 0 (renderer and `computeOrigIdxMap` share it) and the renderer drops it before line planning, so it costs no width, slot or line break.
 
@@ -71,6 +71,9 @@ Pre-compute cumulative beat positions per measure. Only connect beaming underlin
 ### Repeat signs
 - `_repeatStart`: thick + thin line + two dots, advances `currentX` by 12px (so `measureStartX` is captured before it, *Architecture Rules*).
 - `_repeatEnd`: two dots + thin + thick line, drawn after notes, in place of the normal barline *(Architecture Rules)*.
+
+### Double barline
+`_doubleBar` (never drawn on the last bar or beside `_repeatEnd`): the bar's normal barline, then a second thin line `DOUBLE_BAR_GAP` (4) to the right, where the next bar starts; its width is fixed, not stretched (`doubleWidthOf`). Both stand before the next bar's `1=X` / time-signature label. When the next bar starts with a repeat sign and no label, that sign replaces the pair: nothing is reserved, and the second line is drawn only if the next bar wraps (`replaced`, drawn by `wrapLine`), 4px past the line's end like the final barline.
 
 ### Header and tempo
 All three header lines sit above the first measure number: title y=30, `Key: 1=X   Time: N/M` y=54, `Tempo: ${tempoStr}` y=71 (only when a tempo exists). `paddingTop` is `100` with a tempo, `80` without, and the first staff baseline is `paddingTop + 20` = y 120 / 100; its measure number sits at baseline − 30 (90 / 70), so both lines clear it. Unicode music symbols (♩) not supported by Inter font — use plain text.

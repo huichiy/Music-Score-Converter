@@ -236,6 +236,12 @@ function generateScore(seed: number): Generated {
   const lines = mulberry32(seed ^ 0x51c0de)
   for (let i = 1; i < measures.length; i++) if (lines() < 0.12) (measures[i] as MeasureArray)._lineBreak = true
 
+  // Bars and blocks that end with a double line (a repeat end has its own sign). A PRNG of its own
+  const twoLines = mulberry32(seed ^ 0xd0b1e)
+  for (let i = 0; i + 1 < measures.length; i++) {
+    if (twoLines() < 0.12 && !(measures[i] as MeasureArray)._repeatEnd) (measures[i] as MeasureArray)._doubleBar = true
+  }
+
   // Two silent bars side by side are written [2], which reads back as one block: the generator
   // writes them as the block straight away, so both sides count the same measures
   for (let i = 0; i + 1 < measures.length; i++) {
@@ -335,6 +341,9 @@ const markings = (ms: Measure[]) => ms.map((m) => {
 // The bars and blocks that start a new line
 const lineBreaks = (ms: Measure[]) => ms.flatMap((m, i) => ((m as MeasureArray)._lineBreak ? [i] : []))
 
+// The bars and blocks that end with a double line
+const doubleBars = (ms: Measure[]) => ms.flatMap((m, i) => ((m as MeasureArray)._doubleBar ? [i] : []))
+
 // Every ornament with the bar and the beat its note starts at
 const ornaments = (ms: Measure[]) => ms.flatMap((m, mi) => {
   if (!Array.isArray(m)) return []
@@ -371,6 +380,7 @@ function roundTripDiffs(score: Generated): { text: string; diffs: string[] } {
     same(`markings${after}`, markings(back.measures), markings(score.measures))
     same(`ornaments${after}`, ornaments(back.measures), ornaments(score.measures))
     same(`line breaks${after}`, lineBreaks(back.measures), lineBreaks(score.measures))
+    same(`double barlines${after}`, doubleBars(back.measures), doubleBars(score.measures))
     if (diffs.length > 0) break
     const again = write(back)
     if (again === written) break

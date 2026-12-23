@@ -109,7 +109,7 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
     label: '小节线',
     items: [
       ['|', '普通'],
-      ['||', '双竖线'],
+      ['||', '双竖线（最后一小节后是终止线）'],
       ['空一行', '两个小节之间空一行，谱面换行'],
       ['|:', '反复开始'],
       [':|', '反复结束'],
@@ -122,6 +122,8 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
       [':|&fine', '反复结束 + Fine（dc / ds / segno / coda / tocoda 同理）'],
       ['||&tocoda&ds', '一个小节几个记号：连写'],
       ['&segno', '也可以直接写在小节里（fine / dc / ds / coda / tocoda 同理）'],
+      ['&ds ||', '记号写在双线前：记号 + 双线（紧贴的 ||&ds 是单线）'],
+      ['|| &ds', '|| 或 :| 后空格 / 换行：fine dc ds tocoda 归前一小节，segno coda 归后一小节'],
     ],
   },
   {

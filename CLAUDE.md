@@ -53,7 +53,7 @@ Music-Score-Converter/
 │   ├── test-audit2-app.ts           — audit 2: `scoreFile.ts` (friendly errors, titles, part key fallback, transpose options), score-fidelity acceptance (tests/fidelity_* → text editor → 应用: measures, SVG, playback unchanged)
 │   ├── test-ornaments.ts            — dizi ornaments: the list, Route B brackets, held notes, rests / X, `editedNote`, the drawing read back out of the SVG
 │   ├── test-audit2-ocr.ts           — audit 2: model ids, request bodies, error wording, timeout, Worker cap, merge/normalize, prompts (no network)
-│   ├── test-line-breaks.ts          — a blank line starts a new line: Route B read / write, rest runs, the section layout read back out of the SVG, OCR blank lines
+│   ├── test-line-breaks.ts          — a blank line starts a new line, a bare `||` draws a double line: Route B read / write, signs after a barline, rest runs, the drawing read back out of the SVG, imports, OCR blank lines
 │   └── test-roundtrip-property.ts   — property test: 2000 seeded random scores through serializeToText → parseFromText keep measure count, bar lengths, expandRepeats order, playback events, markings and text (`ROUNDTRIP_SCORES=200000` for a deep check; a failure prints its replay seed)
 ├── scripts/screenshots.mjs          — README screenshot capture (Playwright, dev server on :7790)
 ├── worker/                          — Optional Cloudflare Worker (OCR proxy)
@@ -151,6 +151,7 @@ measure._volta: number | undefined    // 跳房子 ending number; Route B `{N}`
 measure._timeSig: string | undefined  // temp time signature from this measure on, e.g. '3/4'; Route B `@N/M`
 measure._key: string | undefined      // mid-piece key change: degrees from this measure on are relative to this key, e.g. 'D'. Route B: `1=D` at the start of a measure
 measure._lineBreak: true | undefined   // first bar of a new line (a blank line in Route B); on a MultiRestBlock too; never on measure 0
+measure._doubleBar: true | undefined    // ends with a thin double line (a bare `||` in Route B, MusicXML light-light, ABC ||); on a MultiRestBlock too; never on the last bar
 measure._pickup: boolean | undefined  // 弱起: an incomplete first measure
 ```
 

@@ -1058,12 +1058,14 @@ describe('Direction tags work anywhere in a bar', () => {
   assertEq('…with a closing barline behind it', shape(ms('| 1 2 3 4 | &fine ||')), ['1234 &Fine'])
   assertEq('before a repeat end with no notes', shape(ms('| 1 2 3 4 | &fine :|')), ['1234 :| &Fine'])
   assertEq('at the start of a line it waits for its notes', shape(ms('| 1 | &segno\n| 2 |')), ['1 pickup', '2 &Segno'])
-  // Between two bars: glued to the barline it is the bar before, after a space or newline the bar after
+  // Between two bars: glued to the barline it is the bar before, after a space or newline after a plain
+  // `|` the bar after (after a bare `||` or a `:|` an end sign is the bar before: test-line-breaks.ts)
   assertEq('glued to the barline: the bar before', shape(ms('| 1 2 3 4 ||&ds 5 6 7 1 |')), ['1234 &D.S.', '5671'])
-  for (const t of ['| 1 2 3 4 || &ds 5 6 7 1 |', '| 1 2 3 4 |\n&ds\n5 6 7 1 |', '| 1 2 3 4 |\n&ds\n| 5 6 7 1 |']) {
+  assertEq('after `||` and a space: the bar before', shape(ms('| 1 2 3 4 || &ds 5 6 7 1 |')), ['1234 &D.S.', '5671'])
+  for (const t of ['| 1 2 3 4 |\n&ds\n5 6 7 1 |', '| 1 2 3 4 |\n&ds\n| 5 6 7 1 |']) {
     assertEq(`${JSON.stringify(t)}: the bar after`, shape(ms(t)), ['1234', '5671 &D.S.'])
   }
-  assertEq('after a repeat end and a space: the bar after', shape(ms('| 1 2 3 4 :| &ds 5 6 7 1 |')), ['1234 :|', '5671 &D.S.'])
+  assertEq('after a repeat end and a space: the bar before', shape(ms('| 1 2 3 4 :| &ds 5 6 7 1 |')), ['1234 :| &D.S.', '5671'])
   assertEq('after [N] and a barline: the bar after', shape(ms('| [4] | &segno 5 6 7 1 |')), ['[4]', '5671 &Segno'])
   assertEq('before [N]: the first bar', shape(ms('| &segno [4] |')), ['0 &Segno', '[3]'])
   assertEq('…with a volta, still only the first', shape(ms('| {1} &segno [2] |')), ['0 &Segno {1}', '0 {1}'])

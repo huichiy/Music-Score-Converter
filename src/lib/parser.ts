@@ -491,6 +491,7 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
 
     let repeatStart = false
     let repeatEnd = false
+    let doubleBar = false
     let endingStart: number | null = null
     let endingCloses = false
     const barlineNodes = measures[i].getElementsByTagName('barline')
@@ -501,6 +502,8 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
         if (dir === 'forward') repeatStart = true
         if (dir === 'backward') repeatEnd = true
       }
+      const style = barlineNodes[b].getElementsByTagName('bar-style')[0]?.textContent?.trim()
+      if (style === 'light-light' && (barlineNodes[b].getAttribute('location') ?? 'right') === 'right') doubleBar = true
       const endingNode = barlineNodes[b].getElementsByTagName('ending')[0]
       if (endingNode) {
         const type = endingNode.getAttribute('type')
@@ -784,6 +787,7 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
 
     measureNotes._repeatStart = repeatStart
     measureNotes._repeatEnd = repeatEnd
+    if (doubleBar && !repeatEnd) measureNotes._doubleBar = true
 
     // Volta: a start opens the ending; the measure carrying stop/discontinue is
     // still part of it, so assign first and clear the cursor afterwards.
@@ -932,6 +936,9 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
     if (jianpuMeasures.length === 0 && (measures[i].getAttribute('implicit') === 'yes' || measures[i].getAttribute('number') === '0')) measureNotes._pickup = true
     jianpuMeasures.push(measureNotes)
   }
+
+  // The last bar ends with the final barline
+  delete jianpuMeasures[jianpuMeasures.length - 1]?._doubleBar
 
   // A slur that never closed would trail an arc across the rest of the piece
   for (const arc of arcs) if (!arc.stopped && !arc.dead) arc.note.slurStart = false
