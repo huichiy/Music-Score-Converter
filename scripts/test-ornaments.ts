@@ -178,9 +178,19 @@ function boxOf(el: string): Box | null {
     return b(cx - r, cx + r, cy - r, cy + r)
   }
   if (tag === 'path') {
-    // Control points included: a little larger than the ink
-    const n = attr(el, 'd')!.match(/-?\d+(\.\d+)?/g)!.map(Number)
-    const xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2 === 1)
+    // Points on each curve, not its control points: those lie well outside the ink
+    const xs: number[] = [], ys: number[] = []
+    for (const [, cmd, args] of attr(el, 'd')!.matchAll(/([MLQC])([^MLQC]*)/g)) {
+      const n = args.match(/-?\d+(\.\d+)?/g)!.map(Number)
+      const from = [xs[xs.length - 1], ys[ys.length - 1]]
+      for (let i = 0; i < n.length; i += cmd === 'Q' ? 4 : 2) {
+        if (cmd !== 'Q') { xs.push(n[i]); ys.push(n[i + 1]); continue }
+        for (let t = 0.125; t <= 1; t += 0.125) {
+          const at = (k: number) => (1 - t) ** 2 * from[k] + 2 * t * (1 - t) * n[i + k] + t * t * n[i + 2 + k]
+          xs.push(at(0)); ys.push(at(1))
+        }
+      }
+    }
     return b(Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys))
   }
   if (tag === 'text') {
@@ -220,6 +230,8 @@ function clashes(svg: string): string[] {
   })
   return out
 }
+/** Where the barlines stand, on a score of one line (its first one is drawn twice) */
+const barlines = (svg: string) => [...new Set(boxes(without(svg)).filter((b) => b.tag === 'line' && b.x1 === b.x2).map((b) => b.x1))]
 const noteTexts = (svg: string) => boxes(svg).filter((b) => b.s.includes('class="jn-note"'))
 const draw = (body: string, width = 800, perLine = 0, time = '4/4') => {
   const p = parseFromText(body)
@@ -255,9 +267,10 @@ describe('drawing: stacks', () => {
   assertEq('nothing touches', clashes(svg), [])
   const marks = boxes(without(svg)).filter((b) => (b.tag === 'circle' && b.s.includes('r="1.5"')) || b.s.includes('&gt;'))
   assertEq('above the octave dots and the accent', [marks.length, o[0].y2 <= Math.min(...marks.map((b) => b.y1))], [3, true])
-  for (const body of ['| 1\'\'[tr][fermata] 2 3 4 ||', '| #1[tr][^] 2 3 4 ||', '| 1[2\'\'][tr][上滑] 2 3 4 ||', '| #5:3[下历][又][v] 2 3 4 ||']) {
+  for (const body of ['| 1\'\'[tr][$] 2 3 4 ||', '| #1[tr][^] 2 3 4 ||', '| 1[2\'\'][tr][上滑] 2 3 4 ||', '| #5:3[下历][又][v] 2 3 4 ||']) {
     assertEq(`${body}: clear`, clashes(draw(body)), [])
   }
+  assertEq('the fermata above is one', /<path[^>]*>\n?\s*<circle[^>]*r="1.2"/.test(draw(`| 1''[tr][$] 2 3 4 ||`)), true)
 })
 
 describe('drawing: a line makes room', () => {
@@ -301,6 +314,10 @@ describe('drawing: before and after marks take their own room', () => {
     const moved = x(svg).map((v, i) => v - x(plain)[i])
     assertEq(`${id}: only the note's own room`, [moved[0], new Set(moved.slice(2).map((v) => v.toFixed(3))).size], [0, 1])
   }
+  for (const [id, text] of TABLE.filter(([id]) => BEFORE.includes(id))) {
+    const svg = draw(`| 1 2 3 4 | 1[${text}] 2 3 4 ||`)
+    assertEq(`${id}: at a bar's start it stands clear of the barline`, orns(svg)[0].x1 - barlines(svg)[1] >= 2, true)
+  }
   assertEq('a quarter note has the room already', x(draw('| 1[v] 2[赠] 3 4 ||')), x(draw('| 1 2 3 4 ||')))
   assertEq('an above mark takes no width', x(draw('| 1//[tr] 2//[TK] 3// 4// ||')), x(draw('| 1// 2// 3// 4// ||')))
   // A group's underline and bracket begin at its first note and end at its last: the room sits outside
@@ -308,10 +325,10 @@ describe('drawing: before and after marks take their own room', () => {
   const under = (b: Box) => b.y1 > num(noteTexts(draw('| 1 ||'))[0].s, 'y') - 1
   assertEq('a lone eighth\'s underline keeps its length', spans(draw('| 1/[上历] 2 3 ||'), under), spans(draw('| 1/ 2 3 ||'), under))
   assertEq('a tuplet bracket keeps its span', spans(draw('| 1 ~3 1[上滑] 2 3[v] ||'), (b) => !under(b)), spans(draw('| 1 ~3 1 2 3 ||'), (b) => !under(b)))
-  // 赠音 hangs on the note's end; the breath stands at the end of its slot
+  // 赠音 hangs on the note's end; the breath stands after it
   const digitEnd = (svg: string) => num(noteTexts(svg)[0].s, 'x') + 10.8
   const tail = draw('| 1[赠][v] 2 3 4 ||')
-  assertEq('赠音 beside the digit, the breath at the slot\'s end', [orns(tail)[0].x1 - digitEnd(tail) < 2, noteTexts(tail)[1].x1 - orns(tail)[1].x2 < 4, clashes(tail)], [true, true, []])
+  assertEq('赠音 beside the digit, the breath after it', [orns(tail)[0].x1 - digitEnd(tail) < 2, orns(tail)[1].x1 >= orns(tail)[0].x2, clashes(tail)], [true, true, []])
   const held = draw('| 1---[赠] ||')
   const dashes = boxes(held).filter((b) => b.s.endsWith('>-</text>'))
   assertEq('赠音 after the last dash of a held note', [orns(held)[0].x1 >= num(dashes[2].s, 'x') + 8, clashes(held)], [true, []])
@@ -319,6 +336,57 @@ describe('drawing: before and after marks take their own room', () => {
   const zeros = boxes(rest).filter((b) => b.tag === 'text' && b.s.endsWith('>0</text>'))
   assertEq('a whole rest breathes after its last 0', [orns(rest).length, orns(rest)[0]?.x1 >= zeros[3].x2, clashes(rest)], [1, true, []])
   for (const t of ['6/8', '5/8', '3/16', '16/16', '12/8']) assertEq(`and in ${t}`, clashes(draw('| 0---[v] | 0--- ||', 800, 0, t)), [])
+})
+
+describe('drawing: 赠音 and 换气 come at the end of a held note', () => {
+  const y = (b: Box) => num(b.s, 'y')
+  /** Each ornament with the index of the note text it follows on its line (a held note's own dashes are not note texts) */
+  const after = (body: string, width = 800, perLine = 0) => {
+    const svg = draw(body, width, perLine)
+    const d = noteTexts(svg)
+    return [orns(svg).map((o) => `${o.id}@${d.reduce((at, b, i) => b.x1 < o.x1 && o.y1 > y(b) - 60 && o.y2 < y(b) + 5 ? i : at, -1)}`), clashes(svg)]
+  }
+  assertEq('over a barline', after('| 1--- | -[v] 2 3 4 ||'), [['breath@1'], []])
+  assertEq('over a line break', after('| 1--- | -[v] 2 3 4 ||', 800, 1), [['breath@1'], []])
+  assertEq('an arc over a barline', after('| 1 2 3 ( 5 | 5[赠] ) 2 3 4 ||'), [['zengyin@4'], []])
+  assertEq('a short tie', after('| ( 5/[v] 5/ ) 1 2 3 ||'), [['breath@1'], []])
+  assertEq('through several bars', after('| 1--- | ---- | --[赠][v] 2 3 ||'), [['zengyin@2', 'breath@2'], []])
+  assertEq('the other signs stay on the struck note', after('| 2 1[tr][上滑][v]- | - 2 3 4 ||'), [['trill@1', 'slideUp@0', 'breath@2'], []])
+  assertEq('a short last piece makes the room', after('| 1 2 3 ( 5 | 5//[赠][v] ) 2// 3/ 3 4 5 ||'), [['zengyin@4', 'breath@4'], []])
+  assertEq('before a repeat end', after('| 1--- | 2 3 4 5- | -[v] :| 1 ||'), [['breath@5'], []])
+  // A rest or a [N] block ends the hold, and a tie left behind it carries nothing
+  const n = (over: Partial<NoteObject>) => note({ degree: 5, ornaments: ['breath'], ...over })
+  const loose = (...bars: Measure[]) => orns(renderJianpuSVG(bars, 'C', '4/4', '', 800, '', false)).map((o) => o.x1 < 60)
+  assertEq('not over a rest', loose([n({}), n({ degree: 0, rest: true, ornaments: undefined }), n({ tie: true })] as MeasureArray), [true])
+  assertEq('not over a [N] block', loose([n({})] as MeasureArray, { _multiRest: 2 }, [n({ tie: true })] as MeasureArray), [true])
+})
+
+describe('drawing: the breath stands midway to the next digit or the barline', () => {
+  // `end` and `next` in px: where the last ink before the breath ends, where the next digit or line begins
+  const midway = (label: string, body: string, end: (svg: string) => number, next: (svg: string) => number, width = 800, perLine = 0) => {
+    const svg = draw(body, width, perLine)
+    const o = orns(svg).find((b) => b.id === 'breath')!
+    assertEq(label, [+((o.x1 + o.x2) / 2 - (end(svg) + next(svg)) / 2).toFixed(2), clashes(svg)], [0, []])
+  }
+  const x = (i: number) => (svg: string) => num(noteTexts(svg)[i].s, 'x')
+  const inkEnd = (i: number) => (svg: string) => x(i)(svg) + 10.8
+  const texts = (char: string) => (svg: string) => boxes(svg).filter((b) => b.s.endsWith(`>${char}</text>`)).map((b) => num(b.s, 'x'))
+  const barline = (k: number) => (svg: string) => barlines(svg)[k]
+  midway('a quarter', '| 1 2[v] 3 4 ||', inkEnd(1), x(2))
+  midway('on a stretched line', '| 1 2[v] 3 4 | 1 2 3 4 ||', inkEnd(1), x(2), 800, 2)
+  midway('before an accidental', '| 1 2[v] #3 4 ||', inkEnd(1), x(2))
+  midway('before a grace note', '| 1 2[v] #3[2] 4 ||', inkEnd(1), (svg) => num(boxes(svg).find((b) => b.s.includes('font-size="11"'))!.s, 'x'))
+  midway('before a slide', '| 1 2[v] 3[上滑] 4 ||', inkEnd(1), x(2))
+  midway('before a barline', '| 1 2 3 4[v] | 1 ||', inkEnd(3), barline(1))
+  midway('after a duration dot', '| 1 2.[v] 3/ 4 ||', (svg) => inkEnd(1)(svg) + 5, x(2))
+  midway('after a last dash', '| 1---[v] | 1 ||', (svg) => texts('-')(svg)[2] + 10.8, barline(1))
+  midway('after the last tie of a held note', '| 1--- | -[v] 2 3 4 ||', inkEnd(1), x(2))
+  midway('after a whole rest\'s last 0', '| 0---[v] | 1 ||', (svg) => texts('0')(svg)[3] + 10.8, barline(1))
+  midway('before the dots of a repeat end', '| 1 2 3 4[v] :| 1 ||', inkEnd(3), (svg) => Math.min(...boxes(svg).filter((b) => b.s.includes('r="2"')).map((b) => b.x1)))
+  // No room to stand midway: at least 1px to the digit before, and inside its own slot
+  const tight = draw('| 1// 2//[v] 3// 4// 1 2 3 ||')
+  const [o] = orns(tight)
+  assertEq('in a narrow slot it keeps clear of both', [o.x1 - inkEnd(1)(tight) >= 1 - 1e-6, x(2)(tight) - 2 - o.x2 >= 1 - 1e-6], [true, true])
 })
 
 console.log(`\nResults: ${pass} passed, ${fail} failed`)

@@ -111,6 +111,8 @@ const ORNAMENT_CHARS: Partial<Record<Ornament, string>> = {
 }
 const STACK_FOOT = 17 // the digit reaches about 13
 const STACK_GAP = 1.5
+// Before marks start this far into the slot: at a bar's start they would stand on the barline
+const BEFORE_GAP = 2.5
 // A repeat end's dots and lines stand inside its bar's last slot: after marks keep left of them
 const REPEAT_END_KEEP = 10
 // A slur, tie arc or tuplet bracket over a note with ornaments goes this far above the highest one
@@ -323,15 +325,17 @@ function renderArticulation(els: string[], cx: number, y: number, kind: string, 
   }
 }
 
+// Where a grace note's digit sits in its room
+const graceDigitOffset = (g: { accidental: string }) => g.accidental ? 7 : 3
+
 function renderGraceNote(els: string[], x: number, y: number, g: { degree: number; octave: number; accidental: string }, color: string): void {
   // Small grace note drawn inside the room graceRoomOf() reserved at the main note's left edge `x`.
   // It used to hang 10px LEFT of x, which on a bar's first note is the previous measure (or the margin).
   const gx = x
   const gy = y - 4
-  let offset = 3
+  const offset = graceDigitOffset(g)
   if (g.accidental) {
     els.push(`<text x="${gx + 1}" y="${gy - 5}" font-family="${FONT_FAMILY}" font-size="7" fill="${color}">${g.accidental}</text>`)
-    offset = 7
   }
   els.push(`<text x="${gx + offset}" y="${gy}" font-family="${FONT_FAMILY}" font-size="11" font-style="italic" fill="${color}">${g.degree}</text>`)
   // Octave dots for the grace note — one per octave (5px apart, the glyph is
@@ -398,6 +402,12 @@ function hasStackAccidental(note: NoteObject): boolean {
   return !!note.accidental || !!note.chordNotes?.some(cn => !!cn.accidental)
 }
 
+// Where the digit sits from the note's left edge: right of its grace room and accidental column
+const digitOffsetOf = (note: NoteObject) => graceRoomOf(note) + (hasStackAccidental(note) ? 10 : 2)
+
+// The first digit a note draws, its grace note's included
+const firstDigitOf = (note: NoteObject) => drawsGrace(note) ? graceDigitOffset(note.graceNote!) : digitOffsetOf(note)
+
 interface ChordRow { cn: ChordNote; y: number }
 
 // Where a note's chord rows go, as baseline offsets, and how far down the stack reaches.
@@ -429,8 +439,7 @@ function renderNote(
 ): number {
   const graceRoom = graceRoomOf(note)
   const colX = currentX + graceRoom
-  // Where the digit sits, relative to the note's left edge (grace room included)
-  const numXOffset = graceRoom + (hasStackAccidental(note) ? 10 : 2)
+  const numXOffset = digitOffsetOf(note)
   // A tie is a "-" unless it is shorter than a beat: then it is its digit again (`redrawn`)
   const dash = note.tie && !redrawn
   const displayStr = dash ? '-' : note.rest ? '0' : isUnpitched(note) ? 'X' : note.degree.toString()
@@ -482,7 +491,40 @@ function noteWidthOf(note: NoteObject): number {
     + (hasStackAccidental(note) ? ACCIDENTAL_ROOM : 0) + graceRoomOf(note)
 }
 
-const ornamentsOf = (note: NoteObject): Ornament[] => note.ornaments ? allowedOrnaments(note) ?? [] : []
+const isAfter = (id: Ornament) => ORNAMENT_INK[id].side === 'after'
+
+// The ornaments drawn at each note. They are stored on the struck note, but 赠音 and 换气 come at the
+// end of its sound: on a held note they stand at the last tie that continues it, in whatever bar.
+// A rest or a [N] block ends the hold
+function ornamentsByNote(measures: Measure[]): Map<NoteObject, Ornament[]> {
+  const at = new Map<NoteObject, Ornament[]>()
+  let ending: Ornament[] = []
+  let last: NoteObject | null = null
+  const release = () => {
+    if (last && ending.length > 0) at.set(last, [...(at.get(last) ?? []), ...ending])
+    ending = []
+    last = null
+  }
+  for (const m of measures) {
+    if (!Array.isArray(m)) { release(); continue }
+    for (const note of m as MeasureArray) {
+      if (note.tie && !note.rest) {
+        if (last) last = note
+        continue
+      }
+      release()
+      const ids = note.ornaments ? allowedOrnaments(note) ?? [] : []
+      const own = ids.filter(id => !isAfter(id))
+      if (own.length > 0) at.set(note, own)
+      ending = ids.filter(isAfter)
+      last = note
+      if (note.rest) release()
+    }
+  }
+  release()
+  return at
+}
+
 const sideWidth = (ids: Ornament[]) => ids.reduce((sum, id) => sum + ORNAMENT_INK[id].w + 1, 0)
 
 // The width a note's before and after marks add to its slot: `lead` in front of the note, `tail`
@@ -490,14 +532,13 @@ const sideWidth = (ids: Ornament[]) => ids.reduce((sum, id) => sum + ORNAMENT_IN
 // behind its last digit, dash or dot. `keep` is what a repeat end takes of the slot
 interface Room { lead: number; tail: number }
 
-function roomOf(note: NoteObject, keep: number): Room {
-  const ids = ornamentsOf(note)
-  const after = ids.filter(id => ORNAMENT_INK[id].side === 'after')
-  const lead = sideWidth(ids.filter(id => ORNAMENT_INK[id].side === 'before'))
+function roomOf(note: NoteObject, ids: Ornament[], keep: number): Room {
+  const after = ids.filter(isAfter)
+  const before = sideWidth(ids.filter(id => ORNAMENT_INK[id].side === 'before'))
+  const lead = before > 0 ? before + BEFORE_GAP - 1 : 0
   if (after.length === 0) return { lead, tail: 0 }
   const width = noteWidthOf(note)
-  const numXOffset = graceRoomOf(note) + (hasStackAccidental(note) ? 10 : 2)
-  return { lead, tail: Math.max(0, Math.ceil(sideWidth(after) + 1 + keep - (width - inkEndOf(note, numXOffset, width)))) }
+  return { lead, tail: Math.max(0, Math.ceil(sideWidth(after) + 1 + keep - (width - inkEndOf(note, digitOffsetOf(note), width)))) }
 }
 
 // Where a note's own ink ends, from its left edge: its last dash (a rest's 0), its duration dot or
@@ -515,10 +556,10 @@ function restRowEnd(meter: { beats: number; beatType: number }, width: number): 
 }
 
 // The rooms of a bar's notes, in note order. A whole-rest bar is its row of 0s: one entry
-function roomsOf(measure: MeasureArray, meter: { beats: number; beatType: number }): Room[] {
+function roomsOf(measure: MeasureArray, meter: { beats: number; beatType: number }, ornaments: Map<NoteObject, Ornament[]>): Room[] {
   const keepAt = (j: number) => measure._repeatEnd && j === measure.length - 1 ? REPEAT_END_KEEP : 0
-  if (!isWholeRestMeasure(measure)) return measure.map((note, j) => roomOf(note, keepAt(j)))
-  const after = ornamentsOf(measure[0])
+  if (!isWholeRestMeasure(measure)) return measure.map((note, j) => roomOf(note, ornaments.get(note) ?? [], keepAt(j)))
+  const after = ornaments.get(measure[0]) ?? []
   if (after.length === 0) return [{ lead: 0, tail: 0 }]
   const width = RENDER_CONFIG.noteWidths['whole']
   return [{ lead: 0, tail: Math.max(0, Math.ceil(sideWidth(after) + 1 + keepAt(0) - (width - restRowEnd(meter, width)))) }]
@@ -527,22 +568,24 @@ function roomsOf(measure: MeasureArray, meter: { beats: number; beatType: number
 // One ornament where it is drawn: across x1..x2, from `foot` to `top` above the baseline
 interface Placed extends Mark { id: Ornament }
 
-// A note's ornaments. `x` is the note's left edge, `inkEnd` where its ink ends (the 赠音 arc hangs on
-// that; the breath goes to the end of the slot), `slot` what it takes of the line with its rooms;
-// `keep` as in roomOf
+// The ornaments `ids` at a note. `x` is the note's left edge, `inkEnd` where its ink ends (the 赠音 arc hangs on
+// that), `slot` what it takes of the line with its rooms, `next` where the next digit is (a grace note's
+// counts), or the barline (a repeat end's dots): the breath stands midway from `inkEnd` to it. `keep` as in roomOf
 function placeOrnaments(
-  note: NoteObject, x: number, numXOffset: number, inkEnd: number, slot: { x1: number; x2: number },
-  keep: number, redrawn: boolean,
+  note: NoteObject, ids: Ornament[], x: number, numXOffset: number, inkEnd: number,
+  slot: { x1: number; x2: number }, next: number, keep: number, redrawn: boolean,
 ): Placed[] {
-  const ids = ornamentsOf(note)
   if (ids.length === 0) return []
   const up = Math.max(0, note.octave)
   const dots = drawsOctaveDots(note, redrawn) && up > 0 ? 13.5 + 6 * up : 0
   const ink = note.articulation && !note.rest ? ARTICULATION_INK[note.articulation] : undefined
   let foot = Math.max(STACK_FOOT, dots + SIGN_GAP, ink ? 20 + 6 * up + ink.top + SIGN_GAP : 0)
   const cx = x + numXOffset + 5.5
-  let before = slot.x1 + 1
-  const breathAt = slot.x2 - keep - ORNAMENT_INK.breath.w - 1
+  let before = slot.x1 + BEFORE_GAP
+  // In a narrow slot it only stays 1px clear of what is before it (a 赠音 arc too) and of the slot's end
+  const breathW = ORNAMENT_INK.breath.w
+  const breathAt = Math.min(slot.x2 - keep - breathW - 1, Math.max(
+    inkEnd + 1 + (ids.includes('zengyin') ? ORNAMENT_INK.zengyin.w + 1 : 0), (inkEnd + next - breathW) / 2))
   // Stacked in the table's order, but the 剁音 arrow on top of the others
   return [...ids].sort((a, b) => Number(a === 'duoyin') - Number(b === 'duoyin')).map((id) => {
     const { w, h, side, foot: fixed = 0 } = ORNAMENT_INK[id]
@@ -891,6 +934,7 @@ function drawScore(
   // every following line. A continuation in `tieEnds` is drawn as its digit, not a dash.
   const { slurs: slurEnds, ties: tieEnds } = scoreArcs(measures)
   const redrawn = new Set(tieEnds.values())
+  const ornamentsAt = ornamentsByNote(measures)
   // The one slur / tie arc currently open (`lift`: a tie arc rides above the octave dots)
   const slur: OpenArc = { stop: null, x: 0, left: 0, y: 0, lift: 0, over: 0 }
   const tie: OpenArc = { stop: null, x: 0, left: 0, y: 0, lift: 0, over: 0 }
@@ -935,7 +979,7 @@ function drawScore(
     return {
       flex: m.reduce((sum, note) => sum + noteWidthOf(note), 0),
       fixed: timeSigWidthOf(m._timeSig) + (m._key ? keySigWidth : 0)
-        + (m._repeatStart ? RENDER_CONFIG.repeatSignWidth : 0) + roomWidth(roomsOf(m, widthMeter)),
+        + (m._repeatStart ? RENDER_CONFIG.repeatSignWidth : 0) + roomWidth(roomsOf(m, widthMeter, ornamentsAt)),
     }
   }
   // 0 = auto: wrap whenever the next measure doesn't fit (ragged right edge)
@@ -1028,7 +1072,7 @@ function drawScore(
     for (const note of measureArr) measureWidth += noteWidthOf(note)
     measureWidth += timeSigWidthOf(measureArr._timeSig)
     if (measureArr._key) measureWidth += keySigWidth
-    const rooms = roomsOf(measureArr, meter)
+    const rooms = roomsOf(measureArr, meter, ornamentsAt)
     measureWidth += roomWidth(rooms)
 
     if (plan ? plan.lineStart[i] && i > 0 : currentX + measureWidth > maxWidth && currentX > startX) wrapLine()
@@ -1106,7 +1150,8 @@ function drawScore(
       svgElements.push(`<rect class="jn-rest-rect" x="${currentX - 2}" y="${currentY - 18}" width="${wmWidth}" height="26" fill="none" stroke="none" rx="3"/>`)
       svgElements.push(`</g>`)
       const slot = { x1: currentX, x2: currentX + wmWidth + rooms[0].tail }
-      const orns = placeOrnaments(measureArr[0], currentX, 2, currentX + restRowEnd(meter, wmWidth), slot, measureArr._repeatEnd ? REPEAT_END_KEEP : 0, false)
+      const keep = measureArr._repeatEnd ? REPEAT_END_KEEP : 0
+      const orns = placeOrnaments(measureArr[0], ornamentsAt.get(measureArr[0]) ?? [], currentX, 2, currentX + restRowEnd(meter, wmWidth), slot, slot.x2 - keep, keep, false)
       renderOrnaments(svgElements, orns, currentY, svgColor)
       above.push(...aboveOfOrnaments(orns))
       lineOrns.push(...aboveOfOrnaments(orns))
@@ -1154,7 +1199,8 @@ function drawScore(
       const isRedrawn = redrawn.has(note)
       const numXOffset = renderNote(svgElements, note, x, currentY, svgColor, origIdx, j, isRedrawn)
       const keep = measureArr._repeatEnd && j === measureArr.length - 1 ? REPEAT_END_KEEP : 0
-      const orns = placeOrnaments(note, x, numXOffset, x + inkEndOf(note, numXOffset, noteWidth), { x1: slotX, x2: slotEnd }, keep, isRedrawn)
+      const next = j < noteCount - 1 ? slotEnd + rooms[j + 1].lead + firstDigitOf(measureArr[j + 1]) : slotEnd - keep
+      const orns = placeOrnaments(note, ornamentsAt.get(note) ?? [], x, numXOffset, x + inkEndOf(note, numXOffset, noteWidth), { x1: slotX, x2: slotEnd }, next, keep, isRedrawn)
       renderOrnaments(svgElements, orns, currentY, svgColor)
       const top = topOf(orns)
       // Arcs and brackets over this note go above its ornaments
