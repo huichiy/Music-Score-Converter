@@ -5,6 +5,7 @@ import { ORNAMENTS, ornamentOfText, withOrnament, allowedOrnaments } from '../sr
 import { serializeToText, parseFromText, editedNote } from '../src/lib/editor'
 import { isCollapsibleRest, renderJianpuSVG } from '../src/lib/renderer'
 import { noteBeats } from '../src/lib/duration'
+import { buildPlaybackEvents, expandRepeats, nearestNoteStart, totalBeatsOf } from '../src/lib/playback'
 import type { Measure, MeasureArray, NoteObject, Ornament } from '../src/types/score'
 
 let pass = 0
@@ -387,6 +388,83 @@ describe('drawing: the breath stands midway to the next digit or the barline', (
   const tight = draw('| 1// 2//[v] 3// 4// 1 2 3 ||')
   const [o] = orns(tight)
   assertEq('in a narrow slot it keeps clear of both', [o.x1 - inkEnd(1)(tight) >= 1 - 1e-6, x(2)(tight) - 2 - o.x2 >= 1 - 1e-6], [true, true])
+})
+
+// ── Playback ────────────────────────────────────────────────────────────────
+
+const U = 0.125
+const played = (body: string, key = 'C') => {
+  const ms = parse(body)
+  return buildPlaybackEvents(expandRepeats(ms), ms, key, '4/4')
+}
+const r6 = (x: number) => +x.toFixed(6)
+/** [start, length, MIDI] of every event */
+const heard = (body: string, key = 'C') => played(body, key).map((e) => [r6(e.startBeat), r6(e.durBeats), e.midi])
+/** `count` 32nds of a trill from `at` between `main` and `up`; the last one lasts `last` */
+const trill = (at: number, main: number, up: number, count: number, last = U) =>
+  Array.from({ length: count }, (_, k) => [at + k * U, k === count - 1 ? last : U, k % 2 ? up : main])
+
+describe('playback: the four ornaments on a quarter in C', () => {
+  assertEq('颤音: 32nds, on the note at both ends', heard('| 1[tr] 2 ||'), [...trill(0, 60, 62, 7, 2 * U), [1, 1, 62]])
+  assertEq('叠音: the upper neighbour, then the note', heard('| 1[又] 2 ||'), [[0, U, 62], [U, 1 - U, 60], [1, 1, 62]])
+  assertEq('打音: the lower neighbour, then the note', heard('| 1[打] 2 ||'), [[0, U, 59], [U, 1 - U, 60], [1, 1, 62]])
+  assertEq('波音: note, upper, note', heard('| 1[~] 2 ||'), [[0, U, 60], [U, U, 62], [2 * U, 1 - 2 * U, 60], [1, 1, 62]])
+})
+
+describe('playback: the neighbour is a step of the key\'s scale', () => {
+  assertEq('3 → 4, a semitone', heard('| 3[又] ||')[0], [0, U, 65])
+  assertEq('7 → the next octave\'s 1', heard('| 7[又] ||')[0], [0, U, 72])
+  assertEq('1 ← the octave below\'s 7', heard('| 1\'[打] ||')[0], [0, U, 71])
+  assertEq('in the opening key D', heard('| 3[又] ||', 'D')[0], [0, U, 67])
+  assertEq('after a mid-piece 1=D', heard('| 1 2 3 4 | 1=D 3[tr] ||').slice(4, 6), [[4, U, 66], [4 + U, U, 67]])
+  assertEq('#4: up to 5, down to 3', [heard('| #4[又] ||'), heard('| #4[打] ||')].map((e) => e[0][2]), [67, 64])
+  assertEq('#3 sounds as 4: up past it to 5', heard('| #3[又] ||'), [[0, U, 67], [U, 1 - U, 65]])
+  assertEq('#7 sounds as 1: up to 2', heard('| #7[又] ||')[0], [0, U, 74])
+  assertEq('b1 sounds as 7: down to 6', heard('| b1[打] ||')[0], [0, U, 57])
+  assertEq('b4 sounds as 3: down to 2', heard('| b4[打] ||')[0], [0, U, 62])
+})
+
+describe('playback: held, short and graced notes', () => {
+  assertEq('a half tied over a barline', heard('| 3 4 ( 5-[tr] | 5- ) 6 7 ||').slice(2), [...trill(2, 67, 69, 31, 2 * U), [6, 1, 69], [7, 1, 71]])
+  assertEq('a dash across the barline', heard('| 1 2 3 5[tr] | - 2 3 4 ||').slice(3, -3), trill(3, 67, 69, 15, 2 * U))
+  assertEq('into a repeated bar, both passes', heard('|: 5[tr] | - :|').filter((e) => e[2] === 69).length, 2 * 7)
+  assertEq('tied into the repeated bar', heard('| 1 1 1 5[tr] |: - 2 :|').slice(3, -2), trill(3, 67, 69, 15, 2 * U))
+  assertEq('叠音 on a held note: one flick, the rest to the end', heard('| 1---[又] ||'), [[0, U, 62], [U, 4 - U, 60]])
+  assertEq('an eighth still trills', heard('| 1/[tr] ||'), [[0, U, 60], [U, U, 62], [2 * U, 2 * U, 60]])
+  assertEq('a dotted 16th is too short for 颤音, long enough for 波音', [heard('| 1.//[tr] ||'), heard('| 1.//[~] ||').length], [[[0, 3 * U, 60]], 3])
+  assertEq('a 16th: 叠音 sounds, 波音 does not', [heard('| 1//[又] ||'), heard('| 1//[~] ||')], [[[0, U, 62], [U, U, 60]], [[0, 2 * U, 60]]])
+  assertEq('a 32nd sounds plain', ['tr', '又', '打', '~'].map((o) => heard(`| 1///[${o}] ||`)), Array(4).fill([[0, U, 60]]))
+  assertEq('a triplet eighth: too short for 颤音 and 波音, not for 打音',
+    ['tr', '~', '打'].map((o) => heard(`| ~3 1/[${o}] 2/ 3/ ||`).length), [3, 3, 4])
+  assertEq('a short note tied long trills', heard('| ( 5///[tr] | 5 ) ||').length, 9)
+  assertEq('grace note, then 叠音, then the note', heard('| 1[5][又] 2 ||'), [[0, U, 67], [U, U, 62], [2 * U, 1 - 2 * U, 60], [1, 1, 62]])
+  assertEq('grace note takes its share before the trill', heard('| 1[5][tr] ||'), [[0, U, 67], ...trill(U, 60, 62, 7)])
+  assertEq('a grace note leaving no room', heard('| 1//[5][又] ||'), [[0, U, 67], [U, U, 60]])
+})
+
+describe('playback: which one, chords, and everything else unchanged', () => {
+  assertEq('颤音 wins', heard('| 1[又][tr] ||'), heard('| 1[tr] ||'))
+  assertEq('叠音 before 打音 before 波音', [heard('| 1[~][打][又] ||'), heard('| 1[~][打] ||')], [heard('| 1[又] ||'), heard('| 1[打] ||')])
+  assertEq('chord notes sound with the note and are held through', heard('| 5:3[~] 1 ||'),
+    [[0, U, 67], [0, 1, 64], [U, U, 69], [2 * U, 1 - 2 * U, 67], [1, 1, 60]])
+  assertEq('chord notes held through a tied trill', heard('| 5:3[tr] - 1 ||').filter((e) => e[2] === 64), [[0, 2, 64]])
+  const ev = played('| 5:3[tr] - 1 ||')
+  assertEq('every part carries the note\'s indexes', ev.slice(0, -1).every((e) => e.measureIdx === 0 && e.noteIdx === 0), true)
+  assertEq('events stay in start order', ev.every((e, i) => i === 0 || e.startBeat >= ev[i - 1].startBeat), true)
+  for (const o of ORNAMENTS.map((x) => x.text).filter((t) => !['tr', '又', '打', '~'].includes(t))) {
+    assertEq(`[${o}] changes no event`, played(`| 1[${o}] 2 3 4 ||`), played('| 1 2 3 4 ||'))
+  }
+  assertEq('an X is struck once', heard('| X[*] ||'), [[0, 1, null]])
+  const all = '| 1[tr] 2[又] 3[打] 4[~] | 5-[tr] 6[5][又] 7[~] ||'
+  const plain = '| 1 2 3 4 | 5- 6[5] 7 ||'
+  assertEq('total length', totalBeatsOf(played(all)), totalBeatsOf(played(plain)))
+})
+
+describe('playback: seeking to an ornamented note', () => {
+  const ev = played('|: 1 5[tr] - 1 :|')
+  assertEq('its start, from anywhere inside it', [0, 1, 1.3, 2.2, 2.9].map((b) => nearestNoteStart(ev, 0, 1, b)), Array(5).fill(1))
+  assertEq('the second pass', nearestNoteStart(ev, 0, 1, 6.5), 5)
+  assertEq('波音 and 叠音 too', [nearestNoteStart(played('| 1 2[~] ||'), 0, 1, 1.9), nearestNoteStart(played('| 1 2[5][又] ||'), 0, 1, 1.9)], [1, 1])
 })
 
 console.log(`\nResults: ${pass} passed, ${fail} failed`)

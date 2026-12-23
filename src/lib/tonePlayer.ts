@@ -64,6 +64,9 @@ export async function createPlayer(): Promise<Player> {
   // wind-instrument-ish preset chosen during the A/B demo.
   const synth = new Tone.PolySynth(Tone.FMSynth).toDestination()
   synth.volume.value = MELODY_DB
+  // A voice stays taken until its release has died away, so a fast trill holds many at once:
+  // the default 32 dropped notes on a trilled chord at a high tempo and speed
+  synth.maxPolyphony = 64
   // Unpitched X: one drum-like hit for every instrument, a fixed step under the
   // melody so it doesn't drown the tune. Sustain 0 — it dies away by itself
   // whatever the written length, so it is only ever attacked.

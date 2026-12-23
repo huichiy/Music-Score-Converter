@@ -131,7 +131,7 @@ interface NoteObject {
   chordNotes?: ChordNote[]                              // double-stops stacked below the melody
   articulation?: 'accent' | 'staccato' | 'tenuto' | 'marcato' | 'fermata' | ''
   graceNote?: GraceNote | null                          // 倚音 attached to this note
-  ornaments?: Ornament[]                                // 笛子装饰音; one of each, table order, absent when none (`src/lib/ornaments.ts`)
+  ornaments?: Ornament[]                                // 笛子装饰音; one of each, table order, absent when none (`src/lib/ornaments.ts`); playback sounds 颤音 / 叠音 / 打音 / 波音 within the note's length (`docs/agents/playback.md`)
   tuplet?: number                                       // tuplet group size (3 = triplet); Route B `~N`
   tupletLen?: number                                    // on a group's FIRST note, when the group isn't `tuplet` notes long (quarter + eighth triplet = 2); Route B `~N:K`
 }

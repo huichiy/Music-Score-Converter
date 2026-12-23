@@ -8,7 +8,7 @@
 // Times are in beats (quarter note = 1) so tempo lives entirely in the player:
 // the speed slider just changes Transport.bpm, no re-deriving of music.
 
-import type { Measure, MeasureArray, MultiRestBlock } from '@/types/score'
+import type { Measure, MeasureArray, MultiRestBlock, NoteObject, Ornament } from '@/types/score'
 import { isUnpitched } from '../types/score'
 import { noteToMidi } from './parser'
 import { durationBeats, tupletFactor } from './duration'
@@ -188,10 +188,63 @@ export interface PlaybackEvent {
   midi: number | null  // null = an unpitched X hit (percussion sound)
   measureIdx: number   // renderer origIdx == SVG data-m (for the follow highlight)
   noteIdx: number      // == SVG data-n
+  ornamentPart?: true  // a later note of an ornament: the same occurrence as the one before it
 }
 
 /** Grace note (倚音) length, taken from the front of its main note. */
 export const GRACE_BEATS = 0.125
+
+/** The length of one ornament note: a 32nd */
+const ORNAMENT_BEATS = 0.125
+
+// The ornaments that are heard, the winner first: a note with several sounds only that one
+const SOUNDED: Ornament[] = ['trill', 'dieyin', 'dayin', 'mordent']
+
+/**
+ * MIDI pitch of the next step of `key`'s scale above (1) or below (-1) `note`, never altered.
+ * It steps from the note's degree, and on past a step that doesn't clear the note's own
+ * pitch: above #3 is 5, because 4 sounds the same.
+ */
+function neighbourOf(note: NoteObject, step: 1 | -1, key: string): number {
+  const own = noteToMidi(note.degree, note.octave, note.accidental, key)
+  let { degree, octave } = note
+  let midi: number
+  do {
+    degree += step
+    if (degree > 7) { degree = 1; octave++ }
+    if (degree < 1) { degree = 7; octave-- }
+    midi = noteToMidi(degree, octave, '', key)
+  } while ((midi - own) * step <= 0)
+  return midi
+}
+
+/** A struck note whose ornament is heard */
+interface Sounded { ornament: Ornament; upper: number; lower: number }
+
+/**
+ * The notes `main`, at its full length (ties included), is played as. Their lengths add up to
+ * its own, so nothing moves. Too short for the ornament: `main` alone, plain.
+ */
+function ornamentNotes(main: PlaybackEvent, { ornament, upper, lower }: Sounded): PlaybackEvent[] {
+  const slots = Math.floor(main.durBeats / ORNAMENT_BEATS + 1e-6)
+  const least = ornament === 'trill' ? 4 : ornament === 'mordent' ? 3 : 2
+  if (slots < least) return [main]
+  const own = main.midi
+  // Every note but the last is one slot long
+  const pitches = ornament === 'dieyin' ? [upper, own]
+    : ornament === 'dayin' ? [lower, own]
+    : ornament === 'mordent' ? [own, upper, own]
+    // In turn, ending on the note: an odd number of them
+    : Array.from({ length: slots % 2 ? slots : slots - 1 }, (_, k) => (k % 2 ? upper : own))
+  const last = pitches.length - 1
+  return pitches.map((midi, k) => ({
+    ...main,
+    midi,
+    startBeat: main.startBeat + k * ORNAMENT_BEATS,
+    durBeats: k === last ? main.durBeats - last * ORNAMENT_BEATS : ORNAMENT_BEATS,
+    ...(k > 0 && { ornamentPart: true as const }),
+  }))
+}
 
 /**
  * Turn performance order into timed events.
@@ -219,6 +272,8 @@ export function buildPlaybackEvents(
   // The main note and chord voices last struck: what a tie continuation lengthens.
   // Never the grace note. Silence empties it.
   let held: PlaybackEvent[] = []
+  // Main notes to be played with an ornament, once every tie has given them their length
+  const ornamented = new Map<PlaybackEvent, Sounded>()
 
   const keyOf: string[] = []
   const barBeatsAt: number[] = []
@@ -331,11 +386,26 @@ export function buildPlaybackEvents(
       }
       held = events.slice(firstHeld)
 
+      const ornament = SOUNDED.find((o) => noteObj.ornaments?.includes(o))
+      if (ornament) {
+        ornamented.set(events[firstHeld], {
+          ornament, upper: neighbourOf(noteObj, 1, key), lower: neighbourOf(noteObj, -1, key),
+        })
+      }
+
       beat += dur
     }
   }
 
+  if (ornamented.size === 0) return events
+  // Chord notes are left as they are, held through. The sort (stable) puts them back in
+  // start order among the ornament's notes, which the follow highlight relies on.
   return events
+    .flatMap((ev) => {
+      const sounded = ornamented.get(ev)
+      return sounded ? ornamentNotes(ev, sounded) : [ev]
+    })
+    .sort((a, b) => a.startBeat - b.startBeat)
 }
 
 /** Total length in beats — the end of the last sounding note. */
@@ -347,7 +417,8 @@ export function totalBeatsOf(events: PlaybackEvent[]): number {
  * Where a clicked note starts, when it sounds more than once (a repeat or a
  * D.C. replays it): the occurrence closest to `nearBeat`, the current playback
  * position. A grace note and its main note share (measureIdx, noteIdx) but are
- * one occurrence — it starts at the grace. Returns null when no event matches.
+ * one occurrence — it starts at the grace; so are the notes of an ornament.
+ * Returns null when no event matches.
  */
 export function nearestNoteStart(
   events: PlaybackEvent[],
@@ -359,8 +430,8 @@ export function nearestNoteStart(
   let lastStart = -Infinity
   for (const ev of events) {
     if (ev.measureIdx !== measureIdx || ev.noteIdx !== noteIdx) continue
-    // Same occurrence as the previous match (grace + main, chord voices): skip
-    if (ev.startBeat - lastStart <= GRACE_BEATS + 1e-6) continue
+    // Same occurrence as the previous match (grace + main, chord voices, an ornament): skip
+    if (ev.ornamentPart || ev.startBeat - lastStart <= GRACE_BEATS + 1e-6) continue
     lastStart = ev.startBeat
     if (best === null || Math.abs(ev.startBeat - nearBeat) < Math.abs(best - nearBeat)) {
       best = ev.startBeat
