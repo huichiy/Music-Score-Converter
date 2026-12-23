@@ -1175,33 +1175,26 @@ export function parseFromText(
     }
   }
 
-  // The continuations written as a dash with a length. A plain `-` after one is its own beat: joined
-  // to it, the sum would be cut up into other pieces, and again on every 应用
-  const heldDashes = new Set<NoteObject>()
+  // The continuations written as a dash with a length, and the plain ones copied from them, each with
+  // the struck note it sounds. Their digits are that note's until every key is read (a `1=X` typed
+  // later in the bar counts for them too). A plain `-` after one is its own beat: joined to it, the
+  // sum would be cut up into other pieces, and again on every 应用
+  const heldFrom = new Map<NoteObject, NoteObject>()
   // What a dash with a length holds: the last note or rest written, a `[N]` block's rests included
   const lastSounding = (): NoteObject | 'rest' | null => {
     const bar = current?.length ? current : measures[measures.length - 1]
     if (!bar) return null
     return Array.isArray(bar) ? bar[bar.length - 1] : 'rest'
   }
-  // The key in force in bar `i` (the one being built is `measures.length`)
-  const keyAt = (i: number) => {
-    let key = keyStr
-    for (let k = 0; k <= i; k++) {
-      const m = k < measures.length ? measures[k] : current
-      if (m && Array.isArray(m) && m._key) key = m._key
-    }
-    return key
-  }
-  // The struck note that `prev` (the last note) sounds, its pitch and chord written in the key of the
-  // bar being built. `prev` itself when a tie has nothing struck before it
+  // The struck note that `prev` (the last note) sounds; `prev` itself when a tie has nothing struck
+  // before it
   const struckBefore = (prev: NoteObject): NoteObject => {
     for (let i = current?.length ? measures.length : measures.length - 1; i >= 0; i--) {
       const m = i < measures.length ? measures[i] : current!
       if (!Array.isArray(m)) break
       for (let j = m.length - 1; j >= 0; j--) {
         if (m[j].rest) return prev
-        if (!m[j].tie) return pitchInKey(m[j], keyAt(i), keyAt(measures.length))
+        if (!m[j].tie) return m[j]
       }
     }
     return prev
@@ -1522,14 +1515,13 @@ export function parseFromText(
       const rest = prev === 'rest' || prev.rest
       const note = emptyNote(0, 0, '', type, dot, rest)
       if (prev !== 'rest' && !rest) {
-        // `prev` may itself be a tie, in an old key's digits: read the struck note
         const struck = struckBefore(prev)
         note.degree = struck.degree
         note.octave = struck.octave
         note.accidental = struck.accidental
         if (struck.chordNotes) note.chordNotes = struck.chordNotes.map(cn => ({ ...cn }))
         note.tie = true
-        heldDashes.add(note)
+        heldFrom.set(note, struck)
       }
       pushNote(note, start, end)
       continue
@@ -1540,7 +1532,7 @@ export function parseFromText(
     // tuplet factor would shrink the dash's beat too), or no note values spell the joined length
     // (a dotted 32nd plus a beat). Then the dashes are a piece of their own, without a tuplet
     if (/^-+$/.test(tok)) {
-      if (lastNote && !heldDashes.has(lastNote)) {
+      if (lastNote && !heldFrom.has(lastNote)) {
         // A `~N` already written for the next group (`3/ ~3 -`) means the one before it is over
         const fullTuplet = (n: NoteObject) => !!n.tuplet && (pendingTupletRemaining === 0 || pendingTupletFirst)
         const headIdx = current.indexOf(longRun[0])
@@ -1587,6 +1579,8 @@ export function parseFromText(
       const { type, dot } = long ? long[0] : beatsToType(tok.length)
       const note = emptyNote(rest ? 0 : src?.degree ?? 1, src?.octave ?? 0, src?.accidental ?? '', type, dot, rest)
       note.tie = !rest
+      const struck = src && heldFrom.get(src)
+      if (struck && !rest) heldFrom.set(note, struck)
       // At a measure start it is a note like any other: it fills a tuplet slot
       if (!lastNote) takeTupletSlot(note)
       if (!rest) startArcs(note)
@@ -1629,6 +1623,22 @@ export function parseFromText(
     else if (m._key === runKey) delete m._key
     else runKey = m._key
   })
+
+  // Held notes are written in the key of their own bar: the same pitch, other digits after a `1=X`
+  if (heldFrom.size > 0) {
+    const keyOf = new Map<NoteObject, string>()
+    let key = keyStr
+    for (const m of measures) {
+      if (!Array.isArray(m)) continue
+      key = m._key ?? key
+      for (const n of m) keyOf.set(n, key)
+    }
+    for (const [note, struck] of heldFrom) {
+      const { degree, octave, accidental, chordNotes } = pitchInKey(struck, keyOf.get(struck)!, keyOf.get(note)!)
+      Object.assign(note, { degree, octave, accidental })
+      if (note.chordNotes && chordNotes) note.chordNotes = chordNotes.map(cn => ({ ...cn }))
+    }
+  }
 
   // 弱起: a first measure shorter than its bar. Route B has no syntax for it, so it is read
   // off the lengths. A whole rest, a [N] block and a lone measure are not a pickup.
