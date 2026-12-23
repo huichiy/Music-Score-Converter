@@ -11,3 +11,6 @@ All are older than this round and were found on 2026-12-23. Not started.
 - [ ] A single word label (Fine, D.C., To Coda) can touch a second octave dot or a slur under it
 - [ ] Before `:|`, the repeat dots are drawn over a last note that is a 16th or shorter (found 2026-12-23 while drawing the ornaments)
 - [ ] On the first line, a volta's line touches the header's "Time:" text above it (seen 2026-12-23)
+- [ ] `[4] | :|` and `[4] || :|` lose the repeat end; `[4] :|` works (found 2026-12-23)
+- [ ] `1 2 3 4`, Enter, `&mf [4]` with no barline between reads `[4]` as a grace note, because the bracket is not first on its line (found 2026-12-23)
+- [ ] The marks at the end of a very short slur or tie arc touch it by about 1px (8 in 95309 random marks, found 2026-12-23)
