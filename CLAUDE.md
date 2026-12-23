@@ -51,7 +51,7 @@ Music-Score-Converter/
 │   ├── test-audit2-renderer.ts      — audit 2: drawing positions read back out of the SVG string
 │   ├── test-audit2-editor.ts        — audit 2: Route B parse/serialize, `editedNote`, markings before barlines
 │   ├── test-audit2-app.ts           — audit 2: `scoreFile.ts` (friendly errors, titles, part key fallback, transpose options), score-fidelity acceptance (tests/fidelity_* → text editor → 应用: measures, SVG, playback unchanged)
-│   ├── test-ornaments.ts            — dizi ornaments: the list, Route B brackets, held notes, rests / X, `editedNote`
+│   ├── test-ornaments.ts            — dizi ornaments: the list, Route B brackets, held notes, rests / X, `editedNote`, the drawing read back out of the SVG
 │   ├── test-audit2-ocr.ts           — audit 2: model ids, request bodies, error wording, timeout, Worker cap, merge/normalize, prompts (no network)
 │   └── test-roundtrip-property.ts   — property test: 2000 seeded random scores through serializeToText → parseFromText keep measure count, bar lengths, expandRepeats order, playback events, markings and text (`ROUNDTRIP_SCORES=200000` for a deep check; a failure prints its replay seed)
 ├── scripts/screenshots.mjs          — README screenshot capture (Playwright, dev server on :7790)

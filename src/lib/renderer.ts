@@ -1,9 +1,10 @@
-import type { ChordNote, Measure, MeasureArray, NoteObject } from '@/types/score'
+import type { ChordNote, Measure, MeasureArray, NoteObject, Ornament } from '@/types/score'
 import { isUnpitched } from '../types/score'
 import { parseMeter } from './meter'
 import { scoreArcs } from './slurs'
 import { noteBeats, tupletFactor } from './duration'
 import { classifyDirection } from './directions'
+import { allowedOrnaments } from './ornaments'
 
 const RENDER_CONFIG = {
   noteWidths: {
@@ -80,6 +81,45 @@ const ARTICULATION_INK: Record<string, { half: number; foot: number; top: number
   marcato: { half: 4, foot: 4, top: 9 },
   fermata: { half: 6, foot: 0, top: 4 },
 }
+
+// 笛子装饰音: where each goes and the box it is drawn in. `above` marks stack over the digit in the
+// table's order (ornaments.ts), from STACK_FOOT or higher to clear dots and articulation, 剁音 last; `before` and
+// `after` ones stand beside it, their foot fixed. renderOrnaments, the note's room, aboveOfNote and
+// marksOfNote all read this one table
+const ORNAMENT_INK: Record<Ornament, { w: number; h: number; side?: 'before' | 'after'; foot?: number }> = {
+  trill: { w: 9, h: 8 },
+  dieyin: { w: 10, h: 10 },
+  dayin: { w: 10, h: 10 },
+  mordent: { w: 12, h: 5 },
+  flutter: { w: 7, h: 7 },
+  slideUp: { w: 8, h: 8, side: 'before', foot: 3 },
+  slideDown: { w: 8, h: 8, side: 'before', foot: 3 },
+  runUp: { w: 10, h: 14, side: 'before', foot: 0 },
+  runDown: { w: 10, h: 14, side: 'before', foot: 0 },
+  duoyin: { w: 8, h: 10 },
+  zengyin: { w: 7, h: 8, side: 'after', foot: 9 },
+  feizhi: { w: 10, h: 10 },
+  tongueT: { w: 6, h: 7 },
+  tongueK: { w: 6, h: 7 },
+  tongueTK: { w: 11, h: 7 },
+  harmonic: { w: 6, h: 6 },
+  breath: { w: 6, h: 8, side: 'after', foot: 17 },
+}
+// What an above mark prints when it is a character; the others are drawn
+const ORNAMENT_CHARS: Partial<Record<Ornament, string>> = {
+  trill: 'tr', dieyin: '又', dayin: '丁', feizhi: '飞', tongueT: 'T', tongueK: 'K', tongueTK: 'TK',
+}
+const STACK_FOOT = 17 // the digit reaches about 13
+const STACK_GAP = 1.5
+// A repeat end's dots and lines stand inside its bar's last slot: after marks keep left of them
+const REPEAT_END_KEEP = 10
+// A slur, tie arc or tuplet bracket over a note with ornaments goes this far above the highest one
+// (a bracket's end hooks hang 5 below its line), and then reaches this much higher than its own base
+const ARC_OVER = 2
+const TUPLET_OVER = 6
+const SLUR_BASE = 30
+const TIE_BASE = 24
+const TUPLET_BASE = 28
 
 function escapeSVG(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -205,11 +245,13 @@ function beamGroupOf(pos: number, groupLen: number): number {
   return Math.floor(pos / groupLen + 1e-9)
 }
 
+// `slotX`..`slotEnd` is what the note takes of the line, `x`..its ornaments' rooms left out: a connected
+// underline runs to the slot's edges, one that begins or ends here stays with the note itself.
 // naturalWidth = noteWidth before line stretching: an underline that ends here
 // keeps that length, so a stretched lone eighth doesn't look beamed to its neighbour
 function renderBeamingUnderlines(
   els: string[], measure: MeasureArray, j: number,
-  currentX: number, noteWidth: number, naturalWidth: number, currentY: number,
+  slotX: number, x: number, slotEnd: number, naturalWidth: number, currentY: number,
   cumulative: number[], beamGroup: number, color: string,
 ): void {
   const linesCnt = getBeamingLines(measure[j].type)
@@ -219,8 +261,8 @@ function renderBeamingUnderlines(
     const nextBeat = j < measure.length - 1 ? beamGroupOf(cumulative[j + 1], beamGroup) : -1
     const connectLeft = j > 0 && getBeamingLines(measure[j - 1].type) >= l && prevBeat === noteBeat
     const connectRight = j < measure.length - 1 && getBeamingLines(measure[j + 1].type) >= l && nextBeat === noteBeat
-    const x1 = connectLeft ? currentX : currentX + 2
-    const x2 = connectRight ? currentX + noteWidth : currentX + naturalWidth - 2
+    const x1 = connectLeft ? slotX : x + 2
+    const x2 = connectRight ? slotEnd : x + naturalWidth - 2
     els.push(`<line x1="${x1}" y1="${currentY + l * 4}" x2="${x2}" y2="${currentY + l * 4}" stroke="${color}" stroke-width="1"/>`)
   }
 }
@@ -318,17 +360,19 @@ function renderVoltaBracket(
 
 // Returns what it drew, for `above`. The digit takes 12px of the bracket: a group with less than that
 // (32nds beside a three-digit measure number) gets the digit alone, never lines drawn backwards
-function renderTupletBracket(els: string[], x1: number, x2: number, y: number, n: number, color: string): Above[] {
-  const by = y - 28
+// `over`: the highest ornament under it, which its line and end hooks go above
+function renderTupletBracket(els: string[], x1: number, x2: number, y: number, n: number, color: string, over = 0): Above[] {
+  const lift = Math.max(TUPLET_BASE, over + TUPLET_OVER) - TUPLET_BASE
+  const by = y - TUPLET_BASE - lift
   const mid = Math.max((x1 + x2) / 2, x1 + 3)
-  const drawn: Above[] = [{ x1: mid - 6, x2: mid + 6, rise: TUPLET_DIGIT_REACH }]
+  const drawn: Above[] = [{ x1: mid - 6, x2: mid + 6, rise: TUPLET_DIGIT_REACH + lift }]
   els.push(`<g class="jn-tuplet">`)
   if (x2 - x1 >= 12) {
     els.push(`<line x1="${x1}" y1="${by}" x2="${mid - 6}" y2="${by}" stroke="${color}" stroke-width="1"/>`)
     els.push(`<line x1="${mid + 6}" y1="${by}" x2="${x2}" y2="${by}" stroke="${color}" stroke-width="1"/>`)
     els.push(`<line x1="${x1}" y1="${by}" x2="${x1}" y2="${by + 5}" stroke="${color}" stroke-width="1"/>`)
     els.push(`<line x1="${x2}" y1="${by}" x2="${x2}" y2="${by + 5}" stroke="${color}" stroke-width="1"/>`)
-    drawn.push({ x1, x2, rise: TUPLET_LINE_REACH })
+    drawn.push({ x1, x2, rise: TUPLET_LINE_REACH + lift })
   }
   els.push(`<text x="${mid}" y="${by + 3.5}" font-family="${FONT_FAMILY}" font-size="10" font-style="italic" fill="${color}" text-anchor="middle">${n}</text>`)
   els.push(`</g>`)
@@ -438,6 +482,137 @@ function noteWidthOf(note: NoteObject): number {
     + (hasStackAccidental(note) ? ACCIDENTAL_ROOM : 0) + graceRoomOf(note)
 }
 
+const ornamentsOf = (note: NoteObject): Ornament[] => note.ornaments ? allowedOrnaments(note) ?? [] : []
+const sideWidth = (ids: Ornament[]) => ids.reduce((sum, id) => sum + ORNAMENT_INK[id].w + 1, 0)
+
+// The width a note's before and after marks add to its slot: `lead` in front of the note, `tail`
+// behind it. Before marks always need their own; after marks only what the note has not got free
+// behind its last digit, dash or dot. `keep` is what a repeat end takes of the slot
+interface Room { lead: number; tail: number }
+
+function roomOf(note: NoteObject, keep: number): Room {
+  const ids = ornamentsOf(note)
+  const after = ids.filter(id => ORNAMENT_INK[id].side === 'after')
+  const lead = sideWidth(ids.filter(id => ORNAMENT_INK[id].side === 'before'))
+  if (after.length === 0) return { lead, tail: 0 }
+  const width = noteWidthOf(note)
+  const numXOffset = graceRoomOf(note) + (hasStackAccidental(note) ? 10 : 2)
+  return { lead, tail: Math.max(0, Math.ceil(sideWidth(after) + 1 + keep - (width - inkEndOf(note, numXOffset, width)))) }
+}
+
+// Where a note's own ink ends, from its left edge: its last dash (a rest's 0), its duration dot or
+// its digit. `width` is the note's, rooms left out
+function inkEndOf(note: NoteObject, numXOffset: number, width: number): number {
+  const extra = extraBeatsOf(note)
+  return numXOffset + (extra > 0 ? extra * (width - numXOffset) / (extra + 1) : 0)
+    + DIGIT_WIDTH + (note.dot && extra === 0 ? 5 : 0)
+}
+
+// The same for a whole-rest bar's row of 0s, `width` wide
+function restRowEnd(meter: { beats: number; beatType: number }, width: number): number {
+  const sym = wholeRestSymbols(meter.beats, meter.beatType)
+  return (sym.count - 1) * width / sym.count + 2 + DIGIT_WIDTH + (sym.dotted ? 5 : 0)
+}
+
+// The rooms of a bar's notes, in note order. A whole-rest bar is its row of 0s: one entry
+function roomsOf(measure: MeasureArray, meter: { beats: number; beatType: number }): Room[] {
+  const keepAt = (j: number) => measure._repeatEnd && j === measure.length - 1 ? REPEAT_END_KEEP : 0
+  if (!isWholeRestMeasure(measure)) return measure.map((note, j) => roomOf(note, keepAt(j)))
+  const after = ornamentsOf(measure[0])
+  if (after.length === 0) return [{ lead: 0, tail: 0 }]
+  const width = RENDER_CONFIG.noteWidths['whole']
+  return [{ lead: 0, tail: Math.max(0, Math.ceil(sideWidth(after) + 1 + keepAt(0) - (width - restRowEnd(meter, width)))) }]
+}
+
+// One ornament where it is drawn: across x1..x2, from `foot` to `top` above the baseline
+interface Placed extends Mark { id: Ornament }
+
+// A note's ornaments. `x` is the note's left edge, `inkEnd` where its ink ends (the 赠音 arc hangs on
+// that; the breath goes to the end of the slot), `slot` what it takes of the line with its rooms;
+// `keep` as in roomOf
+function placeOrnaments(
+  note: NoteObject, x: number, numXOffset: number, inkEnd: number, slot: { x1: number; x2: number },
+  keep: number, redrawn: boolean,
+): Placed[] {
+  const ids = ornamentsOf(note)
+  if (ids.length === 0) return []
+  const up = Math.max(0, note.octave)
+  const dots = drawsOctaveDots(note, redrawn) && up > 0 ? 13.5 + 6 * up : 0
+  const ink = note.articulation && !note.rest ? ARTICULATION_INK[note.articulation] : undefined
+  let foot = Math.max(STACK_FOOT, dots + SIGN_GAP, ink ? 20 + 6 * up + ink.top + SIGN_GAP : 0)
+  const cx = x + numXOffset + 5.5
+  let before = slot.x1 + 1
+  const breathAt = slot.x2 - keep - ORNAMENT_INK.breath.w - 1
+  // Stacked in the table's order, but the 剁音 arrow on top of the others
+  return [...ids].sort((a, b) => Number(a === 'duoyin') - Number(b === 'duoyin')).map((id) => {
+    const { w, h, side, foot: fixed = 0 } = ORNAMENT_INK[id]
+    if (side) {
+      const x1 = side === 'before' ? before : id === 'breath' ? breathAt : inkEnd + 1.5
+      if (side === 'before') before += w + 1
+      return { id, x1, x2: x1 + w, foot: fixed, top: fixed + h }
+    }
+    const placed = { id, x1: cx - w / 2, x2: cx + w / 2, foot, top: foot + h }
+    foot += h + STACK_GAP
+    return placed
+  })
+}
+
+const topOf = (marks: Placed[]) => marks.reduce((top, m) => Math.max(top, m.top), 0)
+
+// Their boxes for signs and words, which keep SIGN_GAP to the sides of them too
+const aboveOfOrnaments = (marks: Placed[]): Above[] => marks.map(m => ({ x1: m.x1 - SIGN_GAP, x2: m.x2 + SIGN_GAP, rise: m.top }))
+
+// A wavy line from (x1, y1) to (x2, y2): four bows, one to each side in turn
+function wavyPath(x1: number, y1: number, x2: number, y2: number): string {
+  const [dx, dy] = [(x2 - x1) / 4, (y2 - y1) / 4]
+  const k = 1.6 / Math.hypot(dx, dy)
+  let d = `M ${x1},${y1}`
+  for (let i = 0; i < 4; i++) {
+    const side = i % 2 === 0 ? k : -k
+    d += ` Q ${x1 + dx * (i + 0.5) - dy * side},${y1 + dy * (i + 0.5) + dx * side} ${x1 + dx * (i + 1)},${y1 + dy * (i + 1)}`
+  }
+  return d
+}
+
+// Each in its own group with no data-m: an ornament is never a click or seek target
+function renderOrnaments(els: string[], marks: Placed[], y: number, color: string): void {
+  for (const { id, x1, x2, foot, top } of marks) {
+    const [t, b, mx] = [y - top, y - foot, (x1 + x2) / 2]
+    const my = (t + b) / 2
+    const path = (d: string) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>`
+    const char = ORNAMENT_CHARS[id]
+    let shape = ''
+    if (char) {
+      // textLength holds each to its box whatever face draws it. A CJK character hangs a little below its baseline
+      const size = /[A-Za-z]/.test(char) && id !== 'trill' ? 9 : 10
+      const style = id === 'trill' ? ' font-style="italic" font-weight="600"' : ''
+      const baseline = /[A-Za-z]/.test(char) ? b : b - 1
+      shape = `<text x="${mx}" y="${baseline}" font-family="${FONT_FAMILY}" font-size="${size}"${style} fill="${color}" text-anchor="middle" textLength="${x2 - x1}" lengthAdjust="spacingAndGlyphs">${char}</text>`
+    } else if (id === 'mordent') {
+      shape = path(`M ${x1},${my} Q ${x1 + 1.5},${t} ${x1 + 3},${my} Q ${x1 + 4.5},${b} ${x1 + 6},${my} Q ${x1 + 7.5},${t} ${x1 + 9},${my} Q ${x1 + 10.5},${b} ${x2},${my}`)
+    } else if (id === 'flutter') {
+      shape = path(`M ${x1},${my} L ${x2},${my} M ${x1 + 1},${t} L ${x2 - 1},${b} M ${x1 + 1},${b} L ${x2 - 1},${t}`)
+    } else if (id === 'harmonic') {
+      shape = `<circle cx="${mx}" cy="${my}" r="${(x2 - x1) / 2 - 0.5}" fill="none" stroke="${color}" stroke-width="1"/>`
+    } else if (id === 'duoyin') {
+      shape = path(`M ${x1},${t} L ${mx + 1},${t} L ${mx + 1},${b} M ${mx - 2},${b - 3.5} L ${mx + 1},${b} L ${x2},${b - 3.5}`)
+    } else if (id === 'slideUp') {
+      shape = path(`M ${x1},${b} L ${x2},${t} M ${x2 - 4},${t} L ${x2},${t} L ${x2},${t + 4}`)
+    } else if (id === 'slideDown') {
+      shape = path(`M ${x1},${t} L ${x2},${b} M ${x2 - 4},${b} L ${x2},${b} L ${x2},${b - 4}`)
+    } else if (id === 'runUp') {
+      shape = path(wavyPath(x1 + 1, b - 1, x2 - 1, t + 1))
+    } else if (id === 'runDown') {
+      shape = path(wavyPath(x1 + 1, t + 1, x2 - 1, b - 1))
+    } else if (id === 'zengyin') {
+      shape = path(`M ${x1},${b} Q ${x2 - 1},${b - 1} ${x2},${t}`)
+    } else {
+      shape = path(`M ${x1},${t} L ${mx},${b} L ${x2},${t}`)
+    }
+    els.push(`<g class="jn-orn jn-orn-${id}">${shape}</g>`)
+  }
+}
+
 // What a whole-measure rest looks like in a meter: how many symbols, whether each carries a
 // duration dot, how many beam underlines. 6/8 is two dotted rests, 2/2 four zeros (half-note
 // beats), 5/8 five eighth rests (one underline each), 3/16 three 16th rests (two each).
@@ -503,7 +678,8 @@ export function blockLengthOf(m: Measure): number {
 
 // The arc now open: the note it stops at, where its piece on this line starts, and `left`, which that
 // piece may not cross (the measure number or volta label beside its first note)
-interface OpenArc { stop: NoteObject | null; x: number; left: number; y: number; lift: number }
+// `over`: the highest ornament under this piece, which the arc goes above
+interface OpenArc { stop: NoteObject | null; x: number; left: number; y: number; lift: number; over: number }
 
 // Where an open arc's piece on this line runs, ending at `end`: at least 8px long (one that closes on
 // a line's first note would start right of its own end), and never left of `arc.left`
@@ -513,7 +689,8 @@ function arcSpan(arc: OpenArc, end: number): { x1: number; x2: number } {
 }
 
 // An arc as it was drawn: its ends sit `base` above the baseline and its control point `bow` higher
-interface DrawnArc extends Above { base: number; bow: number }
+// `lifted`: raised over ornaments
+interface DrawnArc extends Above { base: number; bow: number; lifted: boolean }
 
 function drawArc(els: string[], arc: OpenArc, end: number, color: string, base: number, bow: number, cls = ''): { x1: number; x2: number; base: number; bow: number } {
   const { x1, x2 } = arcSpan(arc, end)
@@ -525,26 +702,30 @@ function drawArc(els: string[], arc: OpenArc, end: number, color: string, base: 
 
 // Both arc drawers return what they drew, for `above` and for the volta labels it passes over
 function renderSlurArc(els: string[], arc: OpenArc, end: number, color: string): DrawnArc {
-  return { ...drawArc(els, arc, end, color, 30, 12), rise: SLUR_REACH }
+  const base = Math.max(SLUR_BASE, arc.over + ARC_OVER)
+  return { ...drawArc(els, arc, end, color, base, 12), rise: SLUR_REACH + base - SLUR_BASE, lifted: base > SLUR_BASE }
 }
 
 // The arc of a short tie: lower and flatter than a slur (which may run over it), and lifted above
 // the octave dots of its notes (the 2nd dot up sits at y - 24). Its own class keeps it apart from slurs.
 function renderTieArc(els: string[], arc: OpenArc, end: number, color: string): DrawnArc {
-  return { ...drawArc(els, arc, end, color, 24 + arc.lift, 8, 'class="jn-tie" '), rise: TIE_REACH + arc.lift }
+  const own = TIE_BASE + arc.lift
+  const base = Math.max(own, arc.over + ARC_OVER)
+  return { ...drawArc(els, arc, end, color, base, 8, 'class="jn-tie" '), rise: TIE_REACH + base - TIE_BASE, lifted: base > own }
 }
 
 // Something drawn above a line's baseline: where it lies across, and how high it reaches
 interface Above { x1: number; x2: number; rise: number }
 
-// What one note draws higher than a digit: octave dots, articulation, its grace note's dots.
-// `x` is the note's left edge. Brackets and arcs span notes and are added where they are drawn.
-function aboveOfNote(note: NoteObject, x: number, numXOffset: number, redrawn: boolean): Above[] {
+// What one note draws higher than a digit: octave dots, articulation, its grace note's dots, its
+// ornaments. `x` is the note's left edge. Brackets and arcs span notes and are added where they are drawn.
+function aboveOfNote(note: NoteObject, x: number, numXOffset: number, redrawn: boolean, orns: Placed[]): Above[] {
   const up = Math.max(0, note.octave)
   const dots = drawsOctaveDots(note, redrawn) && up > 0 ? 13.5 + 6 * up : 0
   const mark = note.articulation && !note.rest && !note.tie ? ARTICULATION_REACH + 6 * up : 0
   const above = [{ x1: x + numXOffset - 2, x2: x + numXOffset + 13, rise: Math.max(dots, mark) }]
   if (drawsGrace(note)) above.push({ x1: x, x2: x + graceRoomOf(note), rise: 11.2 + 5 * note.graceNote!.octave })
+  above.push(...aboveOfOrnaments(orns))
   return above
 }
 
@@ -564,7 +745,8 @@ function arcOverLabel(arc: DrawnArc, label: { x1: number; x2: number }): number 
   const from = Math.max(label.x1, arc.x1)
   const to = Math.min(label.x2, arc.x2)
   // Beside the label, or a tie lifted so far that it rides above it
-  if (from >= to || arc.base > LABEL_REACH + LABEL_HEIGHT + 1) return 0
+  // (One raised over ornaments never rides above it: the volta line is there)
+  if (from >= to || (!arc.lifted && arc.base > LABEL_REACH + LABEL_HEIGHT + 1)) return 0
   // The curve is highest at its middle: the point of the label nearest to it
   const t = Math.min(Math.max(0.5, (from - arc.x1) / (arc.x2 - arc.x1)), (to - arc.x1) / (arc.x2 - arc.x1))
   const rise = arc.base + 2 * arc.bow * t * (1 - t)
@@ -574,9 +756,9 @@ function arcOverLabel(arc: DrawnArc, label: { x1: number; x2: number }): number 
 // One mark above a digit: where it lies across, and its lowest and highest point above the baseline
 interface Mark { x1: number; x2: number; foot: number; top: number }
 
-// The octave dots, articulation and grace note dots of one note, one by one (`aboveOfNote` is their
-// rough outline, for signs). `x` is the note's left edge
-function marksOfNote(note: NoteObject, x: number, numXOffset: number, redrawn: boolean): Mark[] {
+// The octave dots, articulation, grace note dots and ornaments of one note, one by one (`aboveOfNote`
+// is their rough outline, for signs). `x` is the note's left edge
+function marksOfNote(note: NoteObject, x: number, numXOffset: number, redrawn: boolean, orns: Placed[]): Mark[] {
   const up = Math.max(0, note.octave)
   const marks: Mark[] = []
   const dot = (cx: number, cy: number, r: number) => marks.push({ x1: cx - r, x2: cx + r, foot: cy - r, top: cy + r })
@@ -591,6 +773,7 @@ function marksOfNote(note: NoteObject, x: number, numXOffset: number, redrawn: b
     const g = note.graceNote!
     for (let i = 0; i < g.octave; i++) dot(x + (g.accidental ? 10 : 6), 15 + 5 * i, 1.2)
   }
+  marks.push(...orns)
   return marks
 }
 
@@ -709,12 +892,14 @@ function drawScore(
   const { slurs: slurEnds, ties: tieEnds } = scoreArcs(measures)
   const redrawn = new Set(tieEnds.values())
   // The one slur / tie arc currently open (`lift`: a tie arc rides above the octave dots)
-  const slur: OpenArc = { stop: null, x: 0, left: 0, y: 0, lift: 0 }
-  const tie: OpenArc = { stop: null, x: 0, left: 0, y: 0, lift: 0 }
+  const slur: OpenArc = { stop: null, x: 0, left: 0, y: 0, lift: 0, over: 0 }
+  const tie: OpenArc = { stop: null, x: 0, left: 0, y: 0, lift: 0, over: 0 }
   // What the line has drawn so far that the labels of a bar with several directions must clear:
   // they may run left of their bar. `lineStartX`: right of the line's measure number
   let lineAbove: Above[] = []
   let lineStartX = startX
+  // The line's ornaments, which even a lone word label must clear
+  let lineOrns: Above[] = []
   // Signs or words of an earlier bar that run past its end: the next bar's clear them
   let carried: Above[] = []
   // Volta continuity: consecutive measures with the same _volta share one bracket
@@ -739,14 +924,18 @@ function drawScore(
   })
   measures = kept
 
+  // The meter in force at each bar, for the room of a whole rest's breath
+  let widthMeter = parseMeter(timeStr)
+  const roomWidth = (rooms: Room[]) => rooms.reduce((sum, r) => sum + r.lead + r.tail, 0)
   const itemWidth = (m: Measure): ItemWidth => {
     if (!Array.isArray(m)) {
       return { flex: Math.min(RENDER_CONFIG.multiRestMaxWidth, maxWidth * 0.4), fixed: 0 }
     }
+    if (m._timeSig) widthMeter = parseMeter(m._timeSig)
     return {
       flex: m.reduce((sum, note) => sum + noteWidthOf(note), 0),
       fixed: timeSigWidthOf(m._timeSig) + (m._key ? keySigWidth : 0)
-        + (m._repeatStart ? RENDER_CONFIG.repeatSignWidth : 0),
+        + (m._repeatStart ? RENDER_CONFIG.repeatSignWidth : 0) + roomWidth(roomsOf(m, widthMeter)),
     }
   }
   // 0 = auto: wrap whenever the next measure doesn't fit (ragged right edge)
@@ -770,6 +959,7 @@ function drawScore(
     if (tie.stop) clearOfLabels(renderTieArc(svgElements, tie, currentX, svgColor))
     voltaLabels = []
     lineAbove = []
+    lineOrns = []
     carried = []
     currentX = startX
     line++
@@ -783,6 +973,7 @@ function drawScore(
         arc.left = startX + 3
         arc.y = currentY
       }
+      arc.over = 0
     }
   }
   // The italic measure number and the barline at a line's start; returns how many digits of
@@ -837,6 +1028,8 @@ function drawScore(
     for (const note of measureArr) measureWidth += noteWidthOf(note)
     measureWidth += timeSigWidthOf(measureArr._timeSig)
     if (measureArr._key) measureWidth += keySigWidth
+    const rooms = roomsOf(measureArr, meter)
+    measureWidth += roomWidth(rooms)
 
     if (plan ? plan.lineStart[i] && i > 0 : currentX + measureWidth > maxWidth && currentX > startX) wrapLine()
 
@@ -849,6 +1042,9 @@ function drawScore(
     const drawn: Above[] = [] // the boxes of this bar's signs and words
 
     const measureStartX = currentX
+    // The highest anything over this bar may reach: a sign, words, ornaments and what is raised over them
+    const ceilingAt = (x: number) => measureArr._volta !== undefined || (line === 0 && x < headerRight) ? SIGN_TOP_LOW
+      : hairpinAbove ? SIGN_TOP_HAIRPIN : SIGN_TOP
 
     const voltaHead = measureArr._volta !== undefined && prevVoltaNum !== measureArr._volta
     // Right of the measure number and of a volta's "N." label: where a sign or an arc may begin
@@ -859,7 +1055,7 @@ function drawScore(
       voltaLabels.push({ x1, x2: x1 + 6 * String(measureArr._volta).length + 3 })
     }
     const clearLabels = (arc: OpenArc) => {
-      if (arc === tie && tie.lift === 0) return
+      if (arc === tie && tie.lift === 0 && tie.over + ARC_OVER <= TIE_BASE) return
       arc.x = Math.max(arc.x, labelEnd)
       arc.left = Math.max(arc.left, labelEnd)
     }
@@ -909,7 +1105,12 @@ function drawScore(
       // Invisible hit/highlight rect spanning the group — gets outlined when active.
       svgElements.push(`<rect class="jn-rest-rect" x="${currentX - 2}" y="${currentY - 18}" width="${wmWidth}" height="26" fill="none" stroke="none" rx="3"/>`)
       svgElements.push(`</g>`)
-      currentX += wmWidth
+      const slot = { x1: currentX, x2: currentX + wmWidth + rooms[0].tail }
+      const orns = placeOrnaments(measureArr[0], currentX, 2, currentX + restRowEnd(meter, wmWidth), slot, measureArr._repeatEnd ? REPEAT_END_KEEP : 0, false)
+      renderOrnaments(svgElements, orns, currentY, svgColor)
+      above.push(...aboveOfOrnaments(orns))
+      lineOrns.push(...aboveOfOrnaments(orns))
+      currentX = slot.x2
     }
 
     const cumulative: number[] = []
@@ -927,6 +1128,7 @@ function drawScore(
     let tupletStartX: number | null = null
     let tupletLeft = 0
     let tupletDigit = 0
+    let tupletOver = 0
 
     // The row of 0s above already stands in for a whole-rest measure's single note
     const noteCount = isWholeMeasureRest ? 0 : measureArr.length
@@ -934,30 +1136,46 @@ function drawScore(
       const note = measureArr[j]
       const naturalWidth = noteWidthOf(note)
       const noteWidth = naturalWidth * lineScale
+      // The note itself starts after the room of its before marks
+      const slotX = currentX
+      const x = slotX + rooms[j].lead
+      const slotEnd = x + noteWidth + rooms[j].tail
 
       if (note.tuplet && tupletLeft === 0) {
-        tupletStartX = currentX
+        tupletStartX = x
         tupletLeft = note.tupletLen ?? note.tuplet
         tupletDigit = note.tuplet
+        tupletOver = 0
       } else if (!note.tuplet) {
         tupletStartX = null
         tupletLeft = 0
       }
 
       const isRedrawn = redrawn.has(note)
-      const numXOffset = renderNote(svgElements, note, currentX, currentY, svgColor, origIdx, j, isRedrawn)
+      const numXOffset = renderNote(svgElements, note, x, currentY, svgColor, origIdx, j, isRedrawn)
+      const keep = measureArr._repeatEnd && j === measureArr.length - 1 ? REPEAT_END_KEEP : 0
+      const orns = placeOrnaments(note, x, numXOffset, x + inkEndOf(note, numXOffset, noteWidth), { x1: slotX, x2: slotEnd }, keep, isRedrawn)
+      renderOrnaments(svgElements, orns, currentY, svgColor)
+      const top = topOf(orns)
+      // Arcs and brackets over this note go above its ornaments
+      if (slur.stop) slur.over = Math.max(slur.over, top)
+      if (tie.stop) tie.over = Math.max(tie.over, top)
+      if (tupletStartX !== null) tupletOver = Math.max(tupletOver, top)
+      const underSlur = !!slur.stop || slurEnds.has(note)
+      const underTie = !!tie.stop || tieEnds.has(note)
 
       // Stop BEFORE start: a note can end one slur and open the next (MusicXML
       // <slur stop/><slur start/>). Starting first overwrote the open arc's
       // origin, so the first arc was lost and the second one drawn from nowhere.
       if (slur.stop === note) {
-        above.push(clearOfLabels(renderSlurArc(svgElements, slur, currentX + numXOffset + 12, svgColor)))
+        above.push(clearOfLabels(renderSlurArc(svgElements, slur, x + numXOffset + 12, svgColor)))
         slur.stop = null
       }
       const pairedStop = slurEnds.get(note)
       if (pairedStop) {
         slur.stop = pairedStop
-        slur.x = currentX + graceRoomOf(note) + 2
+        slur.x = x + graceRoomOf(note) + 2
+        slur.over = top
         slur.left = startX
         slur.y = currentY
         clearLabels(slur)
@@ -965,41 +1183,50 @@ function drawScore(
 
       // A short tie arc closes the same way (stop before start: in a chain 5/ 5/ 5/ the middle note does both)
       if (tie.stop === note) {
-        above.push(clearOfLabels(renderTieArc(svgElements, tie, currentX + numXOffset + TIE_END_DX, svgColor)))
+        above.push(clearOfLabels(renderTieArc(svgElements, tie, x + numXOffset + TIE_END_DX, svgColor)))
         tie.stop = null
       }
       const tieTo = tieEnds.get(note)
       if (tieTo) {
         tie.stop = tieTo
-        tie.x = currentX + numXOffset + TIE_START_DX
+        tie.x = x + numXOffset + TIE_START_DX
+        tie.over = top
         tie.left = startX
         tie.y = currentY
         tie.lift = 6 * Math.max(0, note.octave - 1)
         clearLabels(tie)
       }
 
-      const extraBeats = renderExtensionDashes(svgElements, note, currentX, numXOffset, noteWidth, currentY, svgColor)
+      const extraBeats = renderExtensionDashes(svgElements, note, x, numXOffset, noteWidth, currentY, svgColor)
 
       if (note.dot && extraBeats === 0) {
-        svgElements.push(`<circle cx="${currentX + numXOffset + DIGIT_WIDTH + 3}" cy="${currentY - 4}" r="1.5" fill="${svgColor}"/>`)
+        svgElements.push(`<circle cx="${x + numXOffset + DIGIT_WIDTH + 3}" cy="${currentY - 4}" r="1.5" fill="${svgColor}"/>`)
       }
 
-      const cx = currentX + numXOffset + 5.5
+      const cx = x + numXOffset + 5.5
       if (drawsOctaveDots(note, isRedrawn)) {
         renderOctaveDots(svgElements, cx, currentY, note.octave, svgColor, getBeamingLines(note.type))
       }
 
-      renderBeamingUnderlines(svgElements, measureArr, j, currentX, noteWidth, naturalWidth, currentY, cumulative, beamGroup, svgColor)
-      above.push(...aboveOfNote(note, currentX, numXOffset, isRedrawn))
+      renderBeamingUnderlines(svgElements, measureArr, j, slotX, x, slotEnd, naturalWidth, currentY, cumulative, beamGroup, svgColor)
+      above.push(...aboveOfNote(note, x, numXOffset, isRedrawn, orns))
+      lineOrns.push(...aboveOfOrnaments(orns))
+      // How high this note's ornaments reach, with what is raised over them
+      const reach = top === 0 ? 0 : Math.max(top,
+        underSlur && top + ARC_OVER > SLUR_BASE ? top + ARC_OVER + SLUR_REACH - SLUR_BASE : 0,
+        underTie && top + ARC_OVER > TIE_BASE + tie.lift ? top + ARC_OVER + TIE_REACH - TIE_BASE : 0,
+        note.tuplet && top + TUPLET_OVER > TUPLET_BASE ? top + TUPLET_OVER + TUPLET_DIGIT_REACH - TUPLET_BASE : 0)
+      if (reach > 0) lack('sign', Math.ceil(reach - ceilingAt(x)))
       if (numberDigits > 0 || voltaHead) {
-        const marks = marksOfNote(note, currentX, numXOffset, isRedrawn)
+        const marks = marksOfNote(note, x, numXOffset, isRedrawn, orns)
+        if (reach > top) marks.push({ x1: x + numXOffset, x2: x + numXOffset + 11, foot: top, top: reach })
         // Every digit but a 1 reaches a little past its 6px
         const numberEnd = startX + 6 * numberDigits + (actualMeasureNum % 10 === 1 ? 0 : 0.5)
         if (numberDigits > 0) lack('number', marksUnderLabel(marks, { x1: startX, x2: numberEnd }, NUMBER_REACH))
         if (voltaHead) lack('volta', marksUnderLabel(marks, voltaLabels[voltaLabels.length - 1], LABEL_REACH))
       }
 
-      currentX += noteWidth
+      currentX = slotEnd
 
       if (note.tuplet && tupletLeft > 0) {
         tupletLeft--
@@ -1007,7 +1234,7 @@ function drawScore(
           // At a line start the bracket begins right of the measure number (its left hook ran through
           // it); elsewhere labelShift is 0 and startX is left of every group
           const x1 = Math.max(tupletStartX + 2, startX + labelShift)
-          above.push(...renderTupletBracket(svgElements, x1, currentX - 2, currentY, tupletDigit, svgColor))
+          above.push(...renderTupletBracket(svgElements, x1, x + noteWidth - 2, currentY, tupletDigit, svgColor, tupletOver))
           tupletStartX = null
         }
       }
@@ -1040,16 +1267,16 @@ function drawScore(
       const kinds = directions.map(classifyDirection)
       const signs = kinds.filter((k): k is 'segno' | 'coda' => k === 'segno' || k === 'coda')
       const words = directions.filter((_, k) => kinds[k] !== 'segno' && kinds[k] !== 'coda').map(spellSigns)
-      // Several directions, or an earlier bar's running into this one: everything is measured
-      const several = directions.length > 1 || carried.length > 0
+      const widthOf = (line: string[]) => line.join('').length * WORDS_CHAR_WIDTH + (line.length - 1) * WORDS_GAP
+      // Several directions, an earlier bar's running into this one, or an ornament where the words
+      // would rest: everything is measured
+      const several = directions.length > 1 || carried.length > 0 || (words.length > 0 && lineOrns.some(o =>
+        o.x2 > currentX - 4 - widthOf(words) && o.x1 < currentX - 4 && o.rise + SIGN_GAP > WORDS_REST))
       // Arcs still open here run on past the bar
       if (signs.length > 0 || several) {
-        if (slur.stop) above.push({ x1: slur.x, x2: currentX, rise: SLUR_REACH })
-        if (tie.stop) above.push({ x1: tie.x, x2: currentX, rise: TIE_REACH + tie.lift })
+        if (slur.stop) above.push({ x1: slur.x, x2: currentX, rise: SLUR_REACH + Math.max(0, slur.over + ARC_OVER - SLUR_BASE) })
+        if (tie.stop) above.push({ x1: tie.x, x2: currentX, rise: TIE_REACH + Math.max(tie.lift, tie.over + ARC_OVER - TIE_BASE) })
       }
-      const ceilingAt = (x: number) => measureArr._volta !== undefined || (line === 0 && x < headerRight) ? SIGN_TOP_LOW
-        : hairpinAbove ? SIGN_TOP_HAIRPIN : SIGN_TOP
-
       if (signs.length > 0) {
         const x = labelEnd + 2
         const width = signs.length * (SIGN_SIZE + SIGN_GAP) - SIGN_GAP
@@ -1062,7 +1289,6 @@ function drawScore(
       }
 
       if (words.length > 0) {
-        const widthOf = (line: string[]) => line.join('').length * WORDS_CHAR_WIDTH + (line.length - 1) * WORDS_GAP
         // Words too long for their bar stand one above the other: side by side, the first would sit
         // over the bar before and be read as that bar's
         const stacked = words.length > 1 && widthOf(words) > currentX - 4 - measureStartX - labelShift

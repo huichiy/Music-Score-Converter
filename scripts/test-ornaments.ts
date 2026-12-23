@@ -3,7 +3,7 @@
 
 import { ORNAMENTS, ornamentOfText, withOrnament, allowedOrnaments } from '../src/lib/ornaments'
 import { serializeToText, parseFromText, editedNote } from '../src/lib/editor'
-import { isCollapsibleRest } from '../src/lib/renderer'
+import { isCollapsibleRest, renderJianpuSVG } from '../src/lib/renderer'
 import { noteBeats } from '../src/lib/duration'
 import type { Measure, MeasureArray, NoteObject, Ornament } from '../src/types/score'
 
@@ -157,6 +157,168 @@ describe('the popup edit keeps only what the note may', () => {
   assertEq('[] and undefined remove them', [[], undefined].map((ornaments) => 'ornaments' in editedNote(old, { ornaments })), [false, false])
   assertEq('a note that stays a tie gets none', 'ornaments' in editedNote(note({ tie: true }), { ornaments: ['trill'] }), false)
   assertEq('a tie given a new pitch may', editedNote(note({ tie: true }), { degree: 2, ornaments: ['trill'] }).ornaments, ['trill'])
+})
+
+// ── Drawing ─────────────────────────────────────────────────────────────────
+// Positions are read back out of the SVG string. A text's box is an estimate from its font size.
+
+interface Box { x1: number; x2: number; y1: number; y2: number; tag: string; s: string }
+
+const attr = (el: string, name: string) => new RegExp(` ${name}="([^"]*)"`).exec(el)?.[1]
+const num = (el: string, name: string) => Number(attr(el, name))
+
+function boxOf(el: string): Box | null {
+  const tag = /^<(\w+)/.exec(el)![1]
+  const b = (x1: number, x2: number, y1: number, y2: number) => ({ x1, x2, y1, y2, tag, s: el })
+  if (tag === 'line') {
+    return b(Math.min(num(el, 'x1'), num(el, 'x2')), Math.max(num(el, 'x1'), num(el, 'x2')), Math.min(num(el, 'y1'), num(el, 'y2')), Math.max(num(el, 'y1'), num(el, 'y2')))
+  }
+  if (tag === 'circle') {
+    const [cx, cy, r] = [num(el, 'cx'), num(el, 'cy'), num(el, 'r')]
+    return b(cx - r, cx + r, cy - r, cy + r)
+  }
+  if (tag === 'path') {
+    // Control points included: a little larger than the ink
+    const n = attr(el, 'd')!.match(/-?\d+(\.\d+)?/g)!.map(Number)
+    const xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2 === 1)
+    return b(Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys))
+  }
+  if (tag === 'text') {
+    const f = num(el, 'font-size')
+    const content = el.replace(/<[^>]*>/g, '').replace(/&(gt|lt|amp);/g, '>')
+    const cjk = /[\u3000-\u9fff]/.test(content)
+    const w = attr(el, 'textLength') ? num(el, 'textLength') : [...content].reduce((sum, c) => sum + (cjk ? 1 : c === '.' ? 0.3 : 0.55), 0) * f
+    const anchor = attr(el, 'text-anchor')
+    const x = num(el, 'x') - (anchor === 'middle' ? w / 2 : anchor === 'end' ? w : 0)
+    const y = num(el, 'y')
+    return b(x, x + w, y - f * (cjk ? 0.85 : 0.73), y + f * (cjk ? 0.1 : 0))
+  }
+  return null
+}
+
+const elements = (svg: string) => svg.match(/<text[^>]*>.*?<\/text>|<(line|circle|path|rect)[^>]*\/>/g) ?? []
+const boxes = (svg: string) => elements(svg).map(boxOf).filter((b): b is Box => !!b)
+/** Every ornament drawn, in drawing order: its id and the box of all its shapes */
+const orns = (svg: string) => [...svg.matchAll(/<g class="jn-orn jn-orn-(\w+)">(.*?)<\/g>/gs)].map((m) => {
+  const bs = boxes(m[2])
+  return {
+    id: m[1], inner: m[2], x1: Math.min(...bs.map((b) => b.x1)), x2: Math.max(...bs.map((b) => b.x2)),
+    y1: Math.min(...bs.map((b) => b.y1)), y2: Math.max(...bs.map((b) => b.y2)),
+  }
+})
+const without = (svg: string) => svg.replace(/<g class="jn-orn [^>]*>.*?<\/g>/gs, '')
+const overlap = (a: { x1: number; x2: number; y1: number; y2: number }, b: { x1: number; x2: number; y1: number; y2: number }) =>
+  a.x1 < b.x2 - 0.01 && b.x1 < a.x2 - 0.01 && a.y1 < b.y2 - 0.01 && b.y1 < a.y2 - 0.01
+/** The ornaments of `svg` touching anything else in it (the invisible rest rect aside), and each other */
+function clashes(svg: string): string[] {
+  const o = orns(svg)
+  const rest = boxes(without(svg)).filter((b) => b.tag !== 'rect')
+  const out: string[] = []
+  o.forEach((a, i) => {
+    for (const b of rest) if (overlap(a, b)) out.push(`${a.id} × ${b.s}`)
+    for (const b of o.slice(i + 1)) if (overlap(a, b)) out.push(`${a.id} × ${b.id}`)
+  })
+  return out
+}
+const noteTexts = (svg: string) => boxes(svg).filter((b) => b.s.includes('class="jn-note"'))
+const draw = (body: string, width = 800, perLine = 0, time = '4/4') => {
+  const p = parseFromText(body)
+  return renderJianpuSVG(p.measures, 'C', p.timeStr ?? time, '', width, '', false, perLine)
+}
+const ABOVE = ['trill', 'dieyin', 'dayin', 'mordent', 'flutter', 'feizhi', 'tongueT', 'tongueK', 'tongueTK', 'harmonic', 'duoyin']
+const BEFORE = ['slideUp', 'slideDown', 'runUp', 'runDown']
+const AFTER = ['zengyin', 'breath']
+
+describe('drawing: one group per ornament', () => {
+  for (const [id, text] of TABLE) {
+    const svg = draw(`| 1[${text}] 2 3 4 ||`)
+    assertEq(`${id}: one group, clear of everything`, [orns(svg).map((o) => o.id), clashes(svg)], [[id], []])
+    const [o] = orns(svg)
+    if (!o) continue
+    const digit = noteTexts(svg)[0]
+    const side = ABOVE.includes(id) ? o.y2 <= digit.y1 && o.x1 < digit.x2 && o.x2 > digit.x1
+      : BEFORE.includes(id) ? o.x2 <= digit.x1 : o.x1 >= digit.x2
+    assertEq(`${id}: ${ABOVE.includes(id) ? 'above' : BEFORE.includes(id) ? 'before' : 'after'} the digit`, side, true)
+    assertEq(`${id}: not a click target`, [/data-/.test(o.inner), svg.match(/data-m=/g)?.length], [false, draw('| 1 2 3 4 ||').match(/data-m=/g)?.length])
+  }
+  const all = draw(TABLE.map(([, t]) => `1[${t}]`).join(' ') + ' ||')
+  const printed = orns(all).flatMap((o) => (o.inner.match(/<text[^>]*>.*?<\/text>/g) ?? []).map((t) => t.replace(/<[^>]*>/g, '')))
+  assertEq('the only characters are tr 又 丁 飞 T K TK', printed, ['tr', '又', '丁', '飞', 'T', 'K', 'TK'])
+  assertEq('a tie in the data draws none', orns(renderJianpuSVG([Object.assign([note({ degree: 5 }), note({ degree: 5, tie: true, ornaments: ['trill'] })], {}) as MeasureArray], 'C', '4/4', '', 800, '', false)), [])
+})
+
+describe('drawing: stacks', () => {
+  const ids = ['trill', 'dieyin', 'dayin', 'mordent', 'flutter', 'feizhi', 'tongueT', 'harmonic', 'duoyin']
+  const svg = draw(`| 1 1''[tr][又][打][~][*][飞][T][泛][剁][>] 2 3 ||`)
+  const o = orns(svg)
+  assertEq('stacked upwards in the table\'s order', [o.map((x) => x.id), o.every((x, i) => i === 0 || x.y2 < o[i - 1].y1)], [ids, true])
+  assertEq('nothing touches', clashes(svg), [])
+  const marks = boxes(without(svg)).filter((b) => (b.tag === 'circle' && b.s.includes('r="1.5"')) || b.s.includes('&gt;'))
+  assertEq('above the octave dots and the accent', [marks.length, o[0].y2 <= Math.min(...marks.map((b) => b.y1))], [3, true])
+  for (const body of ['| 1\'\'[tr][fermata] 2 3 4 ||', '| #1[tr][^] 2 3 4 ||', '| 1[2\'\'][tr][上滑] 2 3 4 ||', '| #5:3[下历][又][v] 2 3 4 ||']) {
+    assertEq(`${body}: clear`, clashes(draw(body)), [])
+  }
+})
+
+describe('drawing: a line makes room', () => {
+  const clear = (label: string, body: string, width = 800, perLine = 0) => assertEq(label, clashes(draw(body, width, perLine)), [])
+  clear('at the first line\'s start, under the header', '| 1[tr][又][打][~] 2 3 4 ||')
+  clear('at a later line\'s start, under the number', '| 1 2 3 4 | 1\'[tr][又] 2 3 4 ||', 800, 1)
+  clear('under a volta label', '| 1 2 3 4 | {1} 1[tr] 2 3 4 | {2} 1[上滑][飞][T][v] 2 3 4 ||')
+  clear('under a volta line mid-line', '| 1 2 3 4 | {1} 1 2 3[tr][又][打][~] 4 ||')
+  clear('under the hairpin of the line above', '| < 1 2 3 4 | 1 2 3[tr][又][打][~][*] 4 ||', 800, 1)
+  clear('under chord rows and dots of the line above', '| 1,,:3,, 2 3 4 | 1 2 3[tr][又][打][~][*] 4 ||', 800, 1)
+  const y = (svg: string) => noteTexts(svg).map((b) => num(b.s, 'y'))
+  assertEq('a single mark mid-line moves nothing', y(draw('| 1 2[tr] 3 4 | 1 2 3 4 ||', 800, 1)), y(draw('| 1 2 3 4 | 1 2 3 4 ||', 800, 1)))
+  assertEq('a tall stack at a line\'s start moves that line down', y(draw('| 1[tr][又][打][~] 2 3 4 ||'))[0] > y(draw('| 1 2 3 4 ||'))[0], true)
+  for (const d of ['Fine', 'D.C.']) {
+    clear(`${d} and a stack on the last note`, `| 1 2 3 4[tr][又] &${d === 'Fine' ? 'fine' : 'dc'} ||`)
+    clear(`${d} and a breath`, `| 1 2 3 4/[v] 4/ &${d === 'Fine' ? 'fine' : 'dc'} ||`)
+  }
+  clear('a Segno sign over a stack', '| &segno 1[tr][又] 2 3 4 ||')
+  clear('a whole rest\'s breath and a word', '| 0---[v] &fine ||')
+})
+
+describe('drawing: slurs, ties and tuplets clear the stack', () => {
+  for (const body of [
+    '| ( 1 2[tr][又][打] 3 ) 4 ||', '| ( 1\'\'[tr] 2 ) 3 4 ||', '| ( 5/[tr] 5/ ) 1 2 3 ||',
+    '| ~3 1[又] 2[tr][飞] 3 1 2 ||', '| ~3 1/[v] 2/[上滑] 3/[v] 1 2 3 ||', '| {1} ( 1 2[tr][又][打][~][*] ) 3 4 ||',
+  ]) assertEq(`${body}: clear`, clashes(draw(body)), [])
+  assertEq('a slur on the next line', clashes(draw('| 1 2 3 ( 4 | 1[tr][又][打] ) 2 3 4 ||', 800, 1)), [])
+})
+
+describe('drawing: before and after marks take their own room', () => {
+  const bar = (mark: string) => `| 1// 2//${mark} 3// 4// 1// 2// 3// 4// 1 2 ||`
+  const plain = draw(bar(''))
+  const x = (svg: string) => noteTexts(svg).map((b) => b.x1)
+  for (const [id, text] of TABLE.filter(([id]) => !ABOVE.includes(id))) {
+    const svg = draw(bar(`[${text}]`))
+    const o = orns(svg)[0]
+    if (!o) { assertEq(`${id}: drawn`, false, true); continue }
+    const d = noteTexts(svg)
+    assertEq(`${id}: between its neighbours`, [clashes(svg), BEFORE.includes(id) ? o.x1 >= d[0].x2 : o.x2 <= d[2].x1], [[], true])
+    // Only what the note needs: earlier notes stay, later ones all move by the same
+    const moved = x(svg).map((v, i) => v - x(plain)[i])
+    assertEq(`${id}: only the note's own room`, [moved[0], new Set(moved.slice(2).map((v) => v.toFixed(3))).size], [0, 1])
+  }
+  assertEq('a quarter note has the room already', x(draw('| 1[v] 2[赠] 3 4 ||')), x(draw('| 1 2 3 4 ||')))
+  assertEq('an above mark takes no width', x(draw('| 1//[tr] 2//[TK] 3// 4// ||')), x(draw('| 1// 2// 3// 4// ||')))
+  // A group's underline and bracket begin at its first note and end at its last: the room sits outside
+  const spans = (svg: string, y: (b: Box) => boolean) => boxes(without(svg)).filter((b) => b.tag === 'line' && b.y1 === b.y2 && y(b)).map((b) => +(b.x2 - b.x1).toFixed(3))
+  const under = (b: Box) => b.y1 > num(noteTexts(draw('| 1 ||'))[0].s, 'y') - 1
+  assertEq('a lone eighth\'s underline keeps its length', spans(draw('| 1/[上历] 2 3 ||'), under), spans(draw('| 1/ 2 3 ||'), under))
+  assertEq('a tuplet bracket keeps its span', spans(draw('| 1 ~3 1[上滑] 2 3[v] ||'), (b) => !under(b)), spans(draw('| 1 ~3 1 2 3 ||'), (b) => !under(b)))
+  // 赠音 hangs on the note's end; the breath stands at the end of its slot
+  const digitEnd = (svg: string) => num(noteTexts(svg)[0].s, 'x') + 10.8
+  const tail = draw('| 1[赠][v] 2 3 4 ||')
+  assertEq('赠音 beside the digit, the breath at the slot\'s end', [orns(tail)[0].x1 - digitEnd(tail) < 2, noteTexts(tail)[1].x1 - orns(tail)[1].x2 < 4, clashes(tail)], [true, true, []])
+  const held = draw('| 1---[赠] ||')
+  const dashes = boxes(held).filter((b) => b.s.endsWith('>-</text>'))
+  assertEq('赠音 after the last dash of a held note', [orns(held)[0].x1 >= num(dashes[2].s, 'x') + 8, clashes(held)], [true, []])
+  const rest = draw('| 0---[v] | 1 2 3 4 ||')
+  const zeros = boxes(rest).filter((b) => b.tag === 'text' && b.s.endsWith('>0</text>'))
+  assertEq('a whole rest breathes after its last 0', [orns(rest).length, orns(rest)[0]?.x1 >= zeros[3].x2, clashes(rest)], [1, true, []])
+  for (const t of ['6/8', '5/8', '3/16', '16/16', '12/8']) assertEq(`and in ${t}`, clashes(draw('| 0---[v] | 0--- ||', 800, 0, t)), [])
 })
 
 console.log(`\nResults: ${pass} passed, ${fail} failed`)
