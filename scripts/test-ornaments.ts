@@ -429,6 +429,10 @@ describe('playback: held, short and graced notes', () => {
   assertEq('a dash across the barline', heard('| 1 2 3 5[tr] | - 2 3 4 ||').slice(3, -3), trill(3, 67, 69, 15, 2 * U))
   assertEq('into a repeated bar, both passes', heard('|: 5[tr] | - :|').filter((e) => e[2] === 69).length, 2 * 7)
   assertEq('tied into the repeated bar', heard('| 1 1 1 5[tr] |: - 2 :|').slice(3, -2), trill(3, 67, 69, 15, 2 * U))
+  // Bar 2 is left for the Coda on the second visit, before the dash that holds its note
+  const starts = played('| 1 ||&segno | 5[tr] ||&tocoda | - 2 ||&ds | 6 ||&coda |').filter((e) => e.measureIdx === 1)
+  assertEq('a jump away before the dash: only the written beat trills', [starts.length, starts.filter((e) => e.startBeat >= 5).length], [15 + 7, 7])
+  assertEq('into each ending of a volta', heard('|: 1 5[tr] |{1} - 2 :|{2} - 3 ||').filter((e) => e[2] === 69).length, 2 * 7)
   assertEq('叠音 on a held note: one flick, the rest to the end', heard('| 1---[又] ||'), [[0, U, 62], [U, 4 - U, 60]])
   assertEq('an eighth still trills', heard('| 1/[tr] ||'), [[0, U, 60], [U, U, 62], [2 * U, 2 * U, 60]])
   assertEq('a dotted 16th is too short for 颤音, long enough for 波音', [heard('| 1.//[tr] ||'), heard('| 1.//[~] ||').length], [[[0, 3 * U, 60]], 3])

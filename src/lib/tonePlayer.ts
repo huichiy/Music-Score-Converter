@@ -85,9 +85,14 @@ export async function createPlayer(): Promise<Player> {
   // slider back. Report the target until the jump has actually happened.
   let seekHold: { beat: number; until: number } | null = null
 
+  // Never stop a stopped transport: Tone's clock then forgets when it had stopped, and the
+  // next start first fires what lies just past that point (a stray note, nearly always
+  // there in a trill) or the first note many times over.
+  const halt = () => { if (transport.state !== 'stopped') transport.stop() }
+
   return {
     async load(events, bpm) {
-      transport.stop()
+      halt()
       transport.cancel()
       transport.ticks = 0
       // Same lag as a seek: until the rewind is audible the old position shows
@@ -120,7 +125,7 @@ export async function createPlayer(): Promise<Player> {
     play() { transport.start() },
     pause() { transport.pause() },
     stop(letRing = false) {
-      transport.stop()
+      halt()
       transport.ticks = 0
       seekHold = null
       // Every note already carries its own scheduled release, so at the natural
