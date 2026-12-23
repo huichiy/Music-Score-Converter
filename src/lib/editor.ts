@@ -1,4 +1,4 @@
-import type { Articulation, ChordNote, GraceNote, Measure, MeasureArray, NoteObject } from '@/types/score'
+import type { Articulation, ChordNote, GraceNote, Measure, MeasureArray, NoteObject, Ornament } from '@/types/score'
 import { isUnpitched } from '../types/score'
 import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, restRunStart } from './renderer'
 import { durationBeats, tupletFactor } from './duration'
@@ -89,6 +89,12 @@ export function editedNote(old: NoteObject, updated: Partial<NoteObject>): NoteO
   if (ornaments) note.ornaments = ornaments
   else delete note.ornaments
   return note
+}
+
+// The ornaments the popup offers for `old` as it is being edited into `updated`: what
+// `editedNote` would let that note keep
+export function offeredOrnaments(old: NoteObject, updated: Partial<NoteObject>): Ornament[] {
+  return editedNote(old, { ...updated, ornaments: ORNAMENTS.map((o) => o.id) }).ornaments ?? []
 }
 
 // Copy of `measures` with one note patched. The edited measure keeps EVERY own

@@ -55,9 +55,10 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **Repeat & Direction Markings** | Renders `\|:` and `:\|` repeat barlines; extracts and displays D.C., D.S., Fine and To Coda, and draws Segno and Coda as signs at the start of their bar; playback jumps to the Coda after D.S. / D.C. and plays every ending of a volta, a third ending included |
 | **Slurs & Chord Stacks** | Curved slur lines above connected notes; double-stop chord notes stacked under the melody |
 | **Articulations & Grace Notes** | Renders accent, staccato, tenuto, marcato, fermata, and grace notes (倚音) above the corresponding number |
+| **笛子 Ornaments** | 颤音 (`1[tr]`), 叠音, 打音, 波音, 花舌, slides, 历音, 剁音, 赠音, 飞指, T / K / TK tonguing, harmonics and breath marks: type them in the text editor, tick them in the note popup, or import the standard ones from MusicXML. Playback sounds **颤音, 叠音, 打音 and 波音** only; all the others are drawn but not sounded |
 | **Transposition** | Dropdown selector transposes the score to any target key — essential for 笛子 players switching instrument lengths |
 | **Measures per Line** | Four measures per line by default, the way Chinese orchestra parts are printed (or 2 / 3 / 5 / 6, or auto-wrap by width). Lines are stretched edge to edge so barlines line up; on a narrow screen a line holds fewer measures instead of shrinking the score. Your choice is remembered |
-| **Click-to-Edit (Route A)** | Click any number in the rendered score to open a popup and change pitch, duration, accidental, or octave; re-renders instantly |
+| **Click-to-Edit (Route A)** | Click any number in the rendered score to open a popup and change pitch, duration, accidental, octave or 笛子 ornaments; re-renders instantly |
 | **Text Editor (Route B)** | Toolbar `≡` button opens a dedicated full-screen editor with a 番茄简谱-aligned text format, live preview underneath, and bidirectional cursor sync between text and rendered notes. Opening a score and pressing 应用 keeps its notes, lengths and playback: mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties (`( 5/ \| 5/ )`) all round-trip |
 | **PDF Input + Page Picker** | Drop a multi-page PDF into the OCR drop zone — page thumbnails appear; click a page, then box-select the part you want or use the whole page for OCR |
 | **Box-Select Crop** | On a 总谱 (full score) page or photo, drag a box around one instrument's row (e.g. 笛子) and send just that strip to OCR — crop images too via the 框选区域 button; iterate row by row into the editable result box |
@@ -142,6 +143,7 @@ Music-Score-Converter/
 │   │   ├── editor.ts             — Route B text serialize / parse + position tracking
 │   │   ├── parser.ts             — MusicXML parser + pitch conversion + transposition
 │   │   ├── layoutPrefs.ts        — Measures-per-line options + remembered choice
+│   │   ├── ornaments.ts          — The 笛子 ornaments: text spellings, order, names, which notes take which
 │   │   ├── partMatch.ts          — Remembers which part is yours across scores
 │   │   ├── pdfTools.ts           — Lazy-loaded pdfjs wrapper
 │   │   ├── playback.ts           — Pure scheduler: repeat/volta expansion → timed events
@@ -196,7 +198,7 @@ Mid-piece key changes are handled by re-reading `<fifths>` inside each measure's
 
 Two parallel editing routes:
 
-- **Route A — Click-to-edit popup**: Each rendered number carries `data-m` / `data-n` attributes pointing back to its measure/note index. Clicking opens a popup with degree, duration, accidental, and octave controls; confirming patches the note object and re-renders the SVG.
+- **Route A — Click-to-edit popup**: Each rendered number carries `data-m` / `data-n` attributes pointing back to its measure/note index. Clicking opens a popup with degree, duration, accidental, octave and ornament controls; confirming patches the note object and re-renders the SVG.
 - **Route B — Text editor**: The score is serialized into a compact text format (see [`docs/JIANPU_FORMAT.md`](docs/JIANPU_FORMAT.md)). The editor offers a live preview (180ms debounce), a togglable format reference drawer, and **bidirectional cursor sync** — caret movement in the text highlights the matching note in the preview, and clicking a note in the preview jumps the caret onto its token.
 
 The text format is aligned with the 番茄简谱 convention so users familiar with that ecosystem can paste scripts directly:
@@ -204,6 +206,7 @@ The text format is aligned with the 番茄简谱 convention so users familiar wi
 - `&mf` `<` `>` `!` for dynamics and hairpins
 - `|:` `:|` `||&fine` `||&dc` for repeats and directions
 - `(1 2 3)` slurs, `1[>]` `1[.]` articulations, `1[2]` grace notes
+- `1[tr]` `1[又]` `1[打]` `1[~]` and the other 笛子 ornaments, several on one note if needed (`1[2][tr][>]`)
 - `[N]` multi-measure rest compression
 - `{1}` `{2}` volta / 跳房子 endings, `~3` triplets (and other tuplets; `~3:2` for a group of 2 notes), `@3/4` mid-piece time signature changes, `X` unpitched percussion
 
@@ -214,7 +217,7 @@ A custom layout engine in `renderer.ts` iterates over note objects and:
 - Lays out a fixed number of measures per line (default 4), stretching each line to the full width so barlines align, and starting a new line early when the next measure won't fit; in auto mode it simply wraps when a measure would exceed `maxWidth` (derived from container width)
 - Draws barlines, measure numbers, octave dots, beaming underlines grouped by beat boundary, and extension dashes for held notes
 - Collapses runs of 2+ consecutive whole-measure rests into a numbered bracket block
-- Renders repeat signs, D.C./D.S. direction text, tempo, dynamic markings, hairpins, slur arcs, articulations (accent / staccato / tenuto / marcato / fermata), grace notes, volta brackets, tuplet brackets (duration-corrected beaming), and mid-piece time signature changes
+- Renders repeat signs, D.C./D.S. direction text, tempo, dynamic markings, hairpins, slur arcs, articulations (accent / staccato / tenuto / marcato / fermata), grace notes, 笛子 ornaments, volta brackets, tuplet brackets (duration-corrected beaming), and mid-piece time signature changes
 
 ### 5. Export
 
@@ -273,7 +276,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **Single melody line only** | Chord voices and harmony notes are intentionally folded into stacked chord notes; full multi-voice rendering is not yet supported |
 | **MIDI triplets approximate** | MIDI has no semantic triplet encoding; durations are snapped to nearest binary value |
 | **MIDI key detection** | Relies on the key signature event in the MIDI header; files exported without this metadata default to C major |
-| **Flute-specific ornaments** | 颤音 / 波音 / 叠音 / 打音 / 花舌 etc. are intentionally not rendered — most are inferred by performers from context |
+| **Only four ornaments sound** | 颤音, 叠音, 打音 and 波音 are played; 花舌, slides, 历音 and the rest are drawn only. MusicXML import reads the standard ornament marks (see `docs/JIANPU_FORMAT.md`); marks other software invented have to be added by hand |
 | **Text editor keeps the notes, not every printed word** | Pressing 应用 changes no pitch, length or playback order, but free-text directions (rit.) are dropped, "D.S. al Coda" prints as "D.S.", and a slur that starts or ends between two tied notes is dropped — see `docs/JIANPU_FORMAT.md` |
 
 ---
@@ -308,7 +311,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - [x] Percussion `X` notes sound in playback — one drum hit for every instrument, quieter than the melody
 - [x] Score fidelity — the text editor keeps mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties; To Coda and third endings play; short ties drawn as digit + arc; MIDI tracks selectable as parts
 - [x] Held notes stay one note after 应用, across barlines too; direction tags (`&segno`, `&ds` …) anywhere in a bar, several on one bar too (`||&tocoda&ds`); Segno / Coda drawn as signs
-- [ ] Flute-specific ornaments — 颤音 / 波音 / 叠音 / 打音 / 花舌
+- [x] 笛子 ornaments — typed, edited, drawn and imported from MusicXML; 颤音 / 叠音 / 打音 / 波音 sound in playback
 - [ ] Multi-voice rendering — duet parts side by side
 
 ---
@@ -362,9 +365,10 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **反复与指示** | 渲染 `\|:` `:\|` 反复纵线；显示 D.C.、D.S.、Fine、To Coda，Segno 和 Coda 画成符号、放在小节开头；播放时 D.S. / D.C. 之后会跳到 Coda，跳房子的每一房（包括第三房）都会按顺序播放 |
 | **连线与和弦** | 连音线弧形；双音/和弦垂直堆叠在主旋律下方 |
 | **表情记号与倚音** | 重音、staccato、tenuto、marcato、fermata、倚音 |
+| **笛子装饰音** | 颤音（`1[tr]`）、叠音、打音、波音、花舌、滑音、历音、剁音、赠音、飞指、吐音 T / K / TK、泛音、换气：可以在文本编辑器里写、在音符弹窗里点选，MusicXML 里的标准记号也能导入。播放时只有**颤音、叠音、打音、波音**会出声，其余只画不响 |
 | **转调** | 下拉菜单一键转到目标调——笛子换调必备 |
 | **每行小节数** | 默认每行 4 小节，跟华乐团分谱的排法一样（也可选 2 / 3 / 5 / 6，或「自动」按宽度换行）。每行左右撑满、小节线对齐；屏幕太窄时自动少放几个小节，不会把谱缩小。会记住你的选择 |
-| **点击编辑（Route A）** | 点击渲染谱面上任何数字，弹出 popup 改音高 / 时值 / 升降号 / 八度 |
+| **点击编辑（Route A）** | 点击渲染谱面上任何数字，弹出 popup 改音高 / 时值 / 升降号 / 八度 / 笛子装饰音 |
 | **文本编辑器（Route B）** | 工具栏 `≡` 按钮打开全屏编辑器：上下分栏，文本在上，实时预览在下，光标双向同步；格式说明可侧滑抽屉显示。文本格式对齐番茄简谱约定。打开文本编辑器直接按「应用」，音符、时值和播放都不变：中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音、短延音（`( 5/ \| 5/ )`）都能保留 |
 | **PDF 输入 + 页面选择器** | 把多页 PDF 拖进 OCR 区，弹出页面缩略图网格，点任一页后框选要的部分，或整页送 OCR |
 | **图片识别 — 简谱识别** | 上传简谱图片（JPG / PNG / PDF），AI 直接转录成 Route B 文本格式——识别结果可手改，一键渲染成真谱（Beta）|
@@ -415,7 +419,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 三步：音级（1–7）→ 八度位移 → 临时升降号。中途变调实时跟随 `<fifths>` 更新。
 
 #### 3. 编辑
-- **Route A**：点击 SVG 数字 → 弹出 popup 改属性 → 即时重渲染
+- **Route A**：点击 SVG 数字 → 弹出 popup 改属性（含装饰音）→ 即时重渲染
 - **Route B**：序列化为 [简谱文本格式](docs/JIANPU_FORMAT.md) → 上下分栏编辑器：文本上、实时预览下、180ms 防抖。**光标双向同步**——文本光标移到音符 token 时预览对应数字高亮；点击预览数字时文本光标跳到对应 token
 
 文本格式参考番茄简谱约定，方便熟悉番茄的用户直接粘贴：
@@ -423,11 +427,12 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - `&mf` 力度、`<` `>` `!` 渐强渐弱
 - `|:` `:|` `||&fine` `||&dc` 反复与段落
 - `(1 2 3)` 连线、`1[>]` `1[.]` 表情、`1[2]` 倚音
+- `1[tr]` `1[又]` `1[打]` `1[~]` 等笛子装饰音，一个音可以叠加几个（`1[2][tr][>]`）
 - `[N]` 多小节休止压缩
 - `{1}` `{2}` 跳房子、`~3` 三连音（及其他连音；`~3:2` 表示这一组只有 2 个音）、`@3/4` 中途变拍号、`X` 无固定音高的打击乐
 
 #### 4. SVG 渲染
-自定义排版引擎：预计算小节宽度 → 自动换行 → 绘制纵线、小节编号、八度点、减时线、增时线、连续休止合并括号、反复符号、指示文字、力度、hairpin、连音弧、表情、倚音、跳房子括号、连音括号（时值修正）、中途变拍号
+自定义排版引擎：预计算小节宽度 → 自动换行 → 绘制纵线、小节编号、八度点、减时线、增时线、连续休止合并括号、反复符号、指示文字、力度、hairpin、连音弧、表情、倚音、笛子装饰音、跳房子括号、连音括号（时值修正）、中途变拍号
 
 #### 5. 导出
 SVG 序列化为 Blob → 等 `document.fonts.ready` → 绘制到 2× Canvas → PNG / JPEG
@@ -478,7 +483,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 | **单旋律线** | 和弦折叠为垂直堆叠，完整多声部尚未支持 |
 | **MIDI 三连音近似** | MIDI 无三连音语义，时值对齐至最近二进制 |
 | **MIDI 调号依赖文件头** | 无调号元数据时默认 C 大调 |
-| **暂不支持笛子专属技巧** | 颤音 / 波音 / 叠音 / 打音 / 花舌等暂不渲染——演奏者按语境补 |
+| **装饰音只有四种会出声** | 颤音、叠音、打音、波音会播放；花舌、滑音、历音等只画不响。MusicXML 导入只读标准记号（见 `docs/JIANPU_FORMAT.md`），其他软件自创的记号要手动加 |
 | **文本编辑器只保证音符不变** | 按「应用」不会改音高、时值和播放顺序，但自由方向文字（rit.）会丢，「D.S. al Coda」会印成「D.S.」，在延音线两个音之间开始或结束的连线会丢——详见 `docs/JIANPU_FORMAT.md` |
 
 ---
@@ -512,7 +517,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 - [x] 打击乐 `X` 音符播放时会响——所有乐器同一个鼓声，比旋律轻一些
 - [x] 乐谱保真——文本编辑器保留中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音与短延音；播放跟随 To Coda 和第三房；短延音画成「数字 + 延音线」；MIDI 音轨可选声部
 - [x] 按住的长音应用后仍只发一次声（跨小节也一样）；方向标签（`&segno` `&ds` 等）可写在小节里任何位置，一个小节可以有几个（`||&tocoda&ds`）；Segno / Coda 画成符号
-- [ ] 笛子专属技巧（颤音 / 波音 / 叠音 / 打音 / 花舌）
+- [x] 笛子装饰音——文本、弹窗、谱面、MusicXML 导入；颤音 / 叠音 / 打音 / 波音 播放出声
 - [ ] 多声部并排渲染
 
 ---

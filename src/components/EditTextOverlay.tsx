@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import { ORNAMENTS } from '@/lib/ornaments'
 import { useScoreStore } from '@/store/scoreStore'
 import { serializeToText, parseFromText } from '@/lib/editor'
 import type { NotePosition } from '@/lib/editor'
@@ -89,6 +90,13 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
       ['1[2]', '2 装饰 1'],
       ['1[#2]', '可带升降号'],
     ],
+  },
+  {
+    label: '笛子装饰音（颤音、叠音、打音、波音会出声）',
+    items: ORNAMENTS.map(({ text, aliases, name }): [string, string] => [
+      `1[${text}]`,
+      aliases ? `${name}（${aliases.map((a) => `1[${a}]`).join(' ')} 也可以）` : name,
+    ]),
   },
   {
     label: '连线',

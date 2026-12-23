@@ -2,7 +2,7 @@
 // Run via: npx tsx scripts/test-ornaments.ts
 
 import { ORNAMENTS, ornamentOfText, withOrnament, allowedOrnaments } from '../src/lib/ornaments'
-import { serializeToText, parseFromText, editedNote } from '../src/lib/editor'
+import { serializeToText, parseFromText, editedNote, offeredOrnaments } from '../src/lib/editor'
 import { isCollapsibleRest, renderJianpuSVG } from '../src/lib/renderer'
 import { noteBeats } from '../src/lib/duration'
 import { buildPlaybackEvents, expandRepeats, nearestNoteStart, totalBeatsOf } from '../src/lib/playback'
@@ -570,6 +570,19 @@ describe('playback: a trill\'s speed follows the written tempo', () => {
   const ev = at('|: 1 5[tr] - 1 :|', 60)
   assertEq('one occurrence to seek to', [1, 1.95, 2.9].map((b) => nearestNoteStart(ev, 0, 1, b)), [1, 1, 1])
   assertEq('its events follow each other', ev.every((e, i) => i === 0 || e.startBeat >= ev[i - 1].startBeat), true)
+})
+
+describe('popup: the ornaments offered for the note as edited', () => {
+  const all = ORNAMENTS.map((o) => o.id)
+  const x: Ornament[] = ['flutter', 'tongueT', 'tongueK', 'tongueTK', 'breath']
+  assertEq('a note', offeredOrnaments(note(), {}), all)
+  assertEq('a note turned into a rest', offeredOrnaments(note(), { rest: true }), ['breath'])
+  assertEq('a rest', offeredOrnaments(note({ rest: true, degree: 0 }), {}), ['breath'])
+  assertEq('a rest turned into a note', offeredOrnaments(note({ rest: true, degree: 0 }), { rest: false, degree: 1 }), all)
+  assertEq('an X', offeredOrnaments(note({ degree: 0 }), { degree: 0, rest: false }), x)
+  assertEq('an X given a degree', offeredOrnaments(note({ degree: 0 }), { degree: 3 }), all)
+  assertEq('a held note', offeredOrnaments(note({ tie: true }), { degree: 1, octave: 0, accidental: '' }), [])
+  assertEq('a held note given a new pitch', offeredOrnaments(note({ tie: true }), { degree: 2 }), all)
 })
 
 console.log(`\nResults: ${pass} passed, ${fail} failed`)

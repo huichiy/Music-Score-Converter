@@ -62,7 +62,7 @@ Music-Score-Converter/
 ├── src/
 │   ├── App.tsx                      — Two-layer landing/tool entry
 │   ├── components/
-│   │   ├── EditNotePopup.tsx        — Route A click-to-edit popup
+│   │   ├── EditNotePopup.tsx        — Route A click-to-edit popup (pitch, length, rest, 装饰音 — only those `offeredOrnaments` allows)
 │   │   ├── EditTextOverlay.tsx      — Route B full-screen text editor
 │   │   ├── LandingPage.tsx          — Marketing/intro layer (no tool widgets)
 │   │   ├── OcrSection.tsx           — OCR drop zone + open settings
@@ -81,7 +81,7 @@ Music-Score-Converter/
 │   │   ├── scoreFile.ts             — file → LoadedScore, pure (no store, no DOM): kind check, MusicXML/MXL/MIDI/ABC reading, part listing + melody scoring, transpose options
 │   │   ├── parser.ts                — MusicXML parser, MIDI reader (midiToJianpu), pitch conversion, transposition
 │   │   ├── renderer.ts              — SVG layout engine
-│   │   ├── editor.ts                — Route B serialize/parse + token positions + Route A `editedNote`
+│   │   ├── editor.ts                — Route B serialize/parse + token positions + Route A `editedNote` / `offeredOrnaments`
 │   │   ├── ornaments.ts             — `ORNAMENTS`: the dizi ornaments' Route B spellings, order and names; `ornamentOfText`, `withOrnament`, `allowedOrnaments` (rest: breath only; X: no pitched ones; tie: none)
 │   │   ├── directions.ts            — `classifyDirection`: Fine / D.C. / D.S. / Segno / To Coda / Coda from a direction's text; `addDirections`: a bar's list
 │   │   ├── meter.ts                 — `parseMeter` / `barBeatsOf` (additive `3+2/8`, "none", clamped)
@@ -301,9 +301,9 @@ Scope: optional, one lowercase word naming the area: `app`, `parser`, `renderer`
 - [x] Score fidelity (2026-12): the text editor keeps `1=X` mid-piece key changes, `&coda` / `&tocoda`, notes longer than a whole note and short ties (`( 5/ | 5/ )`, chains included); To Coda playback after D.C. / D.S.; third endings play; short ties drawn as digit + tie arc on the page; MIDI tracks selectable as parts (remembered part, melody scoring, selector) — `.scratch/score-fidelity/`
 - [x] Round-trip and direction marks (2026-12): a held note sounds once after 应用 (tie chains, across a barline too), a dash after a full tuplet is a whole beat, direction tags anywhere in a bar, every MusicXML form of To Coda, Segno / Coda drawn as signs at the start of their bar; a property test guards it — `.scratch/roundtrip-invariant/`, `.scratch/direction-placement/`
 - [x] Follow-ups (2026-12): several directions on one bar (`_directions`), a rest at an arc's edge is outside the arc, a mark inside a tie's arc is kept, a crowded line moves down so the marks above it do not touch (headroom), a tab icon — `.scratch/followups-2026-12/`
+- [x] 笛子 ornaments (2026-12): 17 ornaments typed in Route B (`1[tr]`), ticked in the note popup, drawn, and imported from MusicXML; 颤音 / 叠音 / 打音 / 波音 sound in playback, the rest are drawn only — `docs/superpowers/specs/2026-12-23-dizi-ornaments-design.md`
 
 ### Pending
-- [ ] 笛子 ornaments — parse MusicXML `<ornaments>` + render symbols; Route B syntax extension: `1[tr]` 颤音, `1[~]` 波音, `1[又]` 叠音, `1[打]` 打音, `1[*]` 花舌
 - [ ] Multi-voice rendering (long term — architectural change)
 
 ## Market & Strategy
