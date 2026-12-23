@@ -319,7 +319,7 @@ describe('10. Slurs: only ones that close are drawn', () => {
   const stopLate = measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3, slurStop: true }), note({ degree: 4 })])
   const throughRests = arcs(render([measure([note({ slurStart: true }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4 })]), { _multiRest: 3 }, stopLate], '4/4', 1))
   assertEq('three pieces, one per line', throughRests.map(a => a.y), [70, 150, 230])
-  assertEq('line 1 from the note, later pieces from startX + 22', throughRests.map(a => a.x1), [22, 42, 42])
+  assertEq('line 1 from right of its measure number, later pieces from startX + 22', throughRests.map(a => a.x1), [30, 42, 42])
 
   // Same score, wrapped by width instead of by count
   const wide = measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3, slurStop: true }), note({ degree: 4 }), note({ degree: 5 }), note({ degree: 6 })])
@@ -598,6 +598,44 @@ describe('a tuplet bracket at a line start clears the measure number', () => {
   assertEq('behind a 1=D label: unchanged', key.x1, 54)
   const pickup = tuplets(render([triplets({ _pickup: true }), bar()]))[0]
   assertEq('a pickup prints no number: unchanged', pickup.x1, 22)
+
+  // 32nds beside a three-digit number: 48 - 42 leaves no room for lines around the digit
+  const tiny = (n: number) => render([{ _multiRest: 98 }, bar(), measure([...Array.from({ length: n }, () => note({ degree: 5, type: '32nd', tuplet: 3, tupletLen: n })), note()])], '4/4', 0, 300)
+  for (const n of [3, 2, 1]) {
+    const g = tiny(n).match(/<g class="jn-tuplet">([\s\S]*?)<\/g>/)![1]
+    assertEq(`${n} 32nds at bar 100: the 3 alone, right of the number, no line drawn backwards`,
+      [/<line/.test(g), texts(g).map(t => t.text), texts(g)[0].x - 3 >= 20 + 18], [false, ['3'], true])
+  }
+})
+
+describe('an arc clears the measure number and the volta label', () => {
+  const pair = (type: NoteObject['type'], meta: Meta = {}) =>
+    measure([note({ type, slurStart: true }), note({ type, slurStop: true }), note(), note()], meta)
+  // One bar per line, not stretched; `n` bars go before
+  const at = (n: number, ...ms: Measure[]) => render([...(n > 1 ? [{ _multiRest: n - 1 }] : []), bar(), ...ms], '4/4', 0, 240)
+  const last = <X,>(xs: X[]) => xs[xs.length - 1]
+  const span = (svg: string) => { const a = last(arcs(svg)); return [a.x1, a.x2] }
+  const tieSpan = (svg: string) => last([...svg.matchAll(/class="jn-tie" d="M ([\d.-]+),[\d.-]+ Q [\d.-]+,[\d.-]+ ([\d.-]+),/g)]).slice(1).map(parseFloat)
+
+  assertEq('a slur from the first note starts right of the number, ends where it did', span(at(1, pair('quarter'))), [30, 74])
+  assertEq('…of two digits', span(at(9, pair('quarter'))), [36, 74])
+  assertEq('…and right of a volta label beside it', span(at(1, pair('quarter', { _volta: 1 }))), [44, 74])
+  assertEq('the same on a volta that starts mid-line', span(render([bar(), pair('quarter', { _volta: 1 })])), [194, 234])
+  assertEq('mid-line without a label: from the note', span(render([bar(), pair('quarter')])), [182, 234])
+  assertEq('two 16ths under number and label: still 8 long, never backwards', span(at(99, pair('16th', { _volta: 1 }))), [56, 64])
+  assertEq('a pickup prints no number: from the note', arcs(render([pair('quarter', { _pickup: true }), bar()]))[0].x1, 22)
+
+  // continued from the line above
+  const open = measure([note(), note(), note(), note({ slurStart: true })])
+  const close = (k: number, meta: Meta = {}) => measure([0, 1, 2, 3].map(j => note({ slurStop: j === k })), meta)
+  assertEq('closing on the first note, beside a two-digit number', span(at(8, open, close(0))), [36, 44])
+  assertEq('closing further on, past a volta label', span(at(8, open, close(1, { _volta: 1 }))), [50, 74])
+  assertEq('without a label: from startX + 22, as before', span(at(8, open, close(1))), [42, 74])
+
+  // a tie arc is as high as the number only when it is lifted over a second octave dot
+  const tied = (octave: number) => measure([note({ octave }), note({ octave, type: 'eighth', tie: true }), note({ type: 'eighth' }), note()], { _volta: 1 })
+  assertEq('a tie arc over two dots clears number and label', tieSpan(at(9, tied(2))), [50, 65])
+  assertEq('a plain tie arc passes under them: unchanged', tieSpan(at(9, tied(0))), [30, 65])
 })
 
 // ── Segno / Coda signs (direction-placement 01) ───────────────────────────
@@ -807,6 +845,11 @@ describe('a crowded sign bar moves its line down by what it lacks', () => {
 
   const mid = render([bar(), slurred({ _direction: 'Segno' })], '4/4', 0, 340)
   assertEq('a sign + slur with room enough: nothing moves', baselines(mid), [100, 180])
+
+  // a hairpin on the line above reaches 53 over this baseline: a sign at 52 looked joined to it
+  const under = (first: Meta) => render([bar(first), slurred({ _direction: 'Segno' })], '4/4', 0, 340)
+  assertEq('a sign + slur under a hairpin: 2 further down than the hairpin alone', baselines(under({ _wedge: 'cresc' })), [100, 190])
+  assertEq('…a plain sign under a hairpin has room: nothing more', baselines(render([bar({ _wedge: 'cresc' }), bar({ _direction: 'Segno' })], '4/4', 0, 340)), [100, 188])
 
   // the most crowded bar of a line decides, not the sum
   const two = render([slurred({ _direction: 'Segno' }), slurred({ _direction: 'Coda' })])

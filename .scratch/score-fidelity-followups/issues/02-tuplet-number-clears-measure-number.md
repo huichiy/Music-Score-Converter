@@ -19,3 +19,4 @@ Decisions:
 ## Comments
 
 - 2026-12-23: reproduced (a triplet opening line 2: the bracket's left hook ran through the "5"), then fixed: at a line start the bracket begins right of the measure number and the 3 is centred on what is left. Screenshots: `../assets/02-before.png`, `../assets/02-after.png`. One older test (`it spans exactly the two notes`) was a line-start group and now expects the shifted left end.
+- 2026-12-23 (review): a group too short for its bracket (32nds beside a three-digit number) had its left line drawn backwards; it now prints the 3 alone.

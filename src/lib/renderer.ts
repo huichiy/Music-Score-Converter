@@ -45,10 +45,11 @@ const FONT_FAMILY = "Inter, system-ui, -apple-system, 'Helvetica Neue', Arial, s
 const SIGN_SIZE = 14
 const SIGN_GAP = 2
 // Heights above the baseline. The sign rests where the direction text does and lifts over the notes'
-// marks. Its top has to stay under what the line above can reach (53), or under a volta line (44) /
-// the header; a bar that needs more moves its line down by the difference (headroom)
+// marks. Its top has to stay at 52, or a little lower under a hairpin of the line above (which reaches
+// 53), a volta line (44) or the header; a bar that needs more moves its line down by the difference (headroom)
 const SIGN_REST = 20
 const SIGN_TOP = 52
+const SIGN_TOP_HAIRPIN = 50
 const SIGN_TOP_LOW = 43
 // How far above the baseline each mark reaches at most (see the drawing code of each)
 const ARTICULATION_REACH = 29
@@ -291,16 +292,23 @@ function renderVoltaBracket(
   els.push(`</g>`)
 }
 
-function renderTupletBracket(els: string[], x1: number, x2: number, y: number, n: number, color: string): void {
+// Returns what it drew, for `above`. The digit takes 12px of the bracket: a group with less than that
+// (32nds beside a three-digit measure number) gets the digit alone, never lines drawn backwards
+function renderTupletBracket(els: string[], x1: number, x2: number, y: number, n: number, color: string): Above[] {
   const by = y - 28
-  const mid = (x1 + x2) / 2
+  const mid = Math.max((x1 + x2) / 2, x1 + 3)
+  const drawn: Above[] = [{ x1: mid - 6, x2: mid + 6, rise: TUPLET_DIGIT_REACH }]
   els.push(`<g class="jn-tuplet">`)
-  els.push(`<line x1="${x1}" y1="${by}" x2="${mid - 6}" y2="${by}" stroke="${color}" stroke-width="1"/>`)
-  els.push(`<line x1="${mid + 6}" y1="${by}" x2="${x2}" y2="${by}" stroke="${color}" stroke-width="1"/>`)
-  els.push(`<line x1="${x1}" y1="${by}" x2="${x1}" y2="${by + 5}" stroke="${color}" stroke-width="1"/>`)
-  els.push(`<line x1="${x2}" y1="${by}" x2="${x2}" y2="${by + 5}" stroke="${color}" stroke-width="1"/>`)
+  if (x2 - x1 >= 12) {
+    els.push(`<line x1="${x1}" y1="${by}" x2="${mid - 6}" y2="${by}" stroke="${color}" stroke-width="1"/>`)
+    els.push(`<line x1="${mid + 6}" y1="${by}" x2="${x2}" y2="${by}" stroke="${color}" stroke-width="1"/>`)
+    els.push(`<line x1="${x1}" y1="${by}" x2="${x1}" y2="${by + 5}" stroke="${color}" stroke-width="1"/>`)
+    els.push(`<line x1="${x2}" y1="${by}" x2="${x2}" y2="${by + 5}" stroke="${color}" stroke-width="1"/>`)
+    drawn.push({ x1, x2, rise: TUPLET_LINE_REACH })
+  }
   els.push(`<text x="${mid}" y="${by + 3.5}" font-family="${FONT_FAMILY}" font-size="10" font-style="italic" fill="${color}" text-anchor="middle">${n}</text>`)
   els.push(`</g>`)
+  return drawn
 }
 
 // What a note draws, as predicates both the drawing and the width/extent maths read
@@ -469,18 +477,34 @@ export function blockLengthOf(m: Measure): number {
   return typeof n === 'number' && Number.isFinite(n) ? Math.max(0, n) : 0
 }
 
-function renderSlurArc(els: string[], x1: number, x2: number, y: number, color: string): void {
-  const arcY = y - 30
+// The arc now open: the note it stops at, where its piece on this line starts, and `left`, which that
+// piece may not cross (the measure number or volta label beside its first note)
+interface OpenArc { stop: NoteObject | null; x: number; left: number; y: number; lift: number }
+
+// Where an open arc's piece on this line runs, ending at `end`: at least 8px long (one that closes on
+// a line's first note would start right of its own end), and never left of `arc.left`
+function arcSpan(arc: OpenArc, end: number): { x1: number; x2: number } {
+  const x1 = Math.max(arc.left, Math.min(arc.x, end - 8))
+  return { x1, x2: Math.max(end, x1 + 8) }
+}
+
+// Both arc drawers return what they drew, for `above`
+function renderSlurArc(els: string[], arc: OpenArc, end: number, color: string): Above {
+  const { x1, x2 } = arcSpan(arc, end)
+  const arcY = arc.y - 30
   const midX = (x1 + x2) / 2
   els.push(`<path d="M ${x1},${arcY} Q ${midX},${arcY - 12} ${x2},${arcY}" fill="none" stroke="${color}" stroke-width="1.2"/>`)
+  return { x1, x2, rise: SLUR_REACH }
 }
 
 // The arc of a short tie: lower and flatter than a slur (which may run over it), and lifted above
 // the octave dots of its notes (the 2nd dot up sits at y - 24). Its own class keeps it apart from slurs.
-function renderTieArc(els: string[], x1: number, x2: number, y: number, color: string, lift = 0): void {
-  const arcY = y - 24 - lift
+function renderTieArc(els: string[], arc: OpenArc, end: number, color: string): Above {
+  const { x1, x2 } = arcSpan(arc, end)
+  const arcY = arc.y - 24 - arc.lift
   const midX = (x1 + x2) / 2
   els.push(`<path class="jn-tie" d="M ${x1},${arcY} Q ${midX},${arcY - 8} ${x2},${arcY}" fill="none" stroke="${color}" stroke-width="1.2"/>`)
+  return { x1, x2, rise: TIE_REACH + arc.lift }
 }
 
 // Something drawn above a line's baseline: where it lies across, and how high it reaches
@@ -590,10 +614,9 @@ function drawScore(
   // every following line. A continuation in `tieEnds` is drawn as its digit, not a dash.
   const { slurs: slurEnds, ties: tieEnds } = scoreArcs(measures)
   const redrawn = new Set(tieEnds.values())
-  // The one slur / tie arc currently open: where it stops, and where its visible piece starts on
-  // this line (`lift`: the tie arc rides above the octave dots)
-  const slur: { stop: NoteObject | null; x: number; y: number } = { stop: null, x: 0, y: 0 }
-  const tie: { stop: NoteObject | null; x: number; y: number; lift: number } = { stop: null, x: 0, y: 0, lift: 0 }
+  // The one slur / tie arc currently open (`lift`: a tie arc rides above the octave dots)
+  const slur: OpenArc = { stop: null, x: 0, left: 0, y: 0, lift: 0 }
+  const tie: OpenArc = { stop: null, x: 0, left: 0, y: 0, lift: 0 }
   // Volta continuity: consecutive measures with the same _volta share one bracket
   let prevVoltaNum: number | null = null
 
@@ -635,20 +658,26 @@ function drawScore(
   let origIdx = 0
   // Deepest chord stack / hairpin on the current line: the next line starts that much lower
   let lineChordExtra = 0
+  // Whether this line, and the one above it, carry a hairpin
+  let hairpinHere = false
+  let hairpinAbove = false
 
   // Start a new line. An open slur or tie arc is closed at the line's end and picks up again after
   // the measure number (startX + 22 — from startX it ran straight through it). Both the measure and
   // the multi-rest branch wrap through here.
   const wrapLine = () => {
-    if (slur.stop) renderSlurArc(svgElements, slur.x, currentX, slur.y, svgColor)
-    if (tie.stop) renderTieArc(svgElements, tie.x, currentX, tie.y, svgColor, tie.lift)
+    if (slur.stop) renderSlurArc(svgElements, slur, currentX, svgColor)
+    if (tie.stop) renderTieArc(svgElements, tie, currentX, svgColor)
     currentX = startX
     line++
     currentY += lineHeight + lineChordExtra + (headroom[line] ?? 0)
     lineChordExtra = 0
+    hairpinAbove = hairpinHere
+    hairpinHere = false
     for (const arc of [slur, tie]) {
       if (arc.stop) {
         arc.x = startX + SLUR_CONTINUE_DX
+        arc.left = startX + 3
         arc.y = currentY
       }
     }
@@ -707,12 +736,27 @@ function drawScore(
     if (plan ? plan.lineStart[i] && i > 0 : currentX + measureWidth > maxWidth && currentX > startX) wrapLine()
 
     const numberDigits = currentX === startX ? startLine() : 0
-    // What a volta label (and a sign) at a line start must clear: the measure number's width
+    // What a volta label, a tuplet bracket, a sign or an arc at a line start must clear: the measure
+    // number's width
     const labelShift = numberDigits > 0 ? numberDigits * 6 + 4 : 0
     // Everything this bar draws above its baseline, for placing a Segno / Coda sign
     const above: Above[] = []
 
     const measureStartX = currentX
+
+    const voltaHead = measureArr._volta !== undefined && prevVoltaNum !== measureArr._volta
+    // Right of the measure number and of a volta's "N." label: where a sign or an arc may begin
+    const labelEnd = measureStartX + labelShift + (voltaHead ? 6 * String(measureArr._volta).length + 8 : 0)
+    // Slurs, and tie arcs lifted over octave dots, are as high as those labels; a plain tie arc passes below
+    const clearLabels = (arc: OpenArc) => {
+      if (arc === tie && tie.lift === 0) return
+      arc.x = Math.max(arc.x, labelEnd)
+      arc.left = Math.max(arc.left, labelEnd)
+    }
+    if (measureStartX === startX) {
+      if (slur.stop) clearLabels(slur)
+      if (tie.stop) clearLabels(tie)
+    }
 
     if (measureArr._key) {
       svgElements.push(`<text x="${currentX + 2}" y="${currentY}" font-family="${FONT_FAMILY}" font-size="13" font-weight="600" fill="${svgColor}">1=${escapeSVG(measureArr._key)}</text>`)
@@ -797,36 +841,31 @@ function drawScore(
       // <slur stop/><slur start/>). Starting first overwrote the open arc's
       // origin, so the first arc was lost and the second one drawn from nowhere.
       if (slur.stop === note) {
-        const slurEndX = currentX + numXOffset + 12
-        // At least 8px long: a slur continued from the line above that closes on this line's
-        // first note would otherwise start (startX + 22) right of its own end
-        renderSlurArc(svgElements, Math.min(slur.x, slurEndX - 8), slurEndX, slur.y, svgColor)
-        above.push({ x1: Math.min(slur.x, slurEndX - 8), x2: slurEndX, rise: SLUR_REACH })
+        above.push(renderSlurArc(svgElements, slur, currentX + numXOffset + 12, svgColor))
         slur.stop = null
       }
       const pairedStop = slurEnds.get(note)
       if (pairedStop) {
         slur.stop = pairedStop
         slur.x = currentX + graceRoomOf(note) + 2
+        slur.left = startX
         slur.y = currentY
+        clearLabels(slur)
       }
 
       // A short tie arc closes the same way (stop before start: in a chain 5/ 5/ 5/ the middle note does both)
       if (tie.stop === note) {
-        const tieEndX = currentX + numXOffset + TIE_END_DX
-        // At least 8px long, and right of the barline: continued from the line above onto a bar's
-        // first digit, the piece is a short arc over that digit
-        const x1 = Math.max(startX + 3, Math.min(tie.x, tieEndX - 8))
-        renderTieArc(svgElements, x1, Math.max(tieEndX, x1 + 8), tie.y, svgColor, tie.lift)
-        above.push({ x1, x2: Math.max(tieEndX, x1 + 8), rise: TIE_REACH + tie.lift })
+        above.push(renderTieArc(svgElements, tie, currentX + numXOffset + TIE_END_DX, svgColor))
         tie.stop = null
       }
       const tieTo = tieEnds.get(note)
       if (tieTo) {
         tie.stop = tieTo
         tie.x = currentX + numXOffset + TIE_START_DX
+        tie.left = startX
         tie.y = currentY
         tie.lift = 6 * Math.max(0, note.octave - 1)
+        clearLabels(tie)
       }
 
       const extraBeats = renderExtensionDashes(svgElements, note, currentX, numXOffset, noteWidth, currentY, svgColor)
@@ -851,11 +890,7 @@ function drawScore(
           // At a line start the bracket begins right of the measure number (its left hook ran through
           // it); elsewhere labelShift is 0 and startX is left of every group
           const x1 = Math.max(tupletStartX + 2, startX + labelShift)
-          const x2 = currentX - 2
-          renderTupletBracket(svgElements, x1, x2, currentY, tupletDigit, svgColor)
-          const mid = (x1 + x2) / 2
-          above.push({ x1, x2, rise: TUPLET_LINE_REACH })
-          above.push({ x1: mid - 6, x2: mid + 6, rise: TUPLET_DIGIT_REACH })
+          above.push(...renderTupletBracket(svgElements, x1, currentX - 2, currentY, tupletDigit, svgColor))
           tupletStartX = null
         }
       }
@@ -874,7 +909,6 @@ function drawScore(
 
     if (currentX > maxTotalWidth) maxTotalWidth = currentX
 
-    const voltaHead = measureArr._volta !== undefined && prevVoltaNum !== measureArr._volta
     if (measureArr._volta !== undefined) {
       // A volta line stays where it was: on a moved line it is that much higher, over the sign
       renderVoltaBracket(svgElements, measureStartX, currentX, currentY - (headroom[line] ?? 0), measureArr._volta, voltaHead, svgColor, labelShift)
@@ -886,13 +920,13 @@ function drawScore(
       if (kind === 'segno' || kind === 'coda') {
         // Segno and Coda mark where the music jumps to: a sign at the bar's start
         // (right of the measure number and of a volta's "N." label)
-        const x = measureStartX + 2 + labelShift
-          + (voltaHead ? 6 * String(measureArr._volta).length + 8 : 0)
+        const x = labelEnd + 2
         // Arcs still open here run on past the bar
         if (slur.stop) above.push({ x1: slur.x, x2: currentX, rise: SLUR_REACH })
         if (tie.stop) above.push({ x1: tie.x, x2: currentX, rise: TIE_REACH + tie.lift })
         const underHeader = line === 0 && x < headerRight
-        const ceiling = measureArr._volta !== undefined || underHeader ? SIGN_TOP_LOW : SIGN_TOP
+        const ceiling = measureArr._volta !== undefined || underHeader ? SIGN_TOP_LOW
+          : hairpinAbove ? SIGN_TOP_HAIRPIN : SIGN_TOP
         const rise = signRise(above, x)
         lacking[line] = Math.max(lacking[line] ?? 0, rise + SIGN_SIZE - ceiling)
         renderSign(svgElements, kind, x, currentY - rise, svgColor)
@@ -912,6 +946,7 @@ function drawScore(
     }
 
     if (measureArr._wedge) {
+      hairpinHere = true
       const hairpinY = currentY + 30 + chordOffset
       const hairpinH = 5
       const mStartX = measureStartX + 4
