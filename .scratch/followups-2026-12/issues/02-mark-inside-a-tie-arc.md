@@ -6,9 +6,13 @@ Also `/favicon.ico` answers 404 on every first load: add a small SVG icon and li
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Editor tests: `( 5 | 5[>] )`, `( 5 5/[>] )`, `( 5 | 5[2] )`; a slur `( 5 | 6[>] )` keeps its mark on the 6
-- [ ] A mark on both notes: the later one wins, as it does within a bar
-- [ ] No 404 on first load, in dev and in the production build's subpath
-- [ ] `npm run test` and `npm run build` pass
+- [x] Editor tests: `( 5 | 5[>] )`, `( 5 5/[>] )`, `( 5 | 5[2] )`; a slur `( 5 | 6[>] )` keeps its mark on the 6
+- [x] A mark on both notes: the later one wins, as it does within a bar
+- [x] No 404 on first load, in dev and in the production build's subpath
+- [x] `npm run test` and `npm run build` pass
+
+## Comments
+
+- 2026-12-23: resolved. `closeArc` (editor.ts) moves the second note's articulation and grace note to the held note. Icon: `public/favicon.svg`; its link loads with no error in dev and under `/Music-Score-Converter/`. `npm run preview` on its own serves at `/` while the build points at the subpath (`vite.config.ts` base follows `command`), so the preview check used `npx vite preview --base /Music-Score-Converter/`.

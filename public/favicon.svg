@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- A jianpu 1 with its octave dot and beam line: dark ink on a light ground -->
+  <rect x="0.5" y="0.5" width="15" height="15" rx="2" fill="#F7F5F0" stroke="#8A857C"/>
+  <circle cx="8.5" cy="3" r="1.4" fill="#1A1A1A"/>
+  <path d="M7 5h3v7H8V7.2l-2.2 1V6.3z" fill="#1A1A1A"/>
+  <rect x="4" y="13" width="8" height="1.2" fill="#1A1A1A"/>
+</svg>
