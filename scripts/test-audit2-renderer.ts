@@ -757,6 +757,62 @@ describe('a Segno / Coda sign at a line start', () => {
   assertEq('a volta bar at a line start: right of number and label', touching(volta), [])
 })
 
+// ── Headroom for a crowded sign bar (followups-2026-12 01) ────────────────
+// The marks above the notes, as boxes by kind: no two kinds may overlap
+function collisions(svg: string): string[] {
+  const groups: [string, Box[]][] = [
+    ['sign', signs(svg).map(s => s.box)],
+    ['tuplet', [...svg.matchAll(/<g class="jn-tuplet">([\s\S]*?)<\/g>/g)].flatMap(([, g]) => boxes(g))],
+    ['arc', boxes([...svg.replace(SIGN, '').matchAll(/<path (?:class="jn-tie" )?d="M [^>]*>/g)].map(m => m[0]).join('\n'))],
+    ['volta', [...svg.matchAll(/<g class="jn-volta">([\s\S]*?)<\/g>/g)].flatMap(([, g]) => boxes(g))],
+  ]
+  const hit = (a: Box, b: Box) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2
+  return groups.flatMap(([n, as], i) => groups.slice(i + 1)
+    .filter(([, bs]) => as.some(a => bs.some(b => hit(a, b)))).map(([m]) => `${n} / ${m}`))
+}
+
+describe('a crowded sign bar moves its line down by what it lacks', () => {
+  const triplet = () => note({ degree: 5, type: 'eighth', tuplet: 3 })
+  const trip = (meta: Meta) => measure([triplet(), triplet(), triplet(), note(), note(), note()], meta)
+  const slurred = (meta: Meta = {}) => measure([note({ slurStart: true }), note({ slurStop: true }), note(), note()], meta)
+  const baselines = (svg: string) => distinct(mainNotes(svg).map(t => t.y))
+  const notesX = (svg: string) => mainNotes(svg).map(t => t.x)
+  const height = (svg: string) => parseFloat(svg.match(/height="([\d.]+)"/)![1])
+
+  // sign + volta + triplet at a line start (340 wide: one bar per line). The sign's top must be
+  // 1 under the volta line and its foot 2 over the "3": 5 more than there is
+  const bars = (d: string) => [bar(), trip({ _volta: 1, _direction: d }), bar()]
+  const a = render(bars('Segno'), '4/4', 0, 340)
+  assertEq('sign + volta + triplet at a line start: nothing overlaps', collisions(a), [])
+  assertEq('…its line and every later one move down 5, the line above stays', baselines(a), [100, 185, 265])
+  assertEq('…the volta line stays where it was, above the sign', [voltas(a)[0].y, signBox(a).y1 > voltas(a)[0].y], [136, true])
+  assertEq('…no note moves sideways; the sheet grows by 5',
+    [notesX(a), height(a)], [notesX(render(bars(''), '4/4', 0, 340)), height(render(bars(''), '4/4', 0, 340)) + 5])
+
+  for (const [tempo, y] of [['', 100], ['120', 120]] as const) {
+    const b = render([slurred({ _direction: 'Segno' }), bar()], '4/4', 0, 800, tempo)
+    assertEq(`sign + slur on the first line, tempo "${tempo}": nothing overlaps, under the header`, [collisions(b), signBox(b).y1 >= y - 43], [[], true])
+    assertEq('…the line moves down 9', baselines(b), [y + 9])
+  }
+
+  const c = render([bar(), slurred({ _volta: 1, _direction: 'Coda' })], '4/4', 0, 340)
+  assertEq('sign + volta + slur: nothing overlaps', collisions(c), [])
+  assertEq('…9 down, the volta line stays', [baselines(c), voltas(c)[0].y], [[100, 189], 136])
+
+  const joined = render([slurred({ _volta: 1, _direction: 'Segno' }), bar({ _volta: 1 })])
+  assertEq('a volta that runs on stays one line on a moved line', distinct(voltas(joined).map(v => v.y)), [56])
+
+  const tall = render([bar(), measure([note({ degree: 5, octave: 3, articulation: 'accent' }), note()], { _direction: 'Segno' })], '4/4', 0, 340)
+  assertEq('a sign over a very high accented note: clear, 11 down', [touching(tall), baselines(tall)], [[], [111]])
+
+  const mid = render([bar(), slurred({ _direction: 'Segno' })], '4/4', 0, 340)
+  assertEq('a sign + slur with room enough: nothing moves', baselines(mid), [100, 180])
+
+  // the most crowded bar of a line decides, not the sum
+  const two = render([slurred({ _direction: 'Segno' }), slurred({ _direction: 'Coda' })])
+  assertEq('two crowded bars on one line: moved once', baselines(two), [109])
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)

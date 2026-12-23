@@ -6,15 +6,19 @@ Do it together with `.scratch/score-fidelity-followups/issues/02-tuplet-number-c
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Decisions:
 - The sign stays at its bar's start. A line that needs more room gets it: its baseline moves down by exactly what its most crowded bar lacks. A line that needs none keeps today's position to the pixel.
 - Only vertical positions change, for the whole line together. Horizontal positions, widths and the `data-m` / `data-n` / `data-rest-m` index spaces stay as they are.
 - A volta keeps its line above everything else on its bar.
 
-- [ ] Renderer tests: sign + volta + triplet at a line start, sign + slur on the first line, sign + volta + slur: no overlap between the sign, the "3", the bracket, the arc and the volta label
-- [ ] A score with no such bar gives the same SVG as before, byte for byte (except the tuplet fix of the other ticket)
-- [ ] Looked at in a browser, light and dark, and in a PNG export
-- [ ] `docs/agents/renderer.md` describes the headroom
-- [ ] `npm run test` and `npm run build` pass
+- [x] Renderer tests: sign + volta + triplet at a line start, sign + slur on the first line, sign + volta + slur: no overlap between the sign, the "3", the bracket, the arc and the volta label
+- [x] A score with no such bar gives the same SVG as before, byte for byte (except the tuplet fix of the other ticket)
+- [x] Looked at in a browser, light and dark, and in a PNG export
+- [x] `docs/agents/renderer.md` describes the headroom
+- [x] `npm run test` and `npm run build` pass
+
+## Comments
+
+- 2026-12-23: done. A sign bar that does not fit moves its line down by what it lacks (5 for volta + triplet, 9 for a slur under the header or a volta); volta lines stay where they were. The limit includes the 2px the sign keeps from what is under it, so a few bars that only came within 0.5-1px (sign over a triplet bracket or a tie, under a volta) move by 1-2px too. Looked at in the browser, light, dark and PNG export. Not covered, no sign involved: a slur from a line's first note still runs through the measure number and a volta's "1." label.

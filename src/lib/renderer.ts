@@ -45,7 +45,8 @@ const FONT_FAMILY = "Inter, system-ui, -apple-system, 'Helvetica Neue', Arial, s
 const SIGN_SIZE = 14
 const SIGN_GAP = 2
 // Heights above the baseline. The sign rests where the direction text does and lifts over the notes'
-// marks; its top stays under what the line above can reach (53), or under a volta line (44) / the header
+// marks. Its top has to stay under what the line above can reach (53), or under a volta line (44) /
+// the header; a bar that needs more moves its line down by the difference (headroom)
 const SIGN_REST = 20
 const SIGN_TOP = 52
 const SIGN_TOP_LOW = 43
@@ -496,11 +497,11 @@ function aboveOfNote(note: NoteObject, x: number, numXOffset: number, redrawn: b
   return above
 }
 
-// How far above the baseline a sign at `x` rests: over whatever is drawn under it, but its top never
-// passes `ceiling`. In a crowded bar it overlaps a little: moved right, it would mark a later beat.
-function signRise(above: Above[], x: number, ceiling: number): number {
+// How far above the baseline a sign at `x` rests: over whatever is drawn under it. Moved right
+// instead, it would mark a later beat; a bar with no room for it lowers its whole line (headroom)
+function signRise(above: Above[], x: number): number {
   const under = above.filter(a => a.x1 < x + SIGN_SIZE && a.x2 > x)
-  return Math.min(ceiling - SIGN_SIZE, Math.max(SIGN_REST, ...under.map(a => a.rise + SIGN_GAP)))
+  return Math.max(SIGN_REST, ...under.map(a => a.rise + SIGN_GAP))
 }
 
 // The two signs, as shapes in a SIGN_SIZE box whose bottom left corner is (x, y). Paths, never the
@@ -541,6 +542,27 @@ export function renderJianpuSVG(
   isDark?: boolean,
   measuresPerLine = 0,
 ): string {
+  // A line's headroom must be known before its first bar is drawn, and it depends on what that
+  // line's bars draw. So the drawing itself says what each line lacks, and a score with a crowded
+  // bar is drawn again with those lines moved down: no second copy of the layout to keep in step
+  const draw = (headroom: number[]) => drawScore(headroom, measures, keyStr, timeStr, titleStr, containerWidth, tempoStr, isDark, measuresPerLine)
+  const first = draw([])
+  return first.lacking.some(h => h > 0) ? draw(first.lacking).svg : first.svg
+}
+
+// `headroom[line]` moves that line's baseline down (volta lines stay, so they end up that much
+// higher above the notes). `lacking[line]` is the headroom the line needs
+function drawScore(
+  headroom: number[],
+  measures: Measure[],
+  keyStr: string,
+  timeStr: string,
+  titleStr: string,
+  containerWidth: number,
+  tempoStr: string,
+  isDark: boolean | undefined,
+  measuresPerLine: number,
+): { svg: string; lacking: number[] } {
   const dark = isDark ?? document.documentElement.getAttribute('data-theme') === 'dark'
   const svgColor = dark ? '#FFFFFF' : '#0A0A0A'
   const { noteWidths, lineHeight, startX } = RENDER_CONFIG
@@ -556,7 +578,9 @@ export function renderJianpuSVG(
   const paddingTop = tempoStr ? RENDER_CONFIG.paddingTopWithTempo : RENDER_CONFIG.paddingTopDefault
 
   let currentX = startX
-  let currentY = paddingTop + 20
+  let line = 0
+  const lacking: number[] = []
+  let currentY = paddingTop + 20 + (headroom[0] ?? 0)
   const svgElements: string[] = []
   let maxTotalWidth = startX
   let maxBottomY = 0
@@ -619,7 +643,8 @@ export function renderJianpuSVG(
     if (slur.stop) renderSlurArc(svgElements, slur.x, currentX, slur.y, svgColor)
     if (tie.stop) renderTieArc(svgElements, tie.x, currentX, tie.y, svgColor, tie.lift)
     currentX = startX
-    currentY += lineHeight + lineChordExtra
+    line++
+    currentY += lineHeight + lineChordExtra + (headroom[line] ?? 0)
     lineChordExtra = 0
     for (const arc of [slur, tie]) {
       if (arc.stop) {
@@ -851,7 +876,8 @@ export function renderJianpuSVG(
 
     const voltaHead = measureArr._volta !== undefined && prevVoltaNum !== measureArr._volta
     if (measureArr._volta !== undefined) {
-      renderVoltaBracket(svgElements, measureStartX, currentX, currentY, measureArr._volta, voltaHead, svgColor, labelShift)
+      // A volta line stays where it was: on a moved line it is that much higher, over the sign
+      renderVoltaBracket(svgElements, measureStartX, currentX, currentY - (headroom[line] ?? 0), measureArr._volta, voltaHead, svgColor, labelShift)
     }
     prevVoltaNum = measureArr._volta ?? null
 
@@ -865,9 +891,10 @@ export function renderJianpuSVG(
         // Arcs still open here run on past the bar
         if (slur.stop) above.push({ x1: slur.x, x2: currentX, rise: SLUR_REACH })
         if (tie.stop) above.push({ x1: tie.x, x2: currentX, rise: TIE_REACH + tie.lift })
-        const underHeader = currentY === paddingTop + 20 && x < headerRight
-        const low = measureArr._volta !== undefined || underHeader
-        const rise = signRise(above, x, low ? SIGN_TOP_LOW : SIGN_TOP)
+        const underHeader = line === 0 && x < headerRight
+        const ceiling = measureArr._volta !== undefined || underHeader ? SIGN_TOP_LOW : SIGN_TOP
+        const rise = signRise(above, x)
+        lacking[line] = Math.max(lacking[line] ?? 0, rise + SIGN_SIZE - ceiling)
         renderSign(svgElements, kind, x, currentY - rise, svgColor)
       } else {
         // The marks the music leaves from, and any other words, stay at the bar's end
@@ -908,7 +935,8 @@ export function renderJianpuSVG(
   // Stretched lines leave float noise (1194.0000000000002) in the width
   const finalWidth = Math.ceil(Math.max(maxWidth, maxTotalWidth + 20))
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${finalWidth}" height="${totalHeight}" viewBox="0 0 ${finalWidth} ${totalHeight}">
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${finalWidth}" height="${totalHeight}" viewBox="0 0 ${finalWidth} ${totalHeight}">
     ${svgElements.join('\n')}
   </svg>`
+  return { svg, lacking }
 }

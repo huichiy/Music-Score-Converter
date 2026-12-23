@@ -82,7 +82,13 @@ Rendered at `measureStartX + 2`, `currentY + 22`, italic, font-size 12.
 Sign placement:
 - Left edge at `measureStartX + 2`, plus `labelShift` (the measure number's width at a line start, shared with the volta label), plus the volta's `N.` label where one is printed. It never moves further right: over a later beat it would mark the wrong place to jump to.
 - Its bottom rests at baseline − 20 and lifts 2px above whatever is drawn under it (`signRise`). The bar loop collects that as `above` (`Above`: x range + height): `aboveOfNote` for octave dots, articulation and grace note; tuplet brackets, slurs and tie arcs where they are drawn, plus arcs still open at the bar's end.
-- Its top stops at baseline − 52, or − 43 under a volta line (at 44) and under the header text on the first line (`headerRight`, an estimate). A triplet bracket still fits under that; a slur there crosses the foot of the sign, which is accepted.
+- Its top has to stay at baseline − 52, or − 43 under a volta line (at 44) and under the header text on the first line (`headerRight`, an estimate). A bar that needs more gets **headroom**.
+
+### Headroom: a crowded sign bar moves its line down
+- A line's baseline moves down by exactly what its most crowded sign bar lacks (the sign's top over the limit above); later lines follow and the SVG grows by the same. Only y changes, for the whole line: x, widths and the index spaces stay. A line that lacks nothing is drawn as before, byte for byte.
+- A volta line stays at the y it had, so on a moved line it is that much higher above the notes, still over the sign (every volta on the line, so a bracket that runs on stays joined).
+- The need is only known after a line's bars are drawn, so `renderJianpuSVG` calls `drawScore` once to collect `lacking[line]` and, if any line lacks something, a second time with it as `headroom[line]`. Don't replace this with a separate measuring pass: it would be a second copy of the layout.
+- Only a Segno / Coda bar asks for headroom. Other crowding (a slur over a volta's label with no sign in the bar) is drawn as before.
 
 ### Route B v3: volta / tuplet / temp time signature (renderer)
 - **Volta `{N}`** — horizontal bracket at `currentY - 44` from `measureStartX` to measure end, wrapped in `<g class="jn-volta">`; hook + `N.` label only drawn when the previous measure's `_volta` differs (consecutive same-number measures join into one visual bracket; line wraps break it naturally). At a line start the label shifts right of the measure number it would otherwise sit on. A hairpin reaches baseline + 35, so a line carrying one pushes the next line down by `HAIRPIN_CLEARANCE` (8) to keep the next volta bracket off it.
