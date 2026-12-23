@@ -691,18 +691,11 @@ interface ItemWidth { flex: number; fixed: number }
 
 interface LinePlan { lineStart: boolean[]; scale: number[] }
 
-// Fixed measures per line: start a new line every `perLine` items, or earlier
-// when the next item would overflow the width (narrow screens stay readable
-// instead of shrinking the whole score). Each line's flex widths are then
-// stretched to fill the width so barlines end flush right; a short last line
-// keeps the previous line's stretch rather than spreading a few measures out.
-function planLines(widths: ItemWidth[], available: number, perLine: number): LinePlan {
-  const lineStart = widths.map(() => false)
-  const scale = widths.map(() => 1)
-  let prevScale = 1
-  let i = 0
-  while (i < widths.length) {
-    lineStart[i] = true
+// How many items go on each line: `perLine`, or fewer when the next one would overflow the width
+// (narrow screens stay readable instead of shrinking the whole score)
+function filledLines(widths: ItemWidth[], available: number, perLine: number): number[] {
+  const counts: number[] = []
+  for (let i = 0; i < widths.length;) {
     let flex = 0
     let fixed = 0
     let j = i
@@ -712,16 +705,10 @@ function planLines(widths: ItemWidth[], available: number, perLine: number): Lin
       fixed += widths[j].fixed
       j++
     }
-    const full = j < widths.length || j - i === perLine
-    let s = flex > 0 ? (available - fixed) / flex : 1
-    if (!full) s = Math.min(s, prevScale)
-    // A lone measure wider than the line overflows as before; never squash notes
-    s = Math.max(1, s)
-    for (let k = i; k < j; k++) scale[k] = s
-    prevScale = s
+    counts.push(j - i)
     i = j
   }
-  return { lineStart, scale }
+  return counts
 }
 
 // How many items go on each line of a section (the items between two line breaks): as few lines as
@@ -754,31 +741,34 @@ function balancedLines(widths: ItemWidth[], available: number, perLine: number):
   return counts
 }
 
-// Lines for a score with line breaks: each section between two breaks is split on its own. Stretched
-// as planLines does (a section's short last line keeps the stretch of the line above it); `perLine` =
-// Infinity is the automatic setting, which stretches nothing
-function planSections(widths: ItemWidth[], breaks: boolean[], available: number, perLine: number): LinePlan {
-  const lineStart = widths.map(() => false)
-  const scale = widths.map(() => 1)
-  let prevScale = 1
-  for (let from = 0, to = 1; to <= widths.length; to++) {
-    if (to < widths.length && !breaks[to]) continue
-    const counts = balancedLines(widths.slice(from, to), available, perLine)
-    let i = from
-    for (const [line, count] of counts.entries()) {
-      lineStart[i] = true
-      const items = widths.slice(i, i + count)
+// Where each line starts and how far it is stretched. A score with line breaks is split section by
+// section (the items between two breaks), evenly; one without is filled line by line. The flex widths
+// of a full line are stretched to fill the width, so barlines end flush right. A section's short last
+// line takes the stretch of the nearest full line above it, or of the first one below when there is
+// none, rather than spreading a few measures out. `perLine` = Infinity is the automatic setting,
+// which stretches nothing
+function planLines(widths: ItemWidth[], breaks: boolean[], available: number, perLine: number): LinePlan {
+  const split = breaks.includes(true) ? balancedLines : filledLines
+  const lines: { from: number; to: number; full: boolean; fill: number }[] = []
+  for (let from = 0, end = 1; end <= widths.length; end++) {
+    if (end < widths.length && !breaks[end]) continue
+    for (const count of split(widths.slice(from, end), available, perLine)) {
+      const items = widths.slice(from, from + count)
       const flex = items.reduce((sum, w) => sum + w.flex, 0)
       const fixed = items.reduce((sum, w) => sum + w.fixed, 0)
-      let s = flex > 0 ? (available - fixed) / flex : 1
-      if (perLine === Infinity) s = 1
-      else if (line === counts.length - 1 && count < perLine) s = Math.min(s, prevScale)
-      s = Math.max(1, s)
-      scale.fill(s, i, i + count)
-      prevScale = s
-      i += count
+      // A lone measure wider than the line overflows as before; never squash notes
+      const fill = perLine === Infinity || flex <= 0 ? 1 : Math.max(1, (available - fixed) / flex)
+      lines.push({ from, to: from + count, full: from + count < end || count === perLine, fill })
+      from += count
     }
-    from = to
+  }
+  const lineStart = widths.map(() => false)
+  const scale = widths.map(() => 1)
+  let fullLine = lines.find((l) => l.full)?.fill ?? 1
+  for (const { from, to, full, fill } of lines) {
+    if (full) fullLine = fill
+    lineStart[from] = true
+    scale.fill(Math.min(fill, fullLine), from, to)
   }
   return { lineStart, scale }
 }
@@ -1057,11 +1047,11 @@ function drawScore(
     }
   }
   // 0 = auto: wrap whenever the next measure doesn't fit (ragged right edge). A score with line
-  // breaks is planned section by section, in either setting
+  // breaks is planned in either setting
   const breaks = measures.map((m, i) => i > 0 && !!(m as MeasureArray)._lineBreak)
-  const plan = breaks.includes(true)
-    ? planSections(measures.map(itemWidth), breaks, maxWidth - startX, measuresPerLine > 0 ? measuresPerLine : Infinity)
-    : measuresPerLine > 0 ? planLines(measures.map(itemWidth), maxWidth - startX, measuresPerLine) : null
+  const plan = measuresPerLine > 0 || breaks.includes(true)
+    ? planLines(measures.map(itemWidth), breaks, maxWidth - startX, measuresPerLine > 0 ? measuresPerLine : Infinity)
+    : null
 
   // A pickup (弱起) measure is drawn but not counted: numbering starts at 0 and the label is skipped
   const first = measures[0]

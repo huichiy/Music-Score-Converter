@@ -1009,11 +1009,10 @@ export function parseFromText(
     pendingTupletFirst = false
   }
 
-  // A blank line waits for the next bar: the first note or [N] block after it. One that turns out to
-  // stand inside a bar (the next note joins a bar that has notes) does nothing
+  // A blank line waits for the next bar: the first note or [N] block after it starts a new line
   let pendingBreak = false
-  const takeBreak = (first: Measure | null) => {
-    if (pendingBreak && first) (first as MeasureArray)._lineBreak = true
+  const takeBreak = (first: Measure) => {
+    if (pendingBreak) (first as MeasureArray)._lineBreak = true
     pendingBreak = false
   }
 
@@ -1166,7 +1165,7 @@ export function parseFromText(
     // origIdx in the post-processing step below.
     const measureIdx = measures.length
     const noteIdx = current.length
-    takeBreak(noteIdx === 0 ? current : null)
+    takeBreak(current)
     current.push(note)
     lastNote = note
     if (!isRest) lastRealNote = note
@@ -1182,7 +1181,9 @@ export function parseFromText(
     const { tok, start, end } = tokens[ti]
     const prevWasRestBlock = afterRest
     afterRest = false
-    if (ti > 0 && BLANK_LINE_RE.test(text.slice(tokens[ti - 1].end, start))) pendingBreak = true
+    // A blank line inside a bar (it has notes, and this is no barline) does nothing
+    const insideBar = !!current?.length && !/^:?\|/.test(tok)
+    if (ti > 0 && !insideBar && BLANK_LINE_RE.test(text.slice(tokens[ti - 1].end, start))) pendingBreak = true
 
     if (tok === '|') {
       flushMeasure()
@@ -1402,7 +1403,6 @@ export function parseFromText(
         const values = longNoteValues(newBeats) ?? unspellableValues(newBeats) ?? [beatsToType(newBeats)]
         const spelled = values.reduce((sum, v) => sum + durationBeats(v.type, v.dot), 0)
         if (!fullTuplet(lastNote) && Math.abs(spelled - newBeats) < 1e-6) {
-          takeBreak(null)
           if (inRun) {
             // A breath written after the rest's last piece (`0----[v] -`) goes with the rest
             for (const o of longRun.slice(1).flatMap(n => n.ornaments ?? [])) longRun[0].ornaments = withOrnament(longRun[0].ornaments, o)
@@ -1440,7 +1440,7 @@ export function parseFromText(
       if (!rest) startArcs(note)
       const measureIdx = measures.length
       const noteIdx = current.length
-      takeBreak(noteIdx === 0 ? current : null)
+      takeBreak(current)
       current.push(note)
       lastNote = note
       if (!rest) lastRealNote = note

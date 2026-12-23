@@ -53,6 +53,7 @@ describe('parseFromText: where a blank line breaks', () => {
   assertEq('after the last bar', breaksOf('| 1 2 3 4 | 5 6 7 1 ||\n\n\n'), [])
   assertEq('inside a bar', breaksOf('| 1 2\n\n3 4 | 5 6 7 1 ||'), [])
   assertEq('inside a bar, before a held dash', breaksOf('| 1 2 3\n\n- | 5 6 7 1 ||'), [])
+  assertEq('inside a bar, before a mark that stands at its end', ['[>]', ')', '&ds', '!'].map((mark) => breaksOf(`| 1 2 3 4\n\n${mark} | 5 6 7 1 ||`)), [[], [], [], []])
   assertEq('barline before the blank only', breaksOf('1 2 3 4 |\n\n5 6 7 1'), [1])
   assertEq('barline after the blank only', breaksOf('1 2 3 4\n\n| 5 6 7 1'), [1])
   assertEq('a bar that starts with a dash', breaksOf('| 1 2 3 4 |\n\n- - - - ||'), [1])
@@ -167,10 +168,18 @@ const lineEnds = (svg: string) => {
 }
 
 describe('layout: stretching', () => {
-  // 1000px: lines end at 960. A short last line of a section keeps the stretch of the line before it
-  const ends = lineEnds(svgOf(`| ${bars(4)}\n\n| ${bars(2)}\n\n| ${bars(4)} ||`, 1000, 4))
-  assertEq('full lines end flush right, the short one is stretched as the line above', ends, [960, 20 + (960 - 20) / 2, 964])
-  assertEq('a short first line is not stretched', lineEnds(svgOf(`| ${bars(2)}\n\n| ${bars(4)} ||`, 1000, 4))[0], 340)
+  // 1000px: a full line ends at 960 (the final barline 4 later); 4 bars of 160 are stretched to 235 each
+  const ends = (body: string, width = 1000, perLine = 4) => lineEnds(svgOf(body, width, perLine))
+  const half = 20 + (960 - 20) / 2
+  assertEq('a short line keeps the stretch of the full line above it', ends(`| ${bars(4)}\n\n| ${bars(2)}\n\n| ${bars(4)} ||`), [960, half, 964])
+  assertEq('before the first full line, it takes the stretch of the one below', ends(`| ${bars(2)}\n\n| ${bars(4)} ||`), [half, 964])
+  assertEq('so do several short lines at the start', ends(`| ${bars(2)}\n\n| ${BAR}\n\n| ${bars(4)} ||`), [half, 20 + 235, 964])
+  assertEq('a [N] block alone on the first line too', ends(`[4]\n\n| ${bars(4)} ||`)[0], 20 + 235)
+  assertEq('a short line that would run past the page is stretched only to its edge', ends(`| ${bars(3)} 1 2 3 4 1 2 3 4\n\n| ${bars(4)} ||`)[0], 960)
+  const wide = Array(7).fill(BAR).join(' ')
+  assertEq('a bar wider than the page does not undo the stretch', ends(`| ${bars(4)}\n\n| ${wide}\n\n| ${bars(2)} ||`), [960, 20 + 7 * 160, half + 4])
+  assertEq('no full line anywhere: natural widths', ends(`| ${bars(2)}\n\n| ${bars(3)} ||`), [340, 504])
+  assertEq('auto stretches nothing', ends(`| ${bars(2)}\n\n| ${bars(4)} ||`, 1000, 0), [340, 664])
 })
 
 describe('layout: what crosses a break crosses it as any line end', () => {
