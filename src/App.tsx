@@ -200,7 +200,7 @@ export default function App() {
 
     const measureIdx = measureIdxFromOrigIdx(currentMeasures, m)
     if (measureIdx < 0) return
-    const newMeasures = withNoteEdited(currentMeasures, measureIdx, n, updated)
+    const newMeasures = withNoteEdited(currentMeasures, measureIdx, n, updated, currentKeyStr)
 
     store.setCurrent(newMeasures, currentKeyStr)
     // The edit now IS the score: rebase the "original" on it. Otherwise a score

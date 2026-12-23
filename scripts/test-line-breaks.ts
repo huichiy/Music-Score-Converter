@@ -12,7 +12,7 @@ import { renderJianpuSVG } from '../src/lib/renderer'
 import { noteBeats } from '../src/lib/duration'
 import { scoreArcs } from '../src/lib/slurs'
 import { mergeOcrResults, normalizeOcrText } from '../src/lib/vision/utils'
-import type { Measure, MeasureArray } from '../src/types/score'
+import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
 let pass = 0
 let fail = 0
@@ -444,6 +444,7 @@ describe('parseFromText: a dash with a length', () => {
   assertEq('a slur may end on it', notesOf(at('4/4', '( 1 -/ ) 2').measures).map((n) => [n.slurStart, n.slurStop]), [[true, false], [false, true], [false, false]])
   assertEq('…or start on it', notesOf(at('4/4', '1 ( -/ 2 )').measures).map((n) => [n.slurStart, n.slurStop]), [[false, false], [true, false], [false, true]])
   assertEq('a plain dash after it is a beat of its own', tokens(at('4/4', '5 -/ - 5/ 1').measures), ['5:1', '~5:0.5', '~5:1', '5:0.5', '1:1'])
+  assertEq('glued to a note it keeps the old reading', tokens(at('4/4', '5-/ 6 5-. 6').measures), ['5:1', '6:1', '5:1', '6:1'])
   assertEq('a blank line before it breaks there', breaks(at('4/4', '1 2 3 4 |\n\n-. 5/ 1 1').measures), [1])
 })
 
@@ -493,6 +494,32 @@ describe('drawing a held note', () => {
   assertEq('whole beats stay dashes', [digits(whole)[1], tieArcs(whole)], ['-', 0])
   const key = draw(at('4/4', '5 - - - | 1=D -. 1/ 1 1'))
   assertEq('across a key change: the new digit, under an arc', [digits(key).slice(0, 2), tieArcs(key)], [['5', '4'], 1])
+})
+
+describe('a popup edit of a held note', () => {
+  const three = at('3/8', '( 5. | 5. ) | -. | 1. ||')
+  const edit = (p: ReturnType<typeof parseFromText>, bar: number, updated: Partial<NoteObject>) =>
+    ({ ...p, measures: withNoteEdited(p.measures, bar, 0, updated, p.keyStr) })
+  // No continuation may be left as a `-` with a dot: each is the digit now held, under an arc
+  const page = (p: ReturnType<typeof parseFromText>) => {
+    const svg = renderJianpuSVG(p.measures, p.keyStr, p.timeStr, '', 900, '', false, 4)
+    return [[...svg.matchAll(/<text [^>]*data-n="\d+" class="jn-note">([^<]*)</g)].map((m) => m[1]).join(''), (svg.match(/class="jn-tie"/g) ?? []).length]
+  }
+  const six = edit(three, 0, { degree: 6 })
+  assertEq('a new pitch: the notes tied on follow', [page(six), sounds(six)], [['6661', 2], [[0, 4.5, 69], [4.5, 1.5, 60]]])
+  assertEq('…and saving keeps the page', page(parseFromText(write(six))), page(six))
+  assertEq('…an octave', page(edit(three, 0, { octave: 1 })), ['5551', 2])
+  assertEq('…an X', page(edit(three, 0, { degree: 0, rest: false })), ['XXX1', 2])
+  assertEq('a rest: what was held is silent, so it is rest', [page(edit(three, 0, { rest: true })), sounds(edit(three, 0, { rest: true }))], [['0001', 0], [[4.5, 1.5, 60]]])
+  const middle = edit(three, 1, { degree: 6 })
+  assertEq('a new pitch on a continuation: struck, and what comes after holds it', [page(middle), sounds(middle).map((e) => e[2])], [['5661', 1], [67, 69, 60]])
+  assertEq('a length or an ornament changes no other note', [page(edit(three, 1, { type: 'eighth', dot: false })), page(edit(three, 0, { ornaments: ['trill'] }))], [['5551', 2], ['5551', 2]])
+  const key = at('4/4', '5 - - - | 1=D -. 1/ 1 1')
+  const moved = edit(key, 0, { degree: 6 })
+  assertEq('past a key change it follows in the new key', [tokens(moved.measures)[1], sounds(moved)[0]], ['~5:1.5', [0, 5.5, 69]])
+  const chord = at('4/4', '5:3 -. 1/ 1')
+  assertEq('a chord keeps its other notes', notesOf(edit(chord, 0, { degree: 6 }).measures).slice(0, 2).map((n) => [n.degree, n.chordNotes?.[0].degree]), [[6, 3], [6, 3]])
+  assertEq('the original score is not changed', page(three), ['5551', 2])
 })
 
 console.log(`\nResults: ${pass} passed, ${fail} failed`)

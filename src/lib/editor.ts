@@ -97,26 +97,62 @@ export function offeredOrnaments(old: NoteObject, updated: Partial<NoteObject>):
   return editedNote(old, { ...updated, ornaments: ORNAMENTS.map((o) => o.id) }).ornaments ?? []
 }
 
-// Copy of `measures` with one note patched. The edited measure keeps EVERY own
+// Copy of `measures` with one note patched. An edited measure keeps EVERY own
 // property of the old one (_volta, _timeSig, _key, and any `_` field added
 // later) — a hand-picked list silently dropped the newer ones.
+//
+// The notes tied on to the edited one sound its pitch (or its silence), so they take it too: left
+// behind, they would no longer be the held note on the page. `keyStr` is the opening key: past a
+// `_key` change the same pitch has other digits.
 export function withNoteEdited(
   measures: Measure[],
   measureIdx: number,
   noteIdx: number,
   updated: Partial<NoteObject>,
+  keyStr = 'C',
 ): Measure[] {
-  return measures.map((measure, mi) => {
-    if (mi !== measureIdx || !Array.isArray(measure)) return measure
-    const old = measure as MeasureArray
-    if (!old[noteIdx]) return measure
-    const arr = [...old] as unknown as MeasureArray
-    for (const key of Object.keys(old)) {
-      if (!/^\d+$/.test(key)) (arr as unknown as Record<string, unknown>)[key] = (old as unknown as Record<string, unknown>)[key]
+  const old = measures[measureIdx]
+  if (!Array.isArray(old) || !old[noteIdx]) return measures
+  const result = [...measures]
+  const edit = (mi: number): MeasureArray => {
+    const from = result[mi] as MeasureArray
+    if (from !== measures[mi]) return from
+    const arr = [...from] as unknown as MeasureArray
+    for (const key of Object.keys(from)) {
+      if (!/^\d+$/.test(key)) (arr as unknown as Record<string, unknown>)[key] = (from as unknown as Record<string, unknown>)[key]
     }
-    arr[noteIdx] = editedNote(old[noteIdx], updated)
+    result[mi] = arr
     return arr
-  })
+  }
+  const before = old[noteIdx]
+  const note = editedNote(before, updated)
+  edit(measureIdx)[noteIdx] = note
+  const samePitch = note.degree === before.degree && note.octave === before.octave && note.accidental === before.accidental
+  if (note.rest === before.rest && samePitch) return result
+
+  let key = keyStr
+  for (const m of measures.slice(0, measureIdx + 1)) if (Array.isArray(m)) key = m._key ?? key
+  const noteKey = key
+  for (const { mi, ni } of tiedAfter(measures, measureIdx, noteIdx)) {
+    const m = measures[mi] as MeasureArray
+    if (ni === 0) key = m._key ?? key
+    const { degree, octave, accidental } = pitchInKey(note, noteKey, key)
+    edit(mi)[ni] = note.rest ? editedNote(m[ni], { rest: true }) : { ...m[ni], degree, octave, accidental }
+  }
+  return result
+}
+
+// Where the notes tied on to one note are, across barlines (another note, a rest or a [N] block ends it)
+function tiedAfter(measures: Measure[], measureIdx: number, noteIdx: number): Array<{ mi: number; ni: number }> {
+  const found: Array<{ mi: number; ni: number }> = []
+  let ni = noteIdx + 1
+  for (let mi = measureIdx; mi < measures.length; mi++, ni = 0) {
+    const m = measures[mi]
+    if (!Array.isArray(m)) break
+    for (; ni < m.length && m[ni].tie && !m[ni].rest; ni++) found.push({ mi, ni })
+    if (ni < m.length) break
+  }
+  return found
 }
 
 // ============================================================================
@@ -278,12 +314,15 @@ type TieValue = { type: NoteObject['type']; dot: boolean }
 function writableArcs(measures: Measure[], keyStr: string) {
   const { slurs, textTies: ties, otherChords } = scoreArcs(measures, keyStr)
   const tieEnds = new Set(ties.values())
+  const notes: NoteObject[] = []
   const order = new Map<NoteObject, number>()
   const barOf = new Map<NoteObject, MeasureArray>()
-  for (const m of measures) {
-    if (!Array.isArray(m)) continue
-    for (const n of m) { order.set(n, order.size); barOf.set(n, m) }
-  }
+  const barAt = new Map<MeasureArray, number>()
+  measures.forEach((m, mi) => {
+    if (!Array.isArray(m)) return
+    barAt.set(m as MeasureArray, mi)
+    for (const n of m) { order.set(n, notes.length); notes.push(n); barOf.set(n, m as MeasureArray) }
+  })
 
   // Notes written inside the continuation before them, and that continuation's written value
   const folded = new Set<NoteObject>()
@@ -293,24 +332,18 @@ function writableArcs(measures: Measure[], keyStr: string) {
   const tieHeads = new Map<NoteObject, NoteObject>()
   const tieEndOf = new Map<NoteObject, NoteObject>()
   const written: Array<[number, number]> = []
-  // A slur crosses a tie's arc (from note `i` to note `j`) when one of its ends falls between them
-  const crosses = (start: NoteObject, stop: NoteObject, i: number, j: number) => {
-    const s = order.get(start)!
-    const e = order.get(stop)!
-    return !(e < i || s > j || (s <= i && e >= j))
-  }
-  // Every note tied on to the struck note `head`, across barlines (a rest or a [N] block ends it)
-  const heldAfter = (head: NoteObject) => {
-    const tied: NoteObject[] = []
-    let bar = measures.indexOf(barOf.get(head)!)
-    let i = barOf.get(head)!.indexOf(head) + 1
-    for (; bar < measures.length; bar++, i = 0) {
-      const m = measures[bar]
-      if (!Array.isArray(m)) break
-      for (; i < m.length && m[i].tie && !m[i].rest; i++) tied.push(m[i])
-      if (i < m.length) break
+  // The slurs (by their first note) that cross a tie's arc from note `i` to note `j`: one of their
+  // ends falls between the two, so the arcs do not nest. Read off the notes the arc spans, not off
+  // every slur of the score: a long score has as many slurs as ties
+  const slurStartOf = new Map([...slurs].map(([start, stop]) => [stop, start]))
+  const crossing = (i: number, j: number): NoteObject[] => {
+    const found: NoteObject[] = []
+    for (let k = i; k <= j; k++) {
+      if (k > i && slurs.has(notes[k])) found.push(notes[k])
+      const start = k < j ? slurStartOf.get(notes[k]) : undefined
+      if (start) found.push(start)
     }
-    return tied
+    return found
   }
   // The held note or link `start` and the links tied on right after it in its bar, each compared
   // with the held note (`head`): a link may name no chord and a later one name it
@@ -380,8 +413,9 @@ function writableArcs(measures: Measure[], keyStr: string) {
 
     // A slur that begins or ends inside these arcs does not nest with them. When every note tied on
     // here can be written as a dash, write them so and keep the slur: no arc, nothing folded
-    const chain = heldAfter(from)
-    if (written.slice(before).some(([i, j]) => [...slurs].some(([a, b]) => crosses(a, b, i, j))) && chain.every(n => heldToken(n) && !otherChords.has(n))) {
+    if (!written.slice(before).some(([i, j]) => crossing(i, j).length > 0)) continue
+    const chain = tiedAfter(measures, barAt.get(headBar)!, headBar.indexOf(from)).map(({ mi, ni }) => (measures[mi] as MeasureArray)[ni])
+    if (chain.every(n => heldToken(n) && !otherChords.has(n))) {
       written.length = before
       tieOpens.delete(from)
       for (const n of [from, ...chain]) {
@@ -396,9 +430,7 @@ function writableArcs(measures: Measure[], keyStr: string) {
 
   // What is left to drop: a slur crossing an arc that had to be written
   const pairs = new Map(slurs)
-  for (const [start, stop] of slurs) {
-    if (written.some(([i, j]) => crosses(start, stop, i, j))) pairs.delete(start)
-  }
+  for (const [i, j] of written) for (const start of crossing(i, j)) pairs.delete(start)
   return { pairs, otherChords, slurEnds: new Set(pairs.values()), tieOpens, tieHeads, tieEndOf, folded, foldedValue, dashesAfter }
 }
 

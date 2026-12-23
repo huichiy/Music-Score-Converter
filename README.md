@@ -50,7 +50,7 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **MusicXML, MIDI & ABC Support** | Accepts `.xml`, `.musicxml`, `.mxl`, `.mid`, `.midi`, `.abc` |
 | **Auto Melody Detection** | Scores multi-part files (MusicXML parts, or the tracks of a MIDI file) by instrument name keywords, note density, and average pitch. Recognises winds (笛, 箫, 唢呐, 笙, 管子), bowed strings (二胡, 高胡, 中胡, 板胡, 京胡) and plucked strings (琵琶, 柳琴, 古筝, 三弦), and deprioritises typical accompaniment parts (大阮, 中阮, 扬琴, 革胡, 低音, 打击). **Playing one of the deprioritised parts?** Pick it once from the part selector and the app remembers your instrument — every later score defaults to your part instead of the melody |
 | **Accurate Music Theory** | Handles key signatures, mid-piece key changes, accidentals, flat/sharp contexts, ties across measures, dotted notes, and all standard rhythmic durations |
-| **Authentic Jianpu Output** | Renders proper 增时线 (extension dashes, one beat each), 减时线 (beaming underlines with beat-boundary grouping), and octave dots above/below numbers; a tie shorter than one beat is drawn the jianpu way, the digit again under a tie arc |
+| **Authentic Jianpu Output** | Renders proper 增时线 (extension dashes, one beat each), 减时线 (beaming underlines with beat-boundary grouping), and octave dots above/below numbers; a held note that is not a whole number of beats is drawn the jianpu way, the digit again under a tie arc |
 | **Tempo & Dynamic Markings** | Extracts BPM from MusicXML `<metronome>` and MIDI header; renders fixed dynamics (`p`, `f`, `mf`, `ff`, `sfz`, etc.) and hairpin dynamics (cresc/dim) |
 | **Repeat & Direction Markings** | Renders `\|:` and `:\|` repeat barlines; extracts and displays D.C., D.S., Fine and To Coda, and draws Segno and Coda as signs at the start of their bar; playback jumps to the Coda after D.S. / D.C. and plays every ending of a volta, a third ending included |
 | **Slurs & Chord Stacks** | Curved slur lines above connected notes; double-stop chord notes stacked under the melody |
@@ -204,7 +204,8 @@ Two parallel editing routes:
 The text format is aligned with the 番茄简谱 convention so users familiar with that ecosystem can paste scripts directly:
 - `1/` eighth, `1//` sixteenth, `1.` dotted quarter, `1-` half, `1---` whole
 - `&mf` `<` `>` `!` for dynamics and hairpins
-- `|:` `:|` `||&fine` `||&dc` for repeats and directions
+- `|:` `:|` `||&fine` `||&dc` for repeats and directions, `||` for a double barline, a blank line to start a new line on the page
+- `-.` `-/` `-//` hold the note before for 1½, ½, ¼ beat without striking it again (`-` is one beat)
 - `(1 2 3)` slurs, `1[>]` `1[.]` articulations, `1[2]` grace notes
 - `1[tr]` `1[又]` `1[打]` `1[~]` and the other 笛子 ornaments, several on one note if needed (`1[2][tr][>]`)
 - `[N]` multi-measure rest compression
@@ -277,7 +278,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **MIDI triplets approximate** | MIDI has no semantic triplet encoding; durations are snapped to nearest binary value |
 | **MIDI key detection** | Relies on the key signature event in the MIDI header; files exported without this metadata default to C major |
 | **Only four ornaments sound** | 颤音, 叠音, 打音 and 波音 are played; 花舌, slides, 历音 and the rest are drawn only. MusicXML import reads the standard ornament marks (see `docs/JIANPU_FORMAT.md`); marks other software invented have to be added by hand |
-| **Text editor keeps the notes, not every printed word** | Pressing 应用 changes no pitch, length or playback order, but free-text directions (rit.) are dropped, "D.S. al Coda" prints as "D.S.", and a slur that starts or ends between two tied notes is dropped — see `docs/JIANPU_FORMAT.md` |
+| **Text editor keeps the notes, not every printed word** | Pressing 应用 changes no pitch, length or playback order, but free-text directions (rit.) are dropped, and "D.S. al Coda" prints as "D.S."; a few rare forms (a long note held inside a triplet) are struck again — see `docs/JIANPU_FORMAT.md` |
 
 ---
 
@@ -312,6 +313,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - [x] Score fidelity — the text editor keeps mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties; To Coda and third endings play; short ties drawn as digit + arc; MIDI tracks selectable as parts
 - [x] Held notes stay one note after 应用, across barlines too; direction tags (`&segno`, `&ds` …) anywhere in a bar, several on one bar too (`||&tocoda&ds`); Segno / Coda drawn as signs
 - [x] 笛子 ornaments — typed, edited, drawn and imported from MusicXML; 颤音 / 叠音 / 打音 / 波音 sound in playback
+- [x] Text editor: a blank line starts a new line on the page, `||` draws a double barline, `-.` `-/` hold a note for any length
 - [ ] Multi-voice rendering — duet parts side by side
 
 ---
@@ -360,7 +362,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **支持 MusicXML、MIDI 与 ABC** | 接受 `.xml`、`.musicxml`、`.mxl`、`.mid`、`.midi`、`.abc` |
 | **智能旋律识别** | 多声部文件（MusicXML 的声部，或 MIDI 的音轨）综合乐器名称关键词、音符密度与平均音高自动评分选择主旋律声部。认得吹管（笛、箫、唢呐、笙、管子）、拉弦（二胡、高胡、中胡、板胡、京胡）与弹拨（琵琶、柳琴、古筝、三弦）；大阮、中阮、扬琴、革胡、低音、打击等通常作伴奏的声部会降权。**你就是拉这些声部的？** 用声部选择器选一次，之后会记住你的乐器——以后每份总谱都默认给你自己的声部，不用再选 |
 | **精准乐理解析** | 处理调号、中途变调、临时升降号、跨小节延音线、附点音符及所有标准时值 |
-| **标准简谱输出** | 输出包含增时线（每个一拍）、按拍分组的减时线与高低八度点；不足一拍的延音按简谱写法画成「数字再写一次 + 延音线」 |
+| **标准简谱输出** | 输出包含增时线（每个一拍）、按拍分组的减时线与高低八度点；不是整拍的延音按简谱写法画成「数字再写一次 + 延音线」 |
 | **速度与力度** | 提取 BPM；渲染固定力度（`p` `f` `mf` `ff` `sfz` 等）与渐强渐弱 hairpin |
 | **反复与指示** | 渲染 `\|:` `:\|` 反复纵线；显示 D.C.、D.S.、Fine、To Coda，Segno 和 Coda 画成符号、放在小节开头；播放时 D.S. / D.C. 之后会跳到 Coda，跳房子的每一房（包括第三房）都会按顺序播放 |
 | **连线与和弦** | 连音线弧形；双音/和弦垂直堆叠在主旋律下方 |
@@ -425,7 +427,8 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 文本格式参考番茄简谱约定，方便熟悉番茄的用户直接粘贴：
 - `1/` 八分、`1//` 十六分、`1.` 附点四分、`1-` 二分、`1---` 全音符
 - `&mf` 力度、`<` `>` `!` 渐强渐弱
-- `|:` `:|` `||&fine` `||&dc` 反复与段落
+- `|:` `:|` `||&fine` `||&dc` 反复与段落，`||` 双线，空一行 = 谱面换行
+- `-.` `-/` `-//` 前面的音再按住一拍半、半拍、四分之一拍，不再吹一次（`-` 是一拍）
 - `(1 2 3)` 连线、`1[>]` `1[.]` 表情、`1[2]` 倚音
 - `1[tr]` `1[又]` `1[打]` `1[~]` 等笛子装饰音，一个音可以叠加几个（`1[2][tr][>]`）
 - `[N]` 多小节休止压缩
@@ -484,7 +487,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 | **MIDI 三连音近似** | MIDI 无三连音语义，时值对齐至最近二进制 |
 | **MIDI 调号依赖文件头** | 无调号元数据时默认 C 大调 |
 | **装饰音只有四种会出声** | 颤音、叠音、打音、波音会播放；花舌、滑音、历音等只画不响。MusicXML 导入只读标准记号（见 `docs/JIANPU_FORMAT.md`），其他软件自创的记号要手动加 |
-| **文本编辑器只保证音符不变** | 按「应用」不会改音高、时值和播放顺序，但自由方向文字（rit.）会丢，「D.S. al Coda」会印成「D.S.」，在延音线两个音之间开始或结束的连线会丢——详见 `docs/JIANPU_FORMAT.md` |
+| **文本编辑器只保证音符不变** | 按「应用」不会改音高、时值和播放顺序，但自由方向文字（rit.）会丢，「D.S. al Coda」会印成「D.S.」；少数很少见的写法（三连音里连着按住的长音）会再发一次声——详见 `docs/JIANPU_FORMAT.md` |
 
 ---
 
@@ -518,6 +521,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 - [x] 乐谱保真——文本编辑器保留中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音与短延音；播放跟随 To Coda 和第三房；短延音画成「数字 + 延音线」；MIDI 音轨可选声部
 - [x] 按住的长音应用后仍只发一次声（跨小节也一样）；方向标签（`&segno` `&ds` 等）可写在小节里任何位置，一个小节可以有几个（`||&tocoda&ds`）；Segno / Coda 画成符号
 - [x] 笛子装饰音——文本、弹窗、谱面、MusicXML 导入；颤音 / 叠音 / 打音 / 波音 播放出声
+- [x] 文本编辑器：空一行 = 谱面换行，`||` 画双线，`-.` `-/` 让长音按住任意长度
 - [ ] 多声部并排渲染
 
 ---

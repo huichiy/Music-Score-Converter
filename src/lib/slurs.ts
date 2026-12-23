@@ -64,10 +64,9 @@ function isTextTie(note: NoteObject): boolean {
  *
  * Ties: a continuation that is not a whole number of beats joins the last digit before it, across a
  * barline too: the note right before, or the one before a whole-beat `-` (`5 - | 5/` is one arc from
- * the first 5). It must be the held note's pitch (`sameTiePitch`, chord notes included): a popup edit
- * of the note before leaves the tie behind, and the playback sounds the edited pitch, so the
- * continuation stays a dash. A rest, a multi-rest block
- * or the start of the score before it leaves nothing to continue: a dash too.
+ * the first 5). It must be the held note's pitch (`sameTiePitch`, chord notes included):
+ * playback sounds the held pitch whatever the tie says, so one with another pitch stays a dash. A rest,
+ * a multi-rest block or the start of the score before it leaves nothing to continue: a dash too.
  *
  * `keyStr` is the opening key. With it, a continuation past a key change, written in the new key's
  * digits, is still the held pitch.

@@ -52,7 +52,7 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
     ],
   },
   {
-    label: '长音（前面的音继续，不再吹）',
+    label: '长音（前面的音继续，不再吹；前后要有空格）',
     items: [
       ['-', '多一拍'],
       ['-.', '多一拍半'],

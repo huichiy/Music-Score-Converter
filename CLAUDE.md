@@ -39,7 +39,7 @@ Music-Score-Converter/
 ├── docs/adr/                        — decisions that look wrong without their reason (e.g. why `( 1 1 )` is a tie); read the ones touching the area you change
 ├── .scratch/                        — local issue tracker: `<feature>/issues/NN-*.md` tickets (tracked in git)
 ├── scripts/test-*.ts                — the unit tests `npm run test` runs, in the order of its `test` script:
-│   ├── test-shared.ts               — directions, meter, header lines, tuplet factors, scoreArcs (slurs + short ties), X in playback
+│   ├── test-shared.ts               — directions, meter, header lines, tuplet factors, scoreArcs (slurs + ties), X in playback
 │   ├── test-roundtrip.ts            — Route B round-trip + v3 rendering, OCR normalize / prompt contract, crop geometry, playback scheduler, part matching
 │   ├── test-parser.ts               — MusicXML parser via linkedom
 │   ├── test-parser-fixes.ts         — audit 1: MusicXML voices/staves/_key/_timeSig, ABC, MIDI reader, pitch spelling
@@ -53,7 +53,7 @@ Music-Score-Converter/
 │   ├── test-audit2-app.ts           — audit 2: `scoreFile.ts` (friendly errors, titles, part key fallback, transpose options), score-fidelity acceptance (tests/fidelity_* → text editor → 应用: measures, SVG, playback unchanged)
 │   ├── test-ornaments.ts            — dizi ornaments: the list, Route B brackets, held notes, rests / X, `editedNote`, the drawing read back out of the SVG
 │   ├── test-audit2-ocr.ts           — audit 2: model ids, request bodies, error wording, timeout, Worker cap, merge/normalize, prompts (no network)
-│   ├── test-line-breaks.ts          — a blank line starts a new line, a bare `||` draws a double line: Route B read / write, signs after a barline, rest runs, the drawing read back out of the SVG, imports, OCR blank lines
+│   ├── test-line-breaks.ts          — a blank line starts a new line, a bare `||` draws a double line: Route B read / write, signs after a barline, rest runs, the drawing read back out of the SVG, imports, OCR blank lines; `-.` `-/` hold a note (read, save, draw, popup edit)
 │   └── test-roundtrip-property.ts   — property test: 2000 seeded random scores through serializeToText → parseFromText keep measure count, bar lengths, expandRepeats order, playback events, markings and text (`ROUNDTRIP_SCORES=200000` for a deep check; a failure prints its replay seed)
 ├── scripts/screenshots.mjs          — README screenshot capture (Playwright, dev server on :7790)
 ├── worker/                          — Optional Cloudflare Worker (OCR proxy)
@@ -305,6 +305,7 @@ Scope: optional, one lowercase word naming the area: `app`, `parser`, `renderer`
 - [x] Round-trip and direction marks (2026-12): a held note sounds once after 应用 (tie chains, across a barline too), a dash after a full tuplet is a whole beat, direction tags anywhere in a bar, every MusicXML form of To Coda, Segno / Coda drawn as signs at the start of their bar; a property test guards it — `.scratch/roundtrip-invariant/`, `.scratch/direction-placement/`
 - [x] Follow-ups (2026-12): several directions on one bar (`_directions`), a rest at an arc's edge is outside the arc, a mark inside a tie's arc is kept, a crowded line moves down so the marks above it do not touch (headroom), a tab icon — `.scratch/followups-2026-12/`
 - [x] 笛子 ornaments (2026-12): 17 ornaments typed in Route B (`1[tr]`), ticked in the note popup, drawn, and imported from MusicXML; 颤音 / 叠音 / 打音 / 波音 sound in playback, the rest are drawn only — `docs/superpowers/specs/2026-12-23-dizi-ornaments-design.md`
+- [x] Line breaks, double barlines, held notes (2026-12): a blank line in the text starts a new line (`_lineBreak`), a bare `||` is a double line (`_doubleBar`), `-.` `-/` … hold a note for any length and every tie that is not whole beats is drawn as its digit under an arc — `docs/superpowers/specs/2026-12-23-line-breaks-and-held-notes-design.md`
 
 ### Pending
 - [ ] Multi-voice rendering (long term — architectural change)
