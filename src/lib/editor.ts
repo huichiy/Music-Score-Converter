@@ -1,6 +1,6 @@
 import type { Articulation, ChordNote, GraceNote, Measure, MeasureArray, NoteObject, Ornament } from '@/types/score'
 import { isUnpitched } from '../types/score'
-import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, restRunStart } from './renderer'
+import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, joinsRestRun, restRunStart } from './renderer'
 import { durationBeats, tupletFactor } from './duration'
 import { addDirections, classifyDirection } from './directions'
 import { barBeatsOf } from './meter'
@@ -28,7 +28,7 @@ export function computeOrigIdxMap(measures: Measure[]): Map<number, number> {
     if (isCollapsibleRest(m)) {
       // Look ahead for run of consecutive collapsible rests (collapseRestRuns groups 2+)
       let j = i + 1
-      while (j < measures.length && isCollapsibleRest(measures[j])) j++
+      while (joinsRestRun(measures, j)) j++
       const runLen = j - i
       if (runLen >= 2) origIdx += runLen
       // single whole-rest: origIdx not incremented (renderer's isWholeMeasureRest path skips it)
@@ -422,6 +422,9 @@ export function serializeToText(
   for (let mi = 0; mi < measures.length; mi++) {
     const measure = measures[mi]
 
+    // A new line on the page is a blank line in the text
+    if (mi > 0 && (measure as MeasureArray)._lineBreak) body = `${body.trimEnd()}\n\n`
+
     if (!Array.isArray(measure) && (measure as { _multiRest?: number })._multiRest !== undefined) {
       writeRestBlock((measure as { _multiRest: number })._multiRest)
       continue
@@ -431,7 +434,7 @@ export function serializeToText(
     // carrying any marking is left out (shared predicate with the renderer)
     if (isCollapsibleRest(measure)) {
       let runEnd = mi
-      while (runEnd + 1 < measures.length && isCollapsibleRest(measures[runEnd + 1])) runEnd++
+      while (joinsRestRun(measures, runEnd + 1)) runEnd++
       const runLen = runEnd - mi + 1
       if (runLen >= 2) {
         writeRestBlock(runLen)
@@ -650,6 +653,9 @@ type TokenWithPos = { tok: string; start: number; end: number }
 
 // `[N]` is capped: the renderer draws a block as N measures' worth of rests
 const MAX_MULTI_REST = 999
+
+// A completely blank line (spaces allowed): the next bar starts a new line
+const BLANK_LINE_RE = /\n[^\S\n]*\n/
 
 // What may follow a note: dashes | . | ./ .// .///  | / // ///. A suffix never starts with a
 // digit, which is what lets `1234` and `1/2/` be cut into notes without backtracking.
@@ -957,11 +963,13 @@ export function parseFromText(
     if (!afterRestBlock) return
     const n = last._multiRest
     measures.pop()
+    const at = measures.length
     if (n - 1 >= 2) measures.push({ _multiRest: n - 1 })
     else if (n - 1 === 1) measures.push(wholeRestMeasure())
     const tail = wholeRestMeasure()
     applyClose(tail, close)
     measures.push(tail)
+    if (last._lineBreak) (measures[at] as MeasureArray)._lineBreak = true
   }
 
   const flushMeasure = (close?: Close, afterRestBlock = false) => {
@@ -999,6 +1007,14 @@ export function parseFromText(
     pendingTupletRemaining = 0
     pendingTupletLen = 0
     pendingTupletFirst = false
+  }
+
+  // A blank line waits for the next bar: the first note or [N] block after it. One that turns out to
+  // stand inside a bar (the next note joins a bar that has notes) does nothing
+  let pendingBreak = false
+  const takeBreak = (first: Measure | null) => {
+    if (pendingBreak && first) (first as MeasureArray)._lineBreak = true
+    pendingBreak = false
   }
 
   // A tuplet slot and a pending `(` belong to the next note, however it is written
@@ -1150,6 +1166,7 @@ export function parseFromText(
     // origIdx in the post-processing step below.
     const measureIdx = measures.length
     const noteIdx = current.length
+    takeBreak(noteIdx === 0 ? current : null)
     current.push(note)
     lastNote = note
     if (!isRest) lastRealNote = note
@@ -1165,6 +1182,7 @@ export function parseFromText(
     const { tok, start, end } = tokens[ti]
     const prevWasRestBlock = afterRest
     afterRest = false
+    if (ti > 0 && BLANK_LINE_RE.test(text.slice(tokens[ti - 1].end, start))) pendingBreak = true
 
     if (tok === '|') {
       flushMeasure()
@@ -1238,6 +1256,7 @@ export function parseFromText(
       let head: MeasureArray | null = null
       if (current && current.length > 0) measures.push(current)
       else head = current
+      const blockAt = measures.length
       const spansEvery = !!head && (head._volta !== undefined || !!head._wedge)
       const marksFirst = !!head && (head._repeatStart || !!head._timeSig || !!head._directions?.length || !!head._dynamic || !!head._key)
       if (head && (spansEvery || marksFirst)) {
@@ -1265,6 +1284,7 @@ export function parseFromText(
       } else {
         measures.push({ _multiRest: n })
       }
+      takeBreak(measures[blockAt])
       current = freshMeasure()
       lastNote = null
       afterRest = true
@@ -1382,6 +1402,7 @@ export function parseFromText(
         const values = longNoteValues(newBeats) ?? unspellableValues(newBeats) ?? [beatsToType(newBeats)]
         const spelled = values.reduce((sum, v) => sum + durationBeats(v.type, v.dot), 0)
         if (!fullTuplet(lastNote) && Math.abs(spelled - newBeats) < 1e-6) {
+          takeBreak(null)
           if (inRun) {
             // A breath written after the rest's last piece (`0----[v] -`) goes with the rest
             for (const o of longRun.slice(1).flatMap(n => n.ornaments ?? [])) longRun[0].ornaments = withOrnament(longRun[0].ornaments, o)
@@ -1419,6 +1440,7 @@ export function parseFromText(
       if (!rest) startArcs(note)
       const measureIdx = measures.length
       const noteIdx = current.length
+      takeBreak(noteIdx === 0 ? current : null)
       current.push(note)
       lastNote = note
       if (!rest) lastRealNote = note
@@ -1440,6 +1462,9 @@ export function parseFromText(
   if (current && current.length > 0) measures.push(current)
   // A direction tag typed after the last note's barline belongs to the last bar
   else if (current?._directions?.length) closeLast({ directions: current._directions }, true)
+
+  // The first bar starts the first line anyway
+  if (measures[0]) delete (measures[0] as MeasureArray)._lineBreak
 
   // Key changes: `_key` means "the key changes HERE" (CLAUDE.md), so a `1=X` on the first
   // measure is the opening key (the header's job), and one repeating the key already in

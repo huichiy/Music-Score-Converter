@@ -49,10 +49,12 @@ export interface MeasureArray extends Array<NoteObject> {
   _timeSig?: string
   _key?: string          // mid-piece key change: degrees from this measure on are relative to this key, e.g. 'D'
   _pickup?: boolean      // 弱起: an incomplete first measure, drawn but not counted in the measure numbers
+  _lineBreak?: true      // this bar is the first of a new line (a blank line in the text editor); never on the first bar
 }
 
 export interface MultiRestBlock {
   _multiRest: number
+  _lineBreak?: true      // the block is the first of a new line, as on a MeasureArray
 }
 
 export type Measure = MeasureArray | MultiRestBlock

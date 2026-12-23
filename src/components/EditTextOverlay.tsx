@@ -110,6 +110,7 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
     items: [
       ['|', '普通'],
       ['||', '双竖线'],
+      ['空一行', '两个小节之间空一行，谱面换行'],
       ['|:', '反复开始'],
       [':|', '反复结束'],
       ['||&fine', 'Fine 终止'],

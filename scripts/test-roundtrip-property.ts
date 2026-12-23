@@ -16,7 +16,7 @@ import { addDirections, classifyDirection } from '../src/lib/directions'
 import { barBeatsOf } from '../src/lib/meter'
 import { noteBeats } from '../src/lib/duration'
 import { sameTiePitch, scoreArcs } from '../src/lib/slurs'
-import { isCollapsibleRest } from '../src/lib/renderer'
+import { isCollapsibleRest, joinsRestRun } from '../src/lib/renderer'
 import { ORNAMENTS, allowedOrnaments, withOrnament } from '../src/lib/ornaments'
 import type { Articulation, ChordNote, Measure, MeasureArray, NoteObject } from '../src/types/score'
 
@@ -232,13 +232,20 @@ function generateScore(seed: number): Generated {
     measures.push(m)
   }
 
+  // Bars and blocks that start a new line (never the first). A PRNG of its own, as for ornaments
+  const lines = mulberry32(seed ^ 0x51c0de)
+  for (let i = 1; i < measures.length; i++) if (lines() < 0.12) (measures[i] as MeasureArray)._lineBreak = true
+
   // Two silent bars side by side are written [2], which reads back as one block: the generator
   // writes them as the block straight away, so both sides count the same measures
   for (let i = 0; i + 1 < measures.length; i++) {
     if (!isCollapsibleRest(measures[i])) continue
     let j = i
-    while (j + 1 < measures.length && isCollapsibleRest(measures[j + 1])) j++
-    if (j > i) measures.splice(i, j - i + 1, { _multiRest: j - i + 1 })
+    while (joinsRestRun(measures, j + 1)) j++
+    if (j === i) continue
+    const block: Measure = { _multiRest: j - i + 1 }
+    if ((measures[i] as MeasureArray)._lineBreak) block._lineBreak = true
+    measures.splice(i, j - i + 1, block)
   }
 
   addSlurs(measures, rnd)
@@ -325,6 +332,9 @@ const markings = (ms: Measure[]) => ms.map((m) => {
     a._dynamic || null, a._wedge || null, (a._directions ?? []).map(classifyDirection)]
 })
 
+// The bars and blocks that start a new line
+const lineBreaks = (ms: Measure[]) => ms.flatMap((m, i) => ((m as MeasureArray)._lineBreak ? [i] : []))
+
 // Every ornament with the bar and the beat its note starts at
 const ornaments = (ms: Measure[]) => ms.flatMap((m, mi) => {
   if (!Array.isArray(m)) return []
@@ -360,6 +370,7 @@ function roundTripDiffs(score: Generated): { text: string; diffs: string[] } {
     same(`playback events (start, length, pitch)${after}`, events(back.measures, back.keyStr, back.timeStr), events(score.measures, score.keyStr, score.timeStr))
     same(`markings${after}`, markings(back.measures), markings(score.measures))
     same(`ornaments${after}`, ornaments(back.measures), ornaments(score.measures))
+    same(`line breaks${after}`, lineBreaks(back.measures), lineBreaks(score.measures))
     if (diffs.length > 0) break
     const again = write(back)
     if (again === written) break

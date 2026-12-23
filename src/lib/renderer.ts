@@ -145,6 +145,12 @@ export function isCollapsibleRest(m: Measure): boolean {
     && !a[0].ornaments?.length
 }
 
+// Whether measures[i] goes on a run of silent bars started before it: a collapsible rest that does
+// not start a new line. The one place that says a line break cuts a run
+export function joinsRestRun(measures: Measure[], i: number): boolean {
+  return i < measures.length && isCollapsibleRest(measures[i]) && !(measures[i] as MeasureArray)._lineBreak
+}
+
 // Collapse runs of 2+ collapsible rests into { _multiRest: N }. `first[k]` is
 // the index in the INPUT array of output item k's first measure (a parsed
 // `[N]` block is one input entry, a collapsed run is N) — the shared index
@@ -157,8 +163,10 @@ export function collapseRestRunsIndexed(measures: Measure[]): { items: Measure[]
     first.push(i)
     if (isCollapsibleRest(measures[i])) {
       let run = 1
-      while (i + run < measures.length && isCollapsibleRest(measures[i + run])) run++
-      items.push(run >= 2 ? { _multiRest: run } : measures[i])
+      while (joinsRestRun(measures, i + run)) run++
+      const block: Measure = { _multiRest: run }
+      if ((measures[i] as MeasureArray)._lineBreak) block._lineBreak = true
+      items.push(run >= 2 ? block : measures[i])
       i += run
     } else {
       items.push(measures[i])
@@ -176,7 +184,7 @@ export function collapseRestRuns(measures: Measure[]): Measure[] {
 // measures[i] (i itself for a lone rest)
 export function restRunStart(measures: Measure[], i: number): number {
   let s = i
-  while (s > 0 && isCollapsibleRest(measures[s - 1])) s--
+  while (s > 0 && joinsRestRun(measures, s) && isCollapsibleRest(measures[s - 1])) s--
   return s
 }
 
@@ -716,6 +724,65 @@ function planLines(widths: ItemWidth[], available: number, perLine: number): Lin
   return { lineStart, scale }
 }
 
+// How many items go on each line of a section (the items between two line breaks): as few lines as
+// `perLine` and the width allow, then no lone last bar where a split without one fits, then counts as
+// even as the widths let them be, the longer lines first (7 bars at most 4 = 4 + 3).
+// An item wider than the line stands alone
+function balancedLines(widths: ItemWidth[], available: number, perLine: number): number[] {
+  const n = widths.length
+  // best[i]: the best split of widths[i..n), compared by lines, then loneLast, then squares
+  const best: { lines: number; loneLast: number; squares: number; count: number }[] = []
+  best[n] = { lines: 0, loneLast: 0, squares: 0, count: 0 }
+  for (let i = n - 1; i >= 0; i--) {
+    let width = 0
+    for (let count = 1; count <= perLine && i + count <= n; count++) {
+      width += widths[i + count - 1].flex + widths[i + count - 1].fixed
+      if (count > 1 && width > available) break
+      const rest = best[i + count]
+      const split = {
+        lines: rest.lines + 1,
+        loneLast: i + count === n ? Number(count === 1 && n > 1) : rest.loneLast,
+        squares: rest.squares + count * count,
+        count,
+      }
+      // On a tie the later, longer first line wins
+      if (!best[i] || (split.lines - best[i].lines || split.loneLast - best[i].loneLast || split.squares - best[i].squares) <= 0) best[i] = split
+    }
+  }
+  const counts: number[] = []
+  for (let i = 0; i < n; i += best[i].count) counts.push(best[i].count)
+  return counts
+}
+
+// Lines for a score with line breaks: each section between two breaks is split on its own. Stretched
+// as planLines does (a section's short last line keeps the stretch of the line above it); `perLine` =
+// Infinity is the automatic setting, which stretches nothing
+function planSections(widths: ItemWidth[], breaks: boolean[], available: number, perLine: number): LinePlan {
+  const lineStart = widths.map(() => false)
+  const scale = widths.map(() => 1)
+  let prevScale = 1
+  for (let from = 0, to = 1; to <= widths.length; to++) {
+    if (to < widths.length && !breaks[to]) continue
+    const counts = balancedLines(widths.slice(from, to), available, perLine)
+    let i = from
+    for (const [line, count] of counts.entries()) {
+      lineStart[i] = true
+      const items = widths.slice(i, i + count)
+      const flex = items.reduce((sum, w) => sum + w.flex, 0)
+      const fixed = items.reduce((sum, w) => sum + w.fixed, 0)
+      let s = flex > 0 ? (available - fixed) / flex : 1
+      if (perLine === Infinity) s = 1
+      else if (line === counts.length - 1 && count < perLine) s = Math.min(s, prevScale)
+      s = Math.max(1, s)
+      scale.fill(s, i, i + count)
+      prevScale = s
+      i += count
+    }
+    from = to
+  }
+  return { lineStart, scale }
+}
+
 // How many measures a multi-rest block stands for. Every non-array measure is such a block, so
 // bad data ({ _multiRest: 0 }, a negative, NaN, a missing field) is a block of no length, not a
 // crash. editor.ts's computeOrigIdxMap imports this for its data-m count.
@@ -989,8 +1056,12 @@ function drawScore(
         + (m._repeatStart ? RENDER_CONFIG.repeatSignWidth : 0) + roomWidth(roomsOf(m, widthMeter, ornamentsAt)),
     }
   }
-  // 0 = auto: wrap whenever the next measure doesn't fit (ragged right edge)
-  const plan = measuresPerLine > 0 ? planLines(measures.map(itemWidth), maxWidth - startX, measuresPerLine) : null
+  // 0 = auto: wrap whenever the next measure doesn't fit (ragged right edge). A score with line
+  // breaks is planned section by section, in either setting
+  const breaks = measures.map((m, i) => i > 0 && !!(m as MeasureArray)._lineBreak)
+  const plan = breaks.includes(true)
+    ? planSections(measures.map(itemWidth), breaks, maxWidth - startX, measuresPerLine > 0 ? measuresPerLine : Infinity)
+    : measuresPerLine > 0 ? planLines(measures.map(itemWidth), maxWidth - startX, measuresPerLine) : null
 
   // A pickup (弱起) measure is drawn but not counted: numbering starts at 0 and the label is skipped
   const first = measures[0]

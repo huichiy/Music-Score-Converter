@@ -215,7 +215,7 @@ const FULL_WIDTH_DIGIT_RE = /[０-９]/g
  */
 export function normalizeOcrText(raw: string): string {
   const s = raw.replace(/```[a-zA-Z]*\n?/g, '')
-  return s.split('\n').map((line) => {
+  const lines = s.split('\n').map((line) => {
     if (TITLE_LINE_RE.test(line)) {
       return line.replace(/^(\s*Title\s*)：/i, '$1:').replace(FULL_WIDTH_DIGIT_RE, toHalfWidth).trimEnd()
     }
@@ -227,7 +227,11 @@ export function normalizeOcrText(raw: string): string {
       .replace(/[—–−]/g, '-')
       .replace(/_/g, '/')
       .trimEnd()
-  }).join('\n').trim()
+  })
+  // A blank line in the body would start a new line on the page: that is the reader's to decide, not
+  // the model's. Those before the first line of notes stay
+  const body = lines.findIndex((line) => line !== '' && !HEADER_LINE_RE.test(line))
+  return lines.filter((line, i) => line !== '' || body < 0 || i < body).join('\n').trim()
 }
 
 /** Split Route B text into header lines + body, mirroring parseFromText (up to 4 header lines at the top, blank lines not counted). */
