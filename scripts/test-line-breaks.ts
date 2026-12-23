@@ -292,6 +292,16 @@ describe('OCR merging keeps a bare `||` before an end sign', () => {
   assertEq('a segno is still glued', keepTrailingTag('| 1 || &segno'), '| 1 ||&segno')
 })
 
+describe('a number in brackets at the start of a line is a [N] block, not a grace note', () => {
+  assertEq('after a blank line', [shape(parse('1 2 3 4\n\n[3]').measures), breaksOf('1 2 3 4\n\n[3]')], [[4, '[3]'], [1]])
+  assertEq('after one Enter', [shape(parse('1 2 3 4\n[3] |').measures), breaksOf('1 2 3 4\n[3] |')], [[4, '[3]'], []])
+  assertEq('with spaces before it, and music after', shape(parse('1 2 3 4\n  [3] 5 |').measures), [4, '[3]', 1])
+  assertEq('[1] too', shape(parse('1 2 3 4\n[1]').measures), [4, '[1]'])
+  assertEq('no grace note is left on the note before', (parse('1 2 3 4\n[3]').measures[0] as MeasureArray)[3].graceNote, undefined)
+  assertEq('on the same line it is the note\'s', (parse('1 2 3 4 [3]').measures[0] as MeasureArray)[3].graceNote?.degree, 3)
+  assertEq('a mark that is no number keeps to its note', (parse('1 2 3 4\n[>]').measures[0] as MeasureArray)[3].articulation, 'accent')
+})
+
 describe('drawing double barlines', () => {
   // The barlines: [x, line y, stroke width], left to right, line by line (a block's bracket ends are 2
   // wide, and the first line's opening barline is drawn twice)

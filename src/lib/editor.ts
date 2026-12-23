@@ -1214,8 +1214,11 @@ export function parseFromText(
     afterRest = false
     const followsEnd: boolean = afterEnd
     afterEnd = false
+    // A number in brackets that starts a text line is a [N] block, never a grace note of the note on
+    // the line above (the bars were lost): it ends that bar as a barline would
+    const startsBlock = ti > 0 && /^\[0*[1-9]\d*\]$/.test(tok) && text.slice(tokens[ti - 1].end, start).includes('\n')
     // A blank line inside a bar (it has notes, and this is no barline) does nothing
-    const insideBar = !!current?.length && !/^:?\|/.test(tok)
+    const insideBar = !!current?.length && !startsBlock && !/^:?\|/.test(tok)
     if (ti > 0 && !insideBar && BLANK_LINE_RE.test(text.slice(tokens[ti - 1].end, start))) pendingBreak = true
 
     if (tok === '|') {
@@ -1244,6 +1247,8 @@ export function parseFromText(
       flushMeasure({ directions: directionsOfTags(tok.slice(2)) }, prevWasRestBlock)
       continue
     }
+
+    if (startsBlock && lastNote) flushMeasure()
 
     // Bracket modifier (articulation/ornament/grace note) — must be checked BEFORE multi-rest,
     // because [2] [3] etc. would otherwise collide with multi-rest's [N] regex.
