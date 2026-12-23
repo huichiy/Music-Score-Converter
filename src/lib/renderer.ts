@@ -396,7 +396,7 @@ function renderTupletBracket(els: string[], x1: number, x2: number, y: number, n
 // What a note draws, as predicates both the drawing and the width/extent maths read
 // (a second copy is how a stale `accidental` on a rest once took up width it never drew)
 const drawsGrace = (n: NoteObject) => !!n.graceNote && !n.rest && !n.tie
-// `redrawn`: a short tie continuation drawn as its digit again (slurs.ts, isShortTie), which is a
+// `redrawn`: a tie continuation drawn as its digit or X again (slurs.ts, isDrawnTie), which is a
 // pitch like any other: octave dots yes, accidental and grace note no (a tie repeats neither)
 const drawsOctaveDots = (n: NoteObject, redrawn = false) => !n.rest && (!n.tie || redrawn) && !isUnpitched(n)
 
@@ -450,9 +450,9 @@ function renderNote(
   const graceRoom = graceRoomOf(note)
   const colX = currentX + graceRoom
   const numXOffset = digitOffsetOf(note)
-  // A tie is a "-" unless it is shorter than a beat: then it is its digit again (`redrawn`)
+  // A tie is a "-" unless it is not a whole number of beats: then it is its digit again (`redrawn`)
   const dash = note.tie && !redrawn
-  const displayStr = dash ? '-' : note.rest ? '0' : isUnpitched(note) ? 'X' : note.degree.toString()
+  const displayStr = dash ? '-' : note.rest ? '0' : note.degree === 0 ? 'X' : note.degree.toString()
   if (!note.rest && !note.tie && note.accidental) {
     els.push(`<text x="${colX + 2}" y="${currentY - 8}" font-family="${FONT_FAMILY}" font-size="10" fill="${color}">${note.accidental}</text>`)
   }
@@ -814,7 +814,7 @@ function renderSlurArc(els: string[], arc: OpenArc, end: number, color: string):
   return { ...drawArc(els, arc, end, color, base, 12), rise: SLUR_REACH + base - SLUR_BASE, lifted: base > SLUR_BASE }
 }
 
-// The arc of a short tie: lower and flatter than a slur (which may run over it), and lifted above
+// The arc of a tie: lower and flatter than a slur (which may run over it), and lifted above
 // the octave dots of its notes (the 2nd dot up sits at y - 24). Its own class keeps it apart from slurs.
 function renderTieArc(els: string[], arc: OpenArc, end: number, color: string): DrawnArc {
   const own = TIE_BASE + arc.lift
@@ -997,8 +997,13 @@ function drawScore(
   // The arcs that can actually be drawn (slurs: start note → its stop note; ties: note → the short
   // continuation it joins). A slur start with no end never opens an arc, so it cannot trail across
   // every following line. A continuation in `tieEnds` is drawn as its digit, not a dash.
-  const { slurs: slurEnds, ties: tieEnds } = scoreArcs(measures)
+  const { slurs: slurEnds, ties: tieEnds, heldChords } = scoreArcs(measures, keyStr)
   const redrawn = new Set(tieEnds.values())
+  // A continuation that carries a chord on without naming it is drawn with the chord's digits
+  const chordNotesOf = (note: NoteObject): NoteObject => {
+    const chordNotes = heldChords.get(note)
+    return chordNotes ? { ...note, chordNotes } : note
+  }
   const ornamentsAt = ornamentsByNote(measures)
   // The one slur / tie arc currently open (`lift`: a tie arc rides above the octave dots)
   const slur: OpenArc = { stop: null, x: 0, left: 0, y: 0, lift: 0, over: 0 }
@@ -1300,7 +1305,7 @@ function drawScore(
       }
 
       const isRedrawn = redrawn.has(note)
-      const numXOffset = renderNote(svgElements, note, x, currentY, svgColor, origIdx, j, isRedrawn)
+      const numXOffset = renderNote(svgElements, chordNotesOf(note), x, currentY, svgColor, origIdx, j, isRedrawn)
       const keep = measureArr._repeatEnd && j === measureArr.length - 1 ? REPEAT_END_KEEP : 0
       const next = j < noteCount - 1 ? slotEnd + rooms[j + 1].lead + firstDigitOf(measureArr[j + 1]) : slotEnd - keep
       // To the digits on both sides, over a barline too
@@ -1335,7 +1340,7 @@ function drawScore(
         clearLabels(slur)
       }
 
-      // A short tie arc closes the same way (stop before start: in a chain 5/ 5/ 5/ the middle note does both)
+      // A tie arc closes the same way (stop before start: in a chain 5/ 5/ 5/ the middle note does both)
       if (tie.stop === note) {
         above.push(clearOfLabels(renderTieArc(svgElements, tie, x + numXOffset + TIE_END_DX, svgColor)))
         tie.stop = null
@@ -1347,7 +1352,8 @@ function drawScore(
         tie.over = top
         tie.left = startX
         tie.y = currentY
-        tie.lift = 6 * Math.max(0, note.octave - 1)
+        // Over the dots of both its digits (a key change can give the second a higher octave)
+        tie.lift = 6 * Math.max(0, note.octave - 1, tieTo.octave - 1)
         clearLabels(tie)
       }
 
@@ -1480,7 +1486,7 @@ function drawScore(
     carried = [...carried, ...drawn].filter(d => d.x2 > currentX)
     lineAbove.push(...above)
 
-    const chordOffset = measureArr.reduce((m, n) => Math.max(m, chordExtent(n, redrawn.has(n))), 0)
+    const chordOffset = measureArr.reduce((m, n) => Math.max(m, chordExtent(chordNotesOf(n), redrawn.has(n))), 0)
     if (chordOffset > 0) maxBottomY = Math.max(maxBottomY, currentY + chordOffset + 36)
     // A hairpin reaches baseline + 35 + chord stack: the next line's volta bracket (its baseline - 44) needs room
     lineChordExtra = Math.max(lineChordExtra, chordOffset + (measureArr._wedge ? HAIRPIN_CLEARANCE : 0))

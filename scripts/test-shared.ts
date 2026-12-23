@@ -130,7 +130,7 @@ describe('scoreArcs: slurs and short-tie arcs from one pairing', () => {
   assertEq('a tie after a rest has nothing to continue', ties(bar(n(0, { rest: true }), tied(5))), [])
   assertEq('…nor at the very start', ties(bar(tied(5))), [])
   assertEq('…nor after a multi-rest block', ties(bar(e(5)), { _multiRest: 2 } as unknown as Measure, bar(tied(5))), [])
-  assertEq('an X hit has no pitch to draw again', ties(bar(e(0), tied(0))), [])
+  assertEq('an X hit is drawn again as X', ties(bar(e(0), tied(0))), ['0e-0e'])
   const slurAndTie = [bar(n(1, { slurStart: true }), e(5), tied(5, { slurStop: true }))]
   assertEq('slurs come out of the same pairing, unchanged', [...scoreArcs(slurAndTie).slurs].map(([a, b]) => `${a.degree}-${b.degree}`), ['1-5'])
   assertEq('a slur and a tie on the same notes are both kept', ties(...slurAndTie), ['5e-5e'])

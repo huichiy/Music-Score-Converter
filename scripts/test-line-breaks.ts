@@ -1,5 +1,6 @@
-// Line breaks and double barlines: a completely blank line in the text editor starts a new line on the
-// page, and a bare `||` ends a section with two thin lines.
+// Line breaks, double barlines and held notes: a completely blank line in the text editor starts a new
+// line on the page, a bare `||` ends a section with two thin lines, and a dash with a length (`-.`, `-/`)
+// holds the note before it for that long.
 // Run via: npx tsx scripts/test-line-breaks.ts
 
 import { computeOrigIdxMap, parseFromText, serializeToText, withNoteEdited } from '../src/lib/editor'
@@ -8,6 +9,8 @@ import { parseABC } from '../src/lib/abcParser'
 import { buildPlaybackEvents, expandRepeats } from '../src/lib/playback'
 import { DOMParser } from 'linkedom'
 import { renderJianpuSVG } from '../src/lib/renderer'
+import { noteBeats } from '../src/lib/duration'
+import { scoreArcs } from '../src/lib/slurs'
 import { mergeOcrResults, normalizeOcrText } from '../src/lib/vision/utils'
 import type { Measure, MeasureArray } from '../src/types/score'
 
@@ -396,6 +399,97 @@ describe('importing double barlines', () => {
   assertEq('ABC || at the next line start', abc('CDEF\n|| GABc |]'), [0])
   assertEq('ABC |] [| and |: are not', abc('CDEF |] GABc [| c4 |: c4'), [])
   assertEq('ABC :|| is a repeat end', abc('CDEF :|| GABc |'), [])
+})
+
+// ── A dash with a length holds the note before it (`-.`, `-/`, …) ──
+
+const at = (time: string, body: string) => parseFromText(`Key: C   Time: ${time}\n${body}`)
+const notesOf = (ms: Measure[]) => ms.flatMap((m) => (Array.isArray(m) ? Array.from(m) : []))
+// What sounds: start and length in beats, pitch
+const sounds = (p: ReturnType<typeof parseFromText>) =>
+  buildPlaybackEvents(expandRepeats(p.measures), p.measures, p.keyStr, p.timeStr).map((e) => [e.startBeat, e.durBeats, e.midi])
+const lengths = (ms: Measure[]) => ms.map((m) => (Array.isArray(m) ? m.reduce((sum, n) => sum + noteBeats(n), 0) : `[${m._multiRest}]`))
+const tokens = (ms: Measure[]) => notesOf(ms).map((n) => `${n.rest ? '0' : n.tie ? `~${n.degree}` : n.degree}:${noteBeats(n)}`)
+
+describe('parseFromText: a dash with a length', () => {
+  const three = at('3/8', '| ( 5. | 5. ) | -. | 1. ||')
+  assertEq('one note held over three bars', sounds(three), [[0, 4.5, 67], [4.5, 1.5, 60]])
+  assertEq('…its bars are full', lengths(three.measures), [1.5, 1.5, 1.5, 1.5])
+  assertEq('every length', ['-.', '-/', '-./', '-//', '-.//', '-///', '-.///'].map((d) => tokens(at('4/4', `5 ${d}`).measures)[1]),
+    ['~5:1.5', '~5:0.5', '~5:0.75', '~5:0.25', '~5:0.375', '~5:0.125', '~5:0.1875'])
+  const x = at('4/4', 'X. -// 1// 1 1')
+  assertEq('an X: one hit and a full bar', [sounds(x).filter((e) => e[2] === null), lengths(x.measures)], [[[0, 1.75, null]], [4]])
+  assertEq('a half beat, then a note', sounds(at('4/4', '5/ -/ 5')), [[0, 1, 67], [1, 1, 67]])
+  const chord = at('4/4', "5:3' -/ 5/ 1 1")
+  assertEq('a chord is held whole', [sounds(chord).slice(0, 2), notesOf(chord.measures)[1].chordNotes], [[[0, 1.5, 67], [0, 1.5, 76]], [{ accidental: '', degree: 3, octave: 1 }]])
+  assertEq('a chord through a plain dash', notesOf(at('4/4', '5:3 | - - - - | -/').measures).pop()!.chordNotes, [{ accidental: '', degree: 3, octave: 0 }])
+  const tup = at('4/4', '~3 1/ -/ 3/ 5 - -')
+  assertEq('in a tuplet it fills a slot', [notesOf(tup.measures).slice(0, 3).map((n) => [n.tuplet, n.tie]), sounds(tup).map((e) => +(e[1] as number).toFixed(3)), +(lengths(tup.measures)[0] as number).toFixed(3)],
+    [[[3, false], [3, true], [3, false]], [0.667, 0.333, 3], 4])
+  assertEq('after a rest it is more rest', [tokens(at('4/4', '5 0 -/ 1').measures), sounds(at('4/4', '5 0 -/ 1')).length], [['5:1', '0:1', '0:0.5', '1:1'], 2])
+  assertEq('…at the next bar too', tokens(at('4/4', '5 0 | -. 1').measures), ['5:1', '0:1', '0:1.5', '1:1'])
+  const block = at('4/4', '5 | [2] | -. 1')
+  assertEq('after [2] it is more rest', [tokens(block.measures), sounds(block).map((e) => e[0])], [['5:1', '0:1.5', '1:1'], [0, 10.5]])
+  assertEq('at the start of the text it is ignored', [tokens(at('4/4', '-. 1').measures), tokens(at('4/4', '| -/ | 1').measures)], [['1:1'], ['1:1']])
+  const marked = at('4/4', '5 -.[v] 1')
+  assertEq('a mark after it is the struck note\'s', [notesOf(marked.measures)[0].ornaments, notesOf(marked.measures)[1].ornaments], [['breath'], undefined])
+  assertEq('several in a row', [sounds(at('4/4', '5 -. -/ -//')), lengths(at('4/4', '5 -. -/ -//').measures)], [[[0, 3.25, 67]], [3.25]])
+  const key = at('4/4', '5 - - - | 1=D -/ 1/')
+  assertEq('after a key change the digit is the new key\'s, the pitch the same', [tokens(key.measures)[1], sounds(key)], ['~4:0.5', [[0, 4.5, 67], [4.5, 0.5, 62]]])
+  assertEq('…an X stays an X', tokens(at('4/4', 'X - - - | 1=D -/').measures)[1], '~0:0.5')
+  assertEq('under an arc it counts as a note: with another 5 that is a slur, and the 5 is struck', tokens(at('4/4', '( 5 -/ 5 )').measures), ['5:1', '~5:0.5', '5:1'])
+  assertEq('a slur may end on it', notesOf(at('4/4', '( 1 -/ ) 2').measures).map((n) => [n.slurStart, n.slurStop]), [[true, false], [false, true], [false, false]])
+  assertEq('…or start on it', notesOf(at('4/4', '1 ( -/ 2 )').measures).map((n) => [n.slurStart, n.slurStop]), [[false, false], [true, false], [false, true]])
+  assertEq('a plain dash after it is a beat of its own', tokens(at('4/4', '5 -/ - 5/ 1').measures), ['5:1', '~5:0.5', '~5:1', '5:0.5', '1:1'])
+  assertEq('a blank line before it breaks there', breaks(at('4/4', '1 2 3 4 |\n\n-. 5/ 1 1').measures), [1])
+})
+
+// Sound, bar lengths and arcs come back, and the text is settled at once
+function kept(label: string, p: ReturnType<typeof parseFromText>, body: string) {
+  const text = write(p)
+  const back = parseFromText(text)
+  const arcsOf = (q: typeof p) => {
+    const all = notesOf(q.measures)
+    const { slurs, ties } = scoreArcs(q.measures, q.keyStr)
+    return [slurs, ties].map((map) => [...map].map(([a, b]) => `${all.indexOf(a)}-${all.indexOf(b)}`).sort())
+  }
+  assertEq(label, [bodyOf(text), sounds(back), lengths(back.measures), arcsOf(back), write(back) === text], [body, sounds(p), lengths(p.measures), arcsOf(p), true])
+}
+
+describe('saving a held note', () => {
+  kept('the old form stays', at('3/8', '( 5. | 5. ) | 1. ||'), '| ( 5. | 5. ) | 1. ||')
+  kept('the third piece', at('3/8', '( 5. | 5. ) | -. | 1. ||'), '| ( 5. | 5. ) | -. | 1. ||')
+  kept('…a fourth', at('3/8', '( 5. | 5. ) | -. | -. ||'), '| ( 5. | 5. ) | -. | -. ||')
+  kept('a held chord', at('3/8', '( 5:3. | 5. ) | -. ||'), '| ( 5:3. | 5:3. ) | -. ||')
+  kept('the remainder of an X', at('4/4', 'X. -// 1// 1 1'), '| X. -// 1// 1 1 ||')
+  kept('a tie whose first note ends a slur', at('4/4', '( 1 5 ) -/ 1/ 1'), '| ( 1 5 ) -/ 1/ 1 ||')
+  kept('a slur that starts on the continuation', at('4/4', '5 ( -/ 1/ ) 1 1'), '| 5 ( -/ 1/ ) 1 1 ||')
+  kept('a slur through both stays with the old form', at('4/4', '( 1 ( 5/ 5/ ) 3 ) 1'), '| ( 1 ( 5/ 5/ ) 3 ) 1 ||')
+  kept('a slur from the held note to the same pitch stays a slur', at('4/4', '( 1 ( 5/ ) -/ 5 )'), '| ( 1 ( 5/ ) -/ 5 ) ||')
+  kept('a key change between', at('4/4', '5 - - - | 1=D -/ 1/ 1 1'), '| 5--- | 1=D -/ 1/ 1 1 ||')
+  kept('after a rest it is a rest', at('4/4', '5 0 -/ 1/'), '| 5 0 0/ 1/ ||')
+  const first = at('4/4', '5/ 1/ 1 1 1')
+  ;(first.measures[0] as MeasureArray)[0].tie = true
+  assertEq('a tie with nothing before it keeps its length', lengths(parseFromText(write(first)).measures), lengths(first.measures))
+})
+
+describe('drawing a held note', () => {
+  const draw = (p: ReturnType<typeof parseFromText>) => renderJianpuSVG(p.measures, p.keyStr, p.timeStr, '', 900, '', false, 4)
+  const digits = (svg: string) => [...svg.matchAll(/<text [^>]*data-n="\d+" class="jn-note">([^<]*)</g)].map((m) => m[1])
+  const tieArcs = (svg: string) => (svg.match(/class="jn-tie"/g) ?? []).length
+  const three = draw(at('3/8', '( 5. | 5. ) | -. ||'))
+  assertEq('the digit again under one arc a link', [digits(three), tieArcs(three)], [['5', '5', '5'], 2])
+  assertEq('…with its dot', (three.match(/<circle /g) ?? []).length, 3)
+  const half = draw(at('4/4', '5 -/ 5/ 1 1'))
+  assertEq('a half beat has its beam line', [digits(half), tieArcs(half)], [['5', '5', '5', '1', '1'], 1])
+  const x = draw(at('4/4', 'X. -// 1// 1 1'))
+  assertEq('an X', [digits(x).slice(0, 2), tieArcs(x)], [['X', 'X'], 1])
+  const chord = draw(at('4/4', '5:3 -. 1/'))
+  assertEq('a chord', [(chord.match(/>3</g) ?? []).length, tieArcs(chord)], [2, 1])
+  const whole = draw(at('4/4', '5 | - - - - ||'))
+  assertEq('whole beats stay dashes', [digits(whole)[1], tieArcs(whole)], ['-', 0])
+  const key = draw(at('4/4', '5 - - - | 1=D -. 1/ 1 1'))
+  assertEq('across a key change: the new digit, under an arc', [digits(key).slice(0, 2), tieArcs(key)], [['5', '4'], 1])
 })
 
 console.log(`\nResults: ${pass} passed, ${fail} failed`)

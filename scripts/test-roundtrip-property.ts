@@ -14,7 +14,7 @@ import { serializeToText, parseFromText } from '../src/lib/editor'
 import { expandRepeats, buildPlaybackEvents } from '../src/lib/playback'
 import { addDirections, classifyDirection } from '../src/lib/directions'
 import { barBeatsOf } from '../src/lib/meter'
-import { noteBeats } from '../src/lib/duration'
+import { durationBeats, noteBeats } from '../src/lib/duration'
 import { sameTiePitch, scoreArcs } from '../src/lib/slurs'
 import { isCollapsibleRest, joinsRestRun } from '../src/lib/renderer'
 import { ORNAMENTS, allowedOrnaments, withOrnament } from '../src/lib/ornaments'
@@ -47,11 +47,6 @@ const VALUES: Value[] = [
   v('eighth', false, 0.5), v('eighth', true, 0.75), v('quarter', false, 1), v('quarter', true, 1.5),
   v('half', false, 2), v('half', true, 3), v('whole', false, 4), v('whole', true, 6),
 ]
-// A tie continuation's lengths: whole quarters of a beat only. Known limit (JIANPU_FORMAT.md,
-// 已知限制, 连续的短延音): a tie chain whose run ends on a 32nd-note remainder (0.625 beats) has no
-// value to fold into, so its later notes are struck again. Never a 32nd, never a dotted 16th.
-const TIE_VALUES = VALUES.filter((x) => x.beats % 0.25 === 0 && x.beats <= 4)
-
 // Tuplet groups: N notes of one value, `beats` long; `len` is a short group's tupletLen
 type TupletShape = { n: number; values: Value[]; beats: number; len?: number }
 const TUPLETS: TupletShape[] = [
@@ -101,11 +96,9 @@ function generateScore(seed: number): Generated {
   const timeStr = pick(TIMES)
   let key = keyStr
   let bar = barBeatsOf(timeStr)
-  // The note a tie continuation would continue: the note right before, across a barline too.
-  // Known limit (JIANPU_FORMAT.md, 已知限制, 连续的短延音): a short tie after a rest has no digit
-  // to continue and is struck again, so a tie only ever follows a pitched note.
+  // The note a tie continuation would continue: the note or X right before, across a barline too.
+  // A tie after a rest is not generated: the text has none there, it comes back as more rest
   let prev: NoteObject | null = null
-  let prevInTuplet = false
   // The chord of the note being held: any link of a tie chain may name it again
   let heldChord: ChordNote[] | undefined
   const measures: Measure[] = []
@@ -164,7 +157,7 @@ function generateScore(seed: number): Generated {
     const rest = left - beats
     return rest > -1e-9 && (rest % 0.125 < 1e-9 || rest >= 0.1875 - 1e-9)
   }
-  const canContinue = (head: NoteObject | null): head is NoteObject => !!head && !head.rest && head.degree !== 0
+  const canContinue = (head: NoteObject | null): head is NoteObject => !!head && !head.rest
   const count = int(1, 10)
   for (let mi = 0; mi < count; mi++) {
     // A run of silent bars as a [N] block
@@ -202,30 +195,23 @@ function generateScore(seed: number): Generated {
         const tuplet = chance(0.1) ? pick(TUPLETS.filter((t) => fits(t.beats, left))) : undefined
         if (tuplet) {
           tuplet.values.forEach((value, k) => {
-            // A tie inside a tuplet is written ~3:2 ( 5 5- ). Known limit (JIANPU_FORMAT.md, 已知限制,
-            // 连续的短延音): a tie chain inside a tuplet is struck again, so only a single tie here
-            const tieOk = canContinue(prev) && !prev.tie && chance(0.15)
+            const tieOk = canContinue(prev) && chance(0.15)
+            if (tieOk && prev!.tie) respelled = true
             const n = note(value, tieOk ? prev : null)
             n.tuplet = tuplet.n
             if (k === 0 && tuplet.len) n.tupletLen = tuplet.len
             m.push(n)
             prev = n
-            prevInTuplet = true
           })
           left -= tuplet.beats
           continue
         }
-        // Known limit (JIANPU_FORMAT.md, 已知限制, 连续的短延音): a tie chain out of a tuplet is struck again
-        const tieValues = canContinue(prev) && !(prev.tie && prevInTuplet)
-          ? TIE_VALUES.filter((x) => fits(x.beats, left))
-          : []
-        const tie = tieValues.length > 0 && chance(0.2)
-        const value = pick(tie ? tieValues : VALUES.filter((x) => fits(x.beats, left)))
+        const tie = canContinue(prev) && chance(0.2)
+        const value = pick(VALUES.filter((x) => fits(x.beats, left)))
         if (tie && (prev!.tie || (m.length > 0 && value.beats % 1 === 0))) respelled = true
         const n = note(value, tie ? prev : null)
         m.push(n)
         prev = n
-        prevInTuplet = false
         left -= value.beats
       }
     }
@@ -273,11 +259,11 @@ function addSlurs(measures: Measure[], rnd: () => number) {
     const start = notes[i]
     const stop = notes[j]
     if (stop.rest || stop.tie) { i++; continue }
-    // Known limit (JIANPU_FORMAT.md, 已知限制, 一次只有一条弧线): a slur that ends between a tie's
-    // two notes cannot nest with the tie's arc and is left out of the text. Ending on a tie's
-    // first note is that case, a tie written as dashes included: `( 1 5. ) -` reads back as a
-    // half note and an eighth tied in an arc, `( 1 ( 5- ) 5/ )`, and the slur goes on the next 应用
-    if (j + 1 < notes.length && notes[j + 1].tie) { i++; continue }
+    // Known limit (JIANPU_FORMAT.md, 已知限制, 一次只有一条弧线): a slur that ends on the first note of
+    // a tie only an arc can write (`needsArc`) cannot nest with that arc and is left out of the text
+    let k = j + 1
+    while (k < notes.length && notes[k].tie && !needsArc(notes[k])) k++
+    if (k < notes.length && notes[k].tie) { i++; continue }
     // Known limit (JIANPU_FORMAT.md, 已知限制, 只括两个相同音的连线会读成延音线; ADR 0001): an arc
     // around exactly two written notes of one pitch is a tie. Ties written as dashes are no notes.
     const between = notes.slice(i + 1, j)
@@ -288,37 +274,34 @@ function addSlurs(measures: Measure[], rnd: () => number) {
   }
 }
 
-// Known limit (JIANPU_FORMAT.md, 已知限制, 跨小节的延音链): the text has one arc for a held note, so a
-// chain of ties can put a digit in only one bar after the held note's. A bar needs a digit when
-// dashes cannot write its links: they do not add up to whole beats, or one is in a tuplet. Left
-// out: a chain with two later bars that need one; and a chain with one, and a link in the held
-// note's bar that no dash writes, when the held note and its bar's links are not one value plus
-// whole-beat dashes (0.625 beats; a tuplet, unless only the held note is in it and whole beats follow)
+// A continuation no dash writes: a tuplet member a whole number of beats long as written (a quarter,
+// half or whole note), since `-` there is a full beat outside the group
+const needsArc = (n: NoteObject) => n.tie && !!n.tuplet && durationBeats(n.type, n.dot) % 1 === 0
+
+// Known limit (JIANPU_FORMAT.md, 已知限制, 连音里的延音): the text has one arc for a held note, and it
+// goes to the first continuation dashes cannot write. A chain with a `needsArc` link anywhere else is
+// left out, as is one in a held X, which has no arc
 function beyondText(measures: Measure[]): boolean {
-  type Link = { n: NoteObject; bar: number }
-  const chains: Link[][] = []
-  let chain: Link[] | null = null
-  measures.forEach((m, bar) => {
-    if (!Array.isArray(m)) { chain = null; return }
+  let head: NoteObject | null = null
+  // Whether an earlier link of this chain already took the arc
+  let taken = false
+  // The head and the whole-beat links of its bar, which are written as dashes: the reader adds them
+  // up, and a sum no single value spells comes back as two pieces, the second taking the arc
+  let joined = 0
+  for (const m of measures) {
+    joined = 0
+    if (!Array.isArray(m)) { head = null; continue }
     for (const n of m as NoteObject[]) {
-      if (n.tie && chain) chain.push({ n, bar })
-      else if (n.rest) chain = null
-      else chains.push(chain = [{ n, bar }])
+      if (!n.tie) { head = n.rest ? null : n; taken = false; joined = noteBeats(n); continue }
+      if (needsArc(n) && (taken || head?.degree === 0)) return true
+      if (!!n.tuplet || noteBeats(n) % 1 !== 0) { taken = true; joined = 0 }
+      else if (joined > 0) {
+        joined += noteBeats(n)
+        if (!VALUES.some((x) => x.beats === joined)) taken = true
+      }
     }
-  })
-  const inTuplet = (links: Link[]) => links.some((l) => !!l.n.tuplet)
-  const beatsOf = (links: Link[]) => links.reduce((s, l) => s + noteBeats(l.n), 0)
-  const spellable = (beats: number) => beats % 1 === 0 || VALUES.some((x) => x.beats === beats || x.beats === beats % 1)
-  const dashes = (links: Link[]) => !inTuplet(links) && beatsOf(links) % 1 === 0
-  return chains.some(([head, ...links]) => {
-    const inBar = (bar: number) => links.filter((l) => l.bar === bar)
-    const later = [...new Set(links.map((l) => l.bar))].filter((bar) => bar !== head.bar && !dashes(inBar(bar)))
-    if (later.length === 0) return false
-    if (later.length > 1) return true
-    const own = inBar(head.bar)
-    if (dashes(own)) return false
-    return inTuplet([head, ...own]) || !spellable(beatsOf([head, ...own]))
-  })
+  }
+  return false
 }
 
 // ── What a player would notice ──────────────────────────────────────────────

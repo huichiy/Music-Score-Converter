@@ -682,15 +682,15 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   const slurOnPair = ms('| 1 2 3 4/ ( ( 5/ | 5/ ) ) 1 2 3 ||')
   assertEq('a slur and a tie on the same two notes: both arcs read back', flags(slurOnPair), ['1 2 3 4 5(', '5T) 1 2 3'])
   assertEq('…and survive serialize → parse', notesOf(rt(slurOnPair)), notesOf(slurOnPair))
-  // A slur that ends on the tied-from note cannot be nested with the tie's arc: the tie is written
-  // and that slur is dropped from the text (the known limit); every bar keeps its length
+  // A slur that ends on the tied-from note cannot be nested with the tie's arc: the continuation is
+  // written as `-/` and the slur stays
   const endsOnFrom = [
     measure([note({ degree: 1, slurStart: true }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 5, type: 'eighth', slurStop: true })]),
     measure([note({ degree: 5, type: 'eighth', tie: true }), note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4, type: 'eighth' })]),
   ]
-  assertEq('a slur ending on the tied-from note: the tie wins, the bars keep their length', barLens(rt(endsOnFrom)), [3.5, 4])
+  assertEq('a slur ending on the tied-from note: the bars keep their length', barLens(rt(endsOnFrom)), [3.5, 4])
   assertEq('…the continuation is still a tie', (rt(endsOnFrom)[1] as MeasureArray)[0].tie, true)
-  assertEq('…the slur is the known loss: not written, so not read back', flags(rt(endsOnFrom)), ['1 2 3 5', '5T 1 2 3 4'])
+  assertEq('…and the slur is kept', [flags(rt(endsOnFrom)), bodyOf(endsOnFrom)], [['1( 2 3 5)', '5T 1 2 3 4'], '| ( 1 2 3 5/ ) | -/ 1 2 3 4/ ||'])
   assertEq('…and playback does not change', timeline(rt(endsOnFrom)), timeline(endsOnFrom))
 
   // A continuation of 1.5 beats: dashes would round it to two beats, so it is the digit in an arc too
@@ -764,15 +764,14 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   ])]
   assertEq('a tied triplet half keeps the bar\'s length', realLens(rt(tripletTie)), [4])
   assertEq('…and plays the 5 once, for two beats', timeline(rt(tripletTie)), timeline(tripletTie))
-  // 32nd fractions no value spells even with dashes (0.625 beats): the bar and every start stay exact,
-  // the 32nd is struck again (the documented loss)
+  // 32nd fractions no value spells even with dashes (0.625 beats): the 32nd is a `-///` of its own
   const thirtySecond = [
     measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4, type: 'eighth' }), note({ degree: 5, type: 'eighth' })]),
     measure([t5({ type: 'eighth' }), t5({ type: '32nd' }), note({ degree: 1, type: '32nd' }), note({ degree: 2, type: '16th' }), note({ degree: 3 }), note({ degree: 4 }), note({ degree: 5 })]),
   ]
   assertEq('a 5/ 5/// chain keeps every bar\'s length', barLens(rt(thirtySecond)), [4, 4])
-  assertEq('…every note starts on time; the 32nd is struck again', timeline(rt(thirtySecond)),
-    [[0, 1], [1, 1], [2, 1], [3, 0.5], [3.5, 1], [4.5, 0.125], [4.625, 0.125], [4.75, 0.25], [5, 1], [6, 1], [7, 1]])
+  assertEq('…every note starts on time and the 5 sounds once', timeline(rt(thirtySecond)),
+    [[0, 1], [1, 1], [2, 1], [3, 0.5], [3.5, 1.125], [4.625, 0.125], [4.75, 0.25], [5, 1], [6, 1], [7, 1]])
   // A short tie with no digit to continue (after a rest): its own length, not a one-beat dash
   const afterRest = [measure([note({ degree: 0, rest: true }), t5({ type: 'eighth' }), note({ degree: 1, type: 'eighth' }), note({ degree: 2 }), note({ degree: 3 })])]
   assertEq('a short tie after a rest keeps the bar\'s length', barLens(rt(afterRest)), [4])
@@ -1019,11 +1018,11 @@ describe('A tie chain across a barline stays one note (roundtrip-invariant/03)',
     measure([e(), note({ degree: 3, type: 'eighth', slurStop: true })]),
   ]
   held('a slur through the chain', through, '| ( 1 ( 5 | 5/ ) 3/ ) ||')
-  // Known limit (一次只有一条弧线): the held note carries the tie's arc, so a slur ending on it is left out
+  // The held note would carry the tie's arc, which the slur's end does not nest with: `-/` instead
   held('a slur ending on the held note', [
     measure([one({ slurStart: true }), five({ type: 'eighth', slurStop: true }), e()]),
     measure([e(), one()]),
-  ], '| 1 ( 5 | 5/ ) 1 ||')
+  ], '| ( 1 5/ ) -/ | -/ 1 ||')
 
   // What the text cannot say still keeps every bar's length
   const exact = (name: string, m: Measure[]) => {

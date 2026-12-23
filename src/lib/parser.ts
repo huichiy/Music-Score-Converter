@@ -96,6 +96,23 @@ export function semitoneToJianpu(noteSemi: number, keyStr: string): ChordNote {
   return { degree: degreeIdx + 1, octave, accidental }
 }
 
+/** One written pitch (no X, no rest) in another key */
+function spellInKey(p: ChordNote, fromKeyStr: string, toKeyStr: string): ChordNote {
+  return semitoneToJianpu(jianpuToSemitone(p.degree, p.octave, p.accidental, fromKeyStr), toKeyStr)
+}
+
+/**
+ * The same sounding pitch, chord notes included, written in another key: what transposition does, and
+ * what a note held over a key change is written as. A rest and an X have no pitch and come back as they are
+ */
+export function pitchInKey(note: NoteObject, fromKeyStr: string, toKeyStr: string): NoteObject {
+  if (note.rest || note.degree === 0 || fromKeyStr === toKeyStr) return note
+  const move = (p: ChordNote) => spellInKey(p, fromKeyStr, toKeyStr)
+  const result: NoteObject = { ...note, ...move(note) }
+  if (note.chordNotes) result.chordNotes = note.chordNotes.map(move)
+  return result
+}
+
 // Note values a NoteObject can express (type + one dot), longest first
 const NOTE_VALUES: Array<{ beats: number; type: NoteObject['type']; dot: boolean }> = [
   { beats: 4, type: 'whole', dot: false },
@@ -1210,19 +1227,11 @@ export function transposeNoteObjects(
 
   const interval = mod(tonicSemiOf(toKeyStr) - tonicSemiOf(fromKeyStr), 12)
 
-  function reexpress(degree: number, octave: number, accidental: string, fromKey: string, toKey: string) {
-    return semitoneToJianpu(jianpuToSemitone(degree, octave, accidental, fromKey), toKey)
-  }
-
   function transposeNote(note: NoteObject, fromKey: string, toKey: string): NoteObject {
     if (note.rest || note.degree === 0) return { ...note }
-    const { degree, octave, accidental } = reexpress(note.degree, note.octave, note.accidental, fromKey, toKey)
-    const result = { ...note, degree, octave, accidental }
-    if (note.chordNotes) {
-      result.chordNotes = note.chordNotes.map(cn => reexpress(cn.degree, cn.octave, cn.accidental, fromKey, toKey))
-    }
+    const result = pitchInKey(note, fromKey, toKey)
     if (note.graceNote) {
-      result.graceNote = reexpress(note.graceNote.degree, note.graceNote.octave, note.graceNote.accidental, fromKey, toKey)
+      result.graceNote = spellInKey(note.graceNote, fromKey, toKey)
     }
     return result
   }
