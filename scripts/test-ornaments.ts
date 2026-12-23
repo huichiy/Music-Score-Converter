@@ -6,6 +6,9 @@ import { serializeToText, parseFromText, editedNote } from '../src/lib/editor'
 import { isCollapsibleRest, renderJianpuSVG } from '../src/lib/renderer'
 import { noteBeats } from '../src/lib/duration'
 import { buildPlaybackEvents, expandRepeats, nearestNoteStart, totalBeatsOf } from '../src/lib/playback'
+import { parseXMLToNoteObjects } from '../src/lib/parser'
+import { DOMParser } from 'linkedom'
+import { readFileSync } from 'node:fs'
 import type { Measure, MeasureArray, NoteObject, Ornament } from '../src/types/score'
 
 let pass = 0
@@ -469,6 +472,76 @@ describe('playback: seeking to an ornamented note', () => {
   assertEq('its start, from anywhere inside it', [0, 1, 1.3, 2.2, 2.9].map((b) => nearestNoteStart(ev, 0, 1, b)), Array(5).fill(1))
   assertEq('the second pass', nearestNoteStart(ev, 0, 1, 6.5), 5)
   assertEq('波音 and 叠音 too', [nearestNoteStart(played('| 1 2[~] ||'), 0, 1, 1.9), nearestNoteStart(played('| 1 2[5][又] ||'), 0, 1, 1.9)], [1, 1])
+})
+
+const xmlNote = (inner: string, rest = false, type = 'quarter', duration = 2) =>
+  `<note>${rest ? '<rest/>' : '<pitch><step>C</step><octave>4</octave></pitch>'}<duration>${duration}</duration><type>${type}</type>${inner}</note>`
+const words = (text: string, extra = '') => `<direction><direction-type><words>${text}</words></direction-type>${extra}</direction>`
+const nots = (inner: string) => `<notations>${inner}</notations>`
+/** The measures of a one-part score whose bars hold these children */
+const imported = (...bars: string[]) => parseXMLToNoteObjects(new DOMParser().parseFromString(
+  `<?xml version="1.0"?><score-partwise><part id="P1">${bars.map((b, i) =>
+    `<measure number="${i + 1}">${i ? '' : '<attributes><divisions>2</divisions></attributes>'}${b}</measure>`).join('')}</part></score-partwise>`,
+  'text/xml') as unknown as Document)
+
+describe('MusicXML: each mapping', () => {
+  const cases: [string, string, Ornament][] = [
+    ['ornaments', 'trill-mark', 'trill'], ['ornaments', 'mordent', 'mordent'], ['ornaments', 'inverted-mordent', 'mordent'],
+    ['technical', 'double-tongue', 'tongueTK'], ['technical', 'harmonic', 'harmonic'],
+    ['articulations', 'breath-mark', 'breath'], ['articulations', 'scoop', 'slideUp'], ['articulations', 'plop', 'slideDown'],
+  ]
+  for (const [box, tag, id] of cases) {
+    assertEq(`<${box}><${tag}>`, ornamentsOf(imported(xmlNote(nots(`<${box}><${tag}/></${box}>`)))), [[id]])
+  }
+  assertEq('a harmonic that only gives a touching pitch',
+    ornamentsOf(imported(xmlNote(nots('<technical><harmonic><touching-pitch/></harmonic></technical>')))), [['harmonic']])
+  for (const [word, id] of [['又', 'dieyin'], ['丁', 'dayin'], ['扌', 'dayin'], ['飞', 'feizhi']] as const) {
+    const ms = imported(xmlNote('') + words(word) + xmlNote('') + xmlNote(''))
+    assertEq(`the word ${word} goes to the next note`, ornamentsOf(ms), [null, [id], null])
+    assertEq(`${word} is no direction or dynamic`, [(ms[0] as MeasureArray)._directions, (ms[0] as MeasureArray)._dynamic], [[], ''])
+  }
+})
+
+describe('MusicXML: where a word lands', () => {
+  assertEq('only the exact word', ornamentsOf(imported(words('又来') + words('tr') + xmlNote(''))), [null])
+  assertEq('nothing left in its bar: dropped', ornamentsOf(imported(xmlNote('') + words('又'), xmlNote(''))), [null, null])
+  assertEq('past a rest and a grace note', ornamentsOf(imported(words('又') + xmlNote('', true)
+    + '<note><grace/><pitch><step>D</step><octave>4</octave></pitch><type>eighth</type></note>' + xmlNote(''))), [null, ['dieyin']])
+  assertEq('another staff\'s word', ornamentsOf(imported(words('又', '<staff>2</staff>') + xmlNote('<voice>1</voice><staff>1</staff>'))), [null])
+  assertEq('another voice\'s word', ornamentsOf(imported(words('又', '<voice>2</voice>') + xmlNote('<voice>1</voice>'))), [null])
+  assertEq('two words, one note', ornamentsOf(imported(words('飞') + words('又') + xmlNote(''))), [['dieyin', 'feizhi']])
+})
+
+describe('MusicXML: ties, split values, rests and X', () => {
+  const tie = (type: string) => `<tie type="${type}"/>`
+  const orn = (tags: string) => nots(`<ornaments>${tags}</ornaments>`)
+  const breath = nots('<articulations><breath-mark/></articulations>')
+  assertEq('a double-dotted half is split: only the first piece',
+    ornamentsOf(imported(xmlNote('<dot/><dot/>' + orn('<trill-mark/>') + breath, false, 'half', 7))), [['trill', 'breath'], null])
+  const split = ornamentsOf(imported(xmlNote(orn('<trill-mark/>'), false, 'half', 4).replace('<type>half</type>', '<type>half</type><dot/><dot/>')))
+  assertEq('…and no empty lists', split, [['trill'], null])
+  const tied = imported(xmlNote(tie('start') + orn('<trill-mark/>')), words('又') + xmlNote(tie('stop') + tie('start') + breath), xmlNote(tie('stop') + orn('<mordent/>')))
+  assertEq('a tied note keeps none: they go to the struck note', ornamentsOf(tied), [['trill', 'dieyin', 'mordent', 'breath'], null, null])
+  assertEq('a rest keeps only the breath', ornamentsOf(imported(xmlNote(orn('<trill-mark/>') + breath, true))), [['breath']])
+  const x = '<note><unpitched/><duration>2</duration><type>quarter</type>'
+    + nots('<ornaments><trill-mark/></ornaments><technical><double-tongue/></technical>') + '</note>'
+  assertEq('an X keeps what needs no pitch', ornamentsOf(imported(x)), [['tongueTK']])
+  assertEq('a tie after a silent bar takes nothing back', ornamentsOf(imported(xmlNote(''), '', xmlNote(tie('stop') + breath))), [null, null, null])
+  const two = imported(xmlNote(nots('<slur type="start"/>') + orn('<trill-mark/>') + nots('<articulations><accent/><breath-mark/></articulations>')
+    + nots('<technical><double-tongue/></technical>')) + xmlNote(nots('<slur type="stop"/>')))
+  assertEq('several <notations> blocks', [ornamentsOf(two), notes(two)[0].articulation, notes(two)[0].slurStart],
+    [[['trill', 'tongueTK', 'breath'], null], 'accent', true])
+  assertEq('a chord member\'s ornament', ornamentsOf(imported(xmlNote('') + xmlNote(orn('<trill-mark/>')).replace('<note>', '<note><chord/>'))), [['trill']])
+})
+
+describe('MusicXML: tests/test_ornaments.xml', () => {
+  const xml = readFileSync(new URL('../tests/test_ornaments.xml', import.meta.url), 'utf8')
+  const ms = parseXMLToNoteObjects(new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document)
+  assertEq('bar by bar', ms.map((m) => Array.from(m as MeasureArray, (n) => (n.ornaments ?? []).map((o) => ORNAMENTS.find((x) => x.id === o)!.text).join('+') || '-').join(' ')), [
+    'tr ~ ~ TK', '泛 v 上滑 下滑', '又 打 打 飞', '- tr+v', '- -', 'tr+v - -', 'tr+TK+v - v ~',
+  ])
+  const text = serializeToText(ms, 'C', '4/4', '')
+  assertEq('through the text editor unchanged', ornamentsOf(parseFromText(text).measures), ornamentsOf(ms))
 })
 
 console.log(`\nResults: ${pass} passed, ${fail} failed`)

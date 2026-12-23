@@ -604,8 +604,20 @@ describe('OCR prompts teach the Route B format', () => {
     assertEq(`${name}: teaches the tie arc ( 5/ 5/ ) with an example line`, tie !== undefined && p.includes('( 5/ 5/ )'), true)
     const tied = parseFromText(`Key: C   Time: 4/4\n${tie ?? ''}`).measures.map(m => (m as MeasureArray).map(n => (n.tie ? 'T' : '') + n.degree + n.type[0]).join(' '))
     assertEq(`${name}: …and that line parses to a half-beat tie into the next bar`, tied, ['1q 2q 3q 4e 5e', 'T5e 1q 2q 3q 4e'])
+    // 笛子装饰音: every spelling the prompt shows must parse as written
+    const shownOrnaments = [...p.matchAll(/1\/?(?:\[[^\]\n]+\])+/g)].map(m => m[0]).join(' ')
+    const read = parseFromText(`Key: C   Time: 4/4\n| ${shownOrnaments} ||`).measures.flatMap(m => (m as MeasureArray).flatMap(n => n.ornaments ?? []))
+    for (const o of ['trill', 'dieyin', 'dayin', 'flutter', 'tongueT', 'tongueK', 'tongueTK', 'breath'] as const) {
+      assertEq(`${name}: teaches ${o} in a form that parses`, read.includes(o), true)
+    }
+    assertEq(`${name}: no longer says to ignore the ornaments it teaches`, /（T、又|trills, fingerings/.test(p), false)
+    assertEq(`${name}: says to leave an unreadable ornament out`, /看不清的装饰音不要写|leave out an ornament you cannot read/i.test(p), true)
     assertEq(`${name}: Key: header still forbids 1=Bb spelling`, /never write 1=Bb|不要写成 1=Bb/.test(p), true)
   }
+  // normalizeOcrText leaves the ornament brackets alone, and reads their full-width spelling
+  const brackets = '| 1[tr] 2[又] 3[*] 4[T] | 5[v] 6/[打][v] 7[丁] 1[扌] ||'
+  assertEq('normalize keeps ornament brackets', normalizeOcrText(brackets), brackets)
+  assertEq('normalize reads full-width ornament brackets', normalizeOcrText('｜ １［ｔｒ］ ２［又］ ３［＊］ ４［Ｔ］ ５［ｖ］ ｜｜'), '| 1[tr] 2[又] 3[*] 4[T] 5[v] ||')
   assertEq('jianpu: keeps 错误 sentinel rule', JIANPU_OCR_PROMPT.includes('[错误：'), true)
   assertEq('western: keeps Error sentinel rule', WESTERN_TO_JIANPU_PROMPT.includes('[Error:'), true)
   // Completeness: dense scores must be transcribed to the end, not summarized

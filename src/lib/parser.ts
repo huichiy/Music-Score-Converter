@@ -1,7 +1,8 @@
-import type { NoteObject, MeasureArray, Measure, ChordNote, GraceNote, Articulation } from '@/types/score'
+import type { NoteObject, MeasureArray, Measure, ChordNote, GraceNote, Articulation, Ornament } from '@/types/score'
 import type { Midi } from '@tonejs/midi'
 import { addDirections, classifyDirection } from './directions'
 import { durationBeats } from './duration'
+import { allowedOrnaments, ornamentOfText, withOrnament } from './ornaments'
 import { barBeatsOf } from './meter'
 import { isGenericPartName } from './partMatch'
 
@@ -218,6 +219,7 @@ interface PendingNote {
   tuplet: number | undefined
   articulation: Articulation | undefined
   grace: GraceNote | null
+  ornaments: Ornament[]
   slurEvents: SlurEvent[]
   marks: TupletMarks          // <tuplet> start / stop on any member
 }
@@ -342,6 +344,29 @@ function readSlurEvents(noteEl: Element): SlurEvent[] {
   return events
 }
 
+// 笛子装饰音: the <notations> children that are one. <ornaments> holds the trill and the
+// mordents, <technical> the tonguing and the harmonic, <articulations> the rest
+const ORNAMENT_TAGS: Record<string, Ornament> = {
+  'trill-mark': 'trill', mordent: 'mordent', 'inverted-mordent': 'mordent',
+  'double-tongue': 'tongueTK', harmonic: 'harmonic',
+  'breath-mark': 'breath', scoop: 'slideUp', plop: 'slideDown',
+}
+// MusicXML has no element for these, so a score prints them as words (exactly these)
+const ORNAMENT_WORDS = ['又', '丁', '扌', '飞']
+
+function readOrnaments(noteEl: Element): Ornament[] {
+  return ['ornaments', 'technical', 'articulations'].flatMap(box =>
+    Array.from(noteEl.getElementsByTagName(box)).flatMap(el =>
+      Array.from(el.children).flatMap(child => ORNAMENT_TAGS[child.tagName] ?? [])))
+}
+
+function addOrnaments(note: NoteObject, found: Ornament[]) {
+  note.ornaments = found.reduce<Ornament[] | undefined>((list, o) => withOrnament(list, o), note.ornaments)
+  const kept = allowedOrnaments(note)
+  if (kept) note.ornaments = kept
+  else delete note.ornaments
+}
+
 // `fallbackKeyStr`: the key for a part that has no key signature of its own. It must be the
 // one the header shows, or the degrees count from a different 1 than the label says
 export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): MeasureArray[] {
@@ -371,6 +396,8 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
   let wedgeType: 'cresc' | 'dim' | null = null
   // Active volta (跳房子) number, carried across measures until an ending closes it
   let activeVolta: number | null = null
+  // The note last struck: the ornaments on a note tied from it are its own
+  let struck: NoteObject | null = null
   // Grace note waiting for its host: attaches to the NEXT pitched note,
   // surviving measure boundaries (a grace at measure end decorates the next
   // measure's first note)
@@ -495,6 +522,8 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
     let maxPos = 0
     let keptEnd = 0
     let pending = null as PendingNote | null
+    // Ornament words written in this bar, waiting for its next note that isn't a rest
+    let waiting: Ornament[] = []
     const tupletMarks = new Map<NoteObject, TupletMarks>()
     // A typeless rest that is the only note of the measure is a bar rest
     const keptHere = kids.filter(k => k.tagName === 'note' && !isCue(k) && staffOf(k) === keepStaff && voiceOf(k) === keepVoice
@@ -505,6 +534,7 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
     const pushRests = (beats: number) => {
       for (const v of splitDuration(beats)) measureNotes.push(restNote(v.type, v.dot))
       tieFrom = null
+      struck = null
     }
 
     // Write the chord / note collected so far: highest pitch is the melody, the rest
@@ -571,6 +601,10 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
       applySlurs(note, p.slurEvents)
       if (p.marks.start > 0 || p.marks.stop > 0) tupletMarks.set(note, p.marks)
       if (p.articulation) note.articulation = p.articulation
+      // A tie continuation carries none: what is written on it belongs to the struck note
+      const host = note.tie ? struck : note
+      if (host && p.ornaments.length > 0) addOrnaments(host, p.ornaments)
+      if (!note.tie) struck = note.rest ? null : note
 
       tieFrom = main && main.tieStart ? { note, semi: main.semi, arc: tieArc } : null
       measureNotes.push(note)
@@ -580,6 +614,7 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
         delete piece.chordNotes
         delete piece.graceNote
         delete piece.articulation
+        delete piece.ornaments
         if (p.tuplet) piece.tuplet = p.tuplet
         measureNotes.push(piece)
       })
@@ -591,6 +626,18 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
         const moved = (durationOf(el) ?? 0) / currentDivisions
         pos = Math.max(0, pos + (el.tagName === 'forward' ? moved : -moved))
         maxPos = Math.max(maxPos, pos)
+        continue
+      }
+      if (el.tagName === 'direction') {
+        // Another staff's or voice's word is not for this line
+        const own = (tag: string) => Array.from(el.children).find(c => c.tagName === tag)?.textContent?.trim()
+        const staff = own('staff')
+        const voice = own('voice')
+        if ((staff && (parseInt(staff) || 1) !== parseInt(keepStaff)) || (voice && keepVoice && voice !== keepVoice)) continue
+        for (const w of Array.from(el.getElementsByTagName('words'))) {
+          const text = w.textContent!.trim()
+          if (ORNAMENT_WORDS.includes(text)) waiting.push(ornamentOfText(text)!)
+        }
         continue
       }
       if (el.tagName !== 'note') continue
@@ -618,6 +665,7 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
         if (pending && !pending.rest) {
           const member = readMember(el, keyStr)
           if (member) pending.members.push(member)
+          pending.ornaments.push(...readOrnaments(el))
           pending.slurEvents.push(...readSlurEvents(el))
           const m = readTupletMarks(el)
           pending.marks = { start: pending.marks.start + m.start, stop: pending.marks.stop + m.stop }
@@ -720,9 +768,11 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
         tuplet,
         articulation,
         grace,
+        ornaments: [...(isRest ? [] : waiting), ...readOrnaments(el)],
         slurEvents: readSlurEvents(el),
         marks: readTupletMarks(el),
       }
+      if (!isRest) waiting = []
     }
     flush()
     // The kept voice stops short of what another voice (or a <forward>) reached. Never past
@@ -876,6 +926,7 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
       if (leftover) continue
       measureNotes.push(restNote('whole'))
       tieFrom = null   // a tie cannot reach over a silent bar
+      struck = null
     }
     // 弱起: an incomplete first measure (MusicXML marks it implicit or numbers it 0)
     if (jianpuMeasures.length === 0 && (measures[i].getAttribute('implicit') === 'yes' || measures[i].getAttribute('number') === '0')) measureNotes._pickup = true

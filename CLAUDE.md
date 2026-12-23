@@ -106,7 +106,7 @@ Music-Score-Converter/
 │   ├── store/scoreStore.ts          — Zustand global state (`commitScore` = one-`set` load)
 │   └── types/score.ts               — NoteObject, MeasureArray, ChordNote, Articulation, GraceNote, `isUnpitched`
 ├── js/                              — LEGACY pre-React vanilla app (tracked for history, NOT built or served — src/ is truth; js/config.js is gitignored)
-├── tests/                           — Manual test fixtures: test_scale.mid, test_score.mxl, test_articulations.xml (notations-import verification); `fidelity_*.xml` / `.abc` are also read by test-audit2-app.ts (score-fidelity round-trip acceptance)
+├── tests/                           — Manual test fixtures: test_scale.mid, test_score.mxl, test_articulations.xml (notations-import verification); test_ornaments.xml (笛子装饰音 import, also read by test-ornaments.ts); `fidelity_*.xml` / `.abc` are also read by test-audit2-app.ts (score-fidelity round-trip acceptance)
 ├── .github/workflows/deploy.yml     — Pages auto-deploy on push to main: `npm run test` (a failure stops the deploy), then build with VITE_OCR_WORKER_URL
 ├── index.html
 ├── package.json
