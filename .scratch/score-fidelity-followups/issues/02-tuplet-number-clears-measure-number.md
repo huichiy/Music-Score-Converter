@@ -4,14 +4,18 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Decisions:
 - First reproduce it: render a score whose second line opens with a triplet, and take a PNG through playwright-cli. If nothing overlaps, close the ticket as wontfix with the screenshot in Comments.
 - If it does overlap, fix it the way the volta label already does: at a line start, shift the tuplet's left end right by the measure number's width (`labelShift`, from `startLine()`'s digit count). The bracket still spans the group, and the "3" stays centred on what is left of the bracket.
 - Only the drawing changes. Note positions, widths and the `data-m` / `data-n` index spaces stay as they are.
 
-- [ ] Renderer test (reading the SVG string): at a line start the tuplet bracket's left x is right of the measure number's right edge; mid-line tuplets are unchanged
-- [ ] Before and after PNGs in the ticket's Comments
-- [ ] `docs/agents/renderer.md` (tuplets) mentions the shift
-- [ ] `npm run test` and `npm run build` pass
+- [x] Renderer test (reading the SVG string): at a line start the tuplet bracket's left x is right of the measure number's right edge; mid-line tuplets are unchanged
+- [x] Before and after PNGs in the ticket's Comments
+- [x] `docs/agents/renderer.md` (tuplets) mentions the shift
+- [x] `npm run test` and `npm run build` pass
+
+## Comments
+
+- 2026-12-23: reproduced (a triplet opening line 2: the bracket's left hook ran through the "5"), then fixed: at a line start the bracket begins right of the measure number and the 3 is centred on what is left. Screenshots: `../assets/02-before.png`, `../assets/02-after.png`. One older test (`it spans exactly the two notes`) was a line-start group and now expects the shifted left end.

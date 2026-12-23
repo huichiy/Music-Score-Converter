@@ -342,7 +342,7 @@ describe('11. Tuplet bracket follows the real group length', () => {
   let svg = render(qe)
   assertEq('quarter + eighth triplet: one bracket', brackets(svg), 1)
   assertEq('its digit is the tuplet number', texts(svg).some(t => t.attrs.includes('font-style="italic"') && t.text === '3' && t.y === 75.5), true)
-  assertNear('it spans exactly the two notes', bracketXs(svg), [22, 20 + 40 * (2 / 3) + 30 * (2 / 3) - 2], 0.5)
+  assertNear('it spans exactly the two notes (its left end right of the line\'s measure number)', bracketXs(svg), [30, 20 + 40 * (2 / 3) + 30 * (2 / 3) - 2], 0.5)
 
   // a plain triplet still waits for 3 notes; two notes then a normal one is no bracket
   const three = [measure([note({ type: 'eighth', tuplet: 3 }), note({ type: 'eighth', tuplet: 3 }), note({ type: 'eighth', tuplet: 3 }), note()])]
@@ -572,6 +572,32 @@ describe('18. A tie shorter than one beat is the digit again under a tie arc', (
   // the note before was edited to another pitch: the continuation still sounds that pitch, so no 5 under an arc
   const edited = render([measure([q(1), q(2), q(3), e(3)]), measure([e(5, { tie: true }), q(2), q(3), q(4)])])
   assertEq('a continuation whose note before has another pitch stays a dash', [byText(edited, '-').length, tieArcs(edited).length], [1, 0])
+})
+
+// ── A tuplet at a line start (score-fidelity-followups 02) ────────────────
+// The bracket's two ends, where its line is broken for the digit, and the digit's x
+const tuplets = (svg: string) => [...svg.matchAll(/<g class="jn-tuplet">([\s\S]*?)<\/g>/g)].map(([, g]) => {
+  const [l, r] = [...g.matchAll(/<line x1="([\d.-]+)" y1="[\d.-]+" x2="([\d.-]+)"/g)].map(m => [parseFloat(m[1]), parseFloat(m[2])])
+  return { x1: l[0], gap: [l[1], r[0]], x2: r[1], digit: texts(g)[0].x }
+})
+
+describe('a tuplet bracket at a line start clears the measure number', () => {
+  const triplets = (meta: Meta = {}) => measure([0, 1, 2].map(() => note({ degree: 5, type: 'eighth', tuplet: 3 })).concat([note(), note(), note()]), meta)
+  // a triplet of eighths is 60 wide; 340 wide fits one bar per line (no stretching)
+  const narrow = (ms: Measure[]) => tuplets(render(ms, '4/4', 0, 340))[0]
+  const one = narrow([bar(), triplets()])
+  assertEq('beside a one-digit number: starts right of it, ends where it did', [one.x1, one.x2], [30, 78])
+  assertEq('…the 3 centred on what is left, the line broken around it', [one.digit, one.gap], [54, [48, 60]])
+  const ten = narrow([...Array.from({ length: 9 }, () => bar()), triplets()])
+  assertEq('beside a two-digit number', [ten.x1, ten.x2, ten.digit], [36, 78, 57])
+  const mid = tuplets(render([bar(), triplets()]))[0]
+  assertEq('mid-line: unchanged', [mid.x1, mid.x2, mid.digit], [182, 238, 210])
+  const later = narrow([measure([note(), ...triplets()])])
+  assertEq('at a line start but not the first note: unchanged', [later.x1, later.x2], [62, 118])
+  const key = narrow([bar(), triplets({ _key: 'D' })])
+  assertEq('behind a 1=D label: unchanged', key.x1, 54)
+  const pickup = tuplets(render([triplets({ _pickup: true }), bar()]))[0]
+  assertEq('a pickup prints no number: unchanged', pickup.x1, 22)
 })
 
 // ── Segno / Coda signs (direction-placement 01) ───────────────────────────

@@ -823,9 +823,13 @@ export function renderJianpuSVG(
       if (note.tuplet && tupletLeft > 0) {
         tupletLeft--
         if (tupletLeft === 0 && tupletStartX !== null) {
-          renderTupletBracket(svgElements, tupletStartX + 2, currentX - 2, currentY, tupletDigit, svgColor)
-          const mid = (tupletStartX + currentX) / 2
-          above.push({ x1: tupletStartX + 2, x2: currentX - 2, rise: TUPLET_LINE_REACH })
+          // At a line start the bracket begins right of the measure number (its left hook ran through
+          // it); elsewhere labelShift is 0 and startX is left of every group
+          const x1 = Math.max(tupletStartX + 2, startX + labelShift)
+          const x2 = currentX - 2
+          renderTupletBracket(svgElements, x1, x2, currentY, tupletDigit, svgColor)
+          const mid = (x1 + x2) / 2
+          above.push({ x1, x2, rise: TUPLET_LINE_REACH })
           above.push({ x1: mid - 6, x2: mid + 6, rise: TUPLET_DIGIT_REACH })
           tupletStartX = null
         }
