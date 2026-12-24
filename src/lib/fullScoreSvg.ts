@@ -24,6 +24,11 @@ export interface SystemBox {
   bottom: number
 }
 
+/** Bottom y of `renderHeader` (title + Key/Time + optional Tempo) in full-score SVG coordinates. */
+export function headerBottomOf(tempoStr: string): number {
+  return tempoStr ? 76 : 58
+}
+
 const MIN_ROW_STEP = 54
 const ROW_INK_GAP = 8
 const SYSTEM_GAP = 40
@@ -144,7 +149,7 @@ export function renderFullScoreSVG(
   const bracketX = nameRightX + NAME_TO_BRACKET
   const systemX = bracketX + BRACKET_TO_SYSTEM
 
-  const headerBottom = score.tempoStr ? 76 : 58
+  const headerBottom = headerBottomOf(score.tempoStr)
   const barCount = score.rows.reduce((m, r) => Math.max(m, r.measures.length), 0)
 
   if (score.rows.length === 0 || barCount === 0) {

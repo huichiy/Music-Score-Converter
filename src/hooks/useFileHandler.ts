@@ -50,7 +50,9 @@ export function useFileHandler(mainContentRef: React.RefObject<HTMLElement | nul
 
   const renderFull = (score: FullScore) => {
     const { measuresPerLine, isDark } = useScoreStore.getState()
-    return renderFullScoreSVG(score, getContainerWidth(), measuresPerLine, isDark).svg
+    const { svg, systems } = renderFullScoreSVG(score, getContainerWidth(), measuresPerLine, isDark)
+    useScoreStore.getState().setFullScoreSystems(systems)
+    return svg
   }
 
   const computeFullScore = (

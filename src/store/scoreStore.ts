@@ -3,6 +3,7 @@ import type { Measure, NoteObject } from '@/types/score'
 import { loadMeasuresPerLine } from '../lib/layoutPrefs'
 import type { ParsedPart, PartSource } from '@/lib/scoreFile'
 import type { FullScore } from '@/lib/fullScore'
+import type { SystemBox } from '@/lib/fullScoreSvg'
 
 // What a finished load (or a part change, or text import) replaces. Applied in one `set`,
 // so no subscriber ever sees the new measures next to the old part list or key.
@@ -11,7 +12,7 @@ type ScoreCore = Pick<ScoreStore,
   'currentMeasures' | 'currentKeyStr' | 'transposeKey'>
 export type ScorePatch = ScoreCore & Partial<Pick<ScoreStore,
   'currentFile' | 'partSource' | 'partNames' | 'selectedPartIdx' | 'showPartSelector' | 'showAutoDetect' | 'matchedMyPart' |
-  'originalTransposeSemis' | 'scoreView' | 'hiddenParts' | 'partEdits' | 'fullScore' | 'baseFullScore' |
+  'originalTransposeSemis' | 'scoreView' | 'hiddenParts' | 'partEdits' | 'fullScore' | 'baseFullScore' | 'fullScoreSystems' |
   'editModeA' | 'popupNote' | 'editTextVisible'>>
 
 const readIsDark = () =>
@@ -47,6 +48,7 @@ interface ScoreStore {
   partEdits: Record<number, ParsedPart>
   fullScore: FullScore | null      // as shown (transposed)
   baseFullScore: FullScore | null  // un-transposed full score (original header key & rows)
+  fullScoreSystems: SystemBox[]    // vertical ink bounds of the exact full-score SVG on screen
 
   // Conversion UI
   isConverted: boolean
@@ -93,6 +95,7 @@ interface ScoreStore {
   setPartHidden: (index: number, hidden: boolean) => void
   setPartEdit: (index: number, part: ParsedPart) => void
   setFullScore: (score: FullScore | null, base?: FullScore | null) => void
+  setFullScoreSystems: (systems: SystemBox[]) => void
   setIsConverted: (v: boolean) => void
   setIsConverting: (v: boolean) => void
   setErrorMsg: (msg: string) => void
@@ -131,6 +134,7 @@ const initialState = {
   partEdits: {} as Record<number, ParsedPart>,
   fullScore: null as FullScore | null,
   baseFullScore: null as FullScore | null,
+  fullScoreSystems: [] as SystemBox[],
   isConverted: false,
   isConverting: false,
   errorMsg: '',
@@ -163,6 +167,7 @@ export const useScoreStore = create<ScoreStore>()((set) => ({
       partEdits: {},
       fullScore: null,
       baseFullScore: null,
+      fullScoreSystems: [],
       originalTransposeSemis: undefined,
       editModeA: false,
       popupNote: null,
@@ -180,7 +185,7 @@ export const useScoreStore = create<ScoreStore>()((set) => ({
   setScoreView: (view) => set(
     view === 'full'
       ? { scoreView: 'full', editModeA: false, popupNote: null, editTextVisible: false }
-      : { scoreView: 'part' },
+      : { scoreView: 'part', fullScoreSystems: [] },
   ),
   setPartHidden: (index, hidden) => set((state) => {
     if (hidden) {
@@ -202,7 +207,9 @@ export const useScoreStore = create<ScoreStore>()((set) => ({
   setFullScore: (fullScore, base) => set((state) => ({
     fullScore,
     baseFullScore: base !== undefined ? base : (fullScore === null ? null : state.baseFullScore),
+    ...(fullScore === null ? { fullScoreSystems: [] } : {}),
   })),
+  setFullScoreSystems: (fullScoreSystems) => set({ fullScoreSystems }),
   setIsConverted: (v) => set({ isConverted: v }),
   setIsConverting: (v) => set({ isConverting: v }),
   setErrorMsg: (msg) => set({ errorMsg: msg }),

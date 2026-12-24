@@ -67,7 +67,8 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **Image OCR — Staff to Jianpu** | Upload a Western staff notation image — AI converts it to editable, renderable Jianpu text (Beta) |
 | **BYOK Multi-Provider OCR** | Default OCR runs Gemini 3.6 Flash via a Cloudflare Worker proxy (key stays on the Worker, never in the JS bundle). Power users can paste their own key for Gemini, Claude, OpenAI, Groq, or any OpenAI-compatible endpoint — keys live in browser `localStorage` only |
 | **SVG Score Rendering** | Output is a fully scalable SVG with correct measure layout, barlines, line wrapping, and multi-measure rest brackets |
-| **Multiple Export Formats** | `.PNG` and `.JPEG` via Canvas renderer |
+| **Full Score (总谱)** | For multi-part MusicXML / MIDI files, switch between **单声部** and **总谱** in the sidebar: tick the parts you want, ordered by instrument family (吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他) with brackets on multi-part families and beat-aligned columns across every row; supports ensemble playback, transposition, measures per line, and dark mode |
+| **Multiple Export Formats** | `.PNG` and `.JPEG` via Canvas renderer; a long full score splits between whole systems into A4-proportioned pages and downloads as a `.zip` (`<title>_1.png`, …) |
 | **Try with Sample File** | One-click demo with a built-in sample score — no file upload needed to try the tool |
 | **Two Themes** | A warm light theme and a dark theme; the SVG output re-renders on theme switch |
 | **Mobile Responsive** | Sidebar collapses to a compact top panel on small screens |
@@ -89,7 +90,7 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | [Zustand](https://zustand-demo.pmnd.rs/) | Lightweight global state |
 | [@tonejs/midi](https://github.com/Tonejs/Midi) | MIDI file parsing |
 | [Tone.js](https://tonejs.github.io/) | Playback engine — lazy-loaded, only downloaded when you press play |
-| [JSZip](https://stuk.github.io/jszip/) | `.mxl` compressed file extraction |
+| [JSZip](https://stuk.github.io/jszip/) | `.mxl` compressed file extraction and multi-page full-score `.zip` export |
 | [pdfjs-dist](https://github.com/mozilla/pdf.js/) | Render PDF pages to image for OCR (lazy-loaded) |
 | [Google Gemini](https://ai.google.dev/) | Vision AI for image OCR (default, via Worker proxy) |
 | [Anthropic Claude](https://www.anthropic.com/) · [OpenAI](https://openai.com/) · [Groq](https://groq.com/) | Optional BYOK vision providers |
@@ -119,8 +120,9 @@ Music-Score-Converter/
 │   ├── components/
 │   │   ├── EditNotePopup.tsx     — Route A click-to-edit popup
 │   │   ├── EditTextOverlay.tsx   — Route B full-screen text editor
-│   │   ├── ExportButtons.tsx     — PNG / JPEG export
+│   │   ├── ExportButtons.tsx     — PNG / JPEG export (single image or paged `.zip`)
 │   │   ├── FileUpload.tsx        — Drag & drop / file picker
+│   │   ├── FullScorePanel.tsx    — Full-score part selector grouped by instrument family
 │   │   ├── ImageCropper.tsx      — Box-select crop (PDF page / image → cropped PNG)
 │   │   ├── LandingPage.tsx       — Pre-conversion welcome screen
 │   │   ├── OcrSection.tsx        — AI image OCR panel
@@ -141,15 +143,19 @@ Music-Score-Converter/
 │   │   ├── abcParser.ts          — ABC notation parser
 │   │   ├── cropTools.ts          — Display → source pixel mapping for the cropper
 │   │   ├── editor.ts             — Route B text serialize / parse + position tracking
+│   │   ├── exportPages.ts        — A4 page breaks, filename sanitizing and SVG slicing for full-score export
+│   │   ├── fullScore.ts          — Full-score data model (family order, shared marks, concert keys)
+│   │   ├── fullScoreSvg.ts       — Full-score SVG assembler (names, brackets, systems)
 │   │   ├── parser.ts             — MusicXML parser + pitch conversion + transposition
 │   │   ├── layoutPrefs.ts        — Measures-per-line options + remembered choice
 │   │   ├── ornaments.ts          — The 笛子 ornaments: text spellings, order, names, which notes take which
 │   │   ├── partMatch.ts          — Remembers which part is yours across scores
 │   │   ├── pdfTools.ts           — Lazy-loaded pdfjs wrapper
 │   │   ├── playback.ts           — Pure scheduler: repeat/volta expansion → timed events
+│   │   ├── scoreGrid.ts          — Shared horizontal beat grid for full-score alignment
 │   │   ├── tonePlayer.ts         — Lazy Tone.js audio layer (only file importing tone)
 │   │   ├── renderer.ts           — SVG layout engine
-│   │   ├── downloader.ts         — PNG / JPEG export
+│   │   ├── downloader.ts         — PNG / JPEG export (single image or multi-page `.zip`)
 │   │   ├── utils.ts              — Shared helpers
 │   │   └── vision/               — Provider-agnostic OCR adapters
 │   │       ├── adapters/
@@ -224,7 +230,7 @@ A custom layout engine in `renderer.ts` iterates over note objects and:
 
 | Format | Method |
 |---|---|
-| `.PNG` / `.JPEG` | SVG serialized → Blob URL → drawn onto a 2× Canvas via `document.fonts.ready` to ensure font loading before rasterization |
+| `.PNG` / `.JPEG` | SVG serialized → Blob URL → drawn onto a 2× Canvas via `document.fonts.ready` to ensure font loading before rasterization. In **总谱** (full score) mode, scores longer than one A4 page are split cleanly between whole systems, rendered page by page at 2×, and packed into `<title>.zip` (`<title>_1.png` / `.jpg`, …) with JSZip |
 
 ---
 
@@ -314,6 +320,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - [x] Held notes stay one note after 应用, across barlines too; direction tags (`&segno`, `&ds` …) anywhere in a bar, several on one bar too (`||&tocoda&ds`); Segno / Coda drawn as signs
 - [x] 笛子 ornaments — typed, edited, drawn and imported from MusicXML; 颤音 / 叠音 / 打音 / 波音 sound in playback
 - [x] Text editor: a blank line starts a new line on the page, `||` draws a double barline, `-.` `-/` hold a note for any length
+- [x] Full score (总谱) — beat-aligned multi-part score view with family brackets, ensemble playback, and multi-page A4 `.zip` export (PNG / JPEG)
 - [ ] Multi-voice rendering — duet parts side by side
 
 ---
@@ -377,7 +384,8 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **图片识别 — 五线谱转简谱** | 上传五线谱图片，AI 转换成可编辑、可渲染的简谱文本（Beta）|
 | **BYOK 多模型 OCR** | 默认走 Cloudflare Worker 代理 Gemini 3.6 Flash（key 在 Worker 里，不进 bundle）。进阶用户可在「OCR 设置」里粘自己的 key，切换 Gemini / Claude / OpenAI / Groq / 任意 OpenAI 兼容端点。Key 只存浏览器 localStorage |
 | **SVG 乐谱渲染** | 输出可缩放 SVG，自动换行、多小节休止括号 |
-| **多格式导出** | `.PNG` 与 `.JPEG`（Canvas 渲染） |
+| **总谱（多声部）** | 多声部 MusicXML / MIDI 文件可在侧边栏切换「单声部 / 总谱」：勾选要看的声部，按吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他排好、同族两件及以上自动加括弧、同拍音符上下对齐；支持合奏播放、转调、每行小节数和深色主题 |
+| **多格式导出** | `.PNG` 与 `.JPEG`（Canvas 渲染）；超过一页 A4 的总谱会自动在整行之间分页，打包成 `<曲名>.zip`（含 `<曲名>_1.png` / `.jpg` 等） |
 | **内置示例试用** | 一键加载示例乐谱 |
 | **双色主题** | 浅色与深色主题，切换时 SVG 实时重新渲染 |
 | **移动端适配** | 小屏自动折叠侧边栏 |
@@ -398,7 +406,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | Tailwind CSS v4 | 原子化样式 |
 | Zustand | 轻量全局状态 |
 | @tonejs/midi | MIDI 解析 |
-| JSZip | `.mxl` 解压 |
+| JSZip | `.mxl` 解压与多页总谱 `.zip` 打包导出 |
 | pdfjs-dist | PDF 页面渲染为图片（懒加载）|
 | **Tone.js** | 播放引擎（懒加载，仅点播放时下载） |
 | Google Gemini | 视觉 OCR（默认，经 Worker 代理）|
@@ -438,7 +446,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 自定义排版引擎：预计算小节宽度 → 自动换行 → 绘制纵线、小节编号、八度点、减时线、增时线、连续休止合并括号、反复符号、指示文字、力度、hairpin、连音弧、表情、倚音、笛子装饰音、跳房子括号、连音括号（时值修正）、中途变拍号
 
 #### 5. 导出
-SVG 序列化为 Blob → 等 `document.fonts.ready` → 绘制到 2× Canvas → PNG / JPEG
+SVG 序列化为 Blob → 等 `document.fonts.ready` → 绘制到 2× Canvas → PNG / JPEG。总谱模式超过一页 A4 比例时，按整行在行距中间分页、逐页 2× 渲染并用 JSZip 打包为 `<曲名>.zip`（不裁断任何一行、连线或记号）
 
 ---
 
@@ -522,6 +530,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 - [x] 按住的长音应用后仍只发一次声（跨小节也一样）；方向标签（`&segno` `&ds` 等）可写在小节里任何位置，一个小节可以有几个（`||&tocoda&ds`）；Segno / Coda 画成符号
 - [x] 笛子装饰音——文本、弹窗、谱面、MusicXML 导入；颤音 / 叠音 / 打音 / 波音 播放出声
 - [x] 文本编辑器：空一行 = 谱面换行，`||` 画双线，`-.` `-/` 让长音按住任意长度
+- [x] 总谱（多声部）—— 拍点对齐排版、乐器族括弧、合奏播放，以及按整行 A4 分页的 `.zip` 导出（PNG / JPEG）
 - [ ] 多声部并排渲染
 
 ---

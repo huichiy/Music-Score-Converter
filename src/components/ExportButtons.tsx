@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useScoreStore } from '@/store/scoreStore'
-import { downloadAsImage } from '@/lib/downloader'
+import { downloadAsImage, downloadFullScore } from '@/lib/downloader'
+import { headerBottomOf } from '@/lib/fullScoreSvg'
 
 interface ExportButtonsProps {
   svgRef: React.RefObject<HTMLDivElement | null>
@@ -12,14 +13,17 @@ type Feedback = 'ok' | 'fail'
 
 const FEEDBACK_MS = 1500
 const FEEDBACK_TEXT: Record<Feedback, string> = { ok: '已导出 ✓', fail: '导出失败 ✗' }
+const STATUS_TEXT: Record<Feedback, string> = { ok: '已导出', fail: '导出失败' }
 
 export default function ExportButtons({ svgRef, isDark }: ExportButtonsProps) {
   const isConverted = useScoreStore((s) => s.isConverted)
   // The feedback is React state, not a write to the button's textContent: React owns that
   // text node, and overwriting it left the label stuck on whatever the timer restored.
   const [feedback, setFeedback] = useState<Partial<Record<Format, Feedback>>>({})
+  const [activeFormat, setActiveFormat] = useState<Format | null>(null)
+  const [liveStatus, setLiveStatus] = useState('')
   const timers = useRef<Partial<Record<Format, number>>>({})
-  const exporting = useRef<Partial<Record<Format, boolean>>>({})
+  const exporting = useRef(false)
   const mounted = useRef(true)
 
   useEffect(() => {
@@ -35,6 +39,7 @@ export default function ExportButtons({ svgRef, isDark }: ExportButtonsProps) {
     if (!mounted.current) return   // the export finished after the sidebar was gone
     window.clearTimeout(timers.current[format])   // a second click restarts the 1.5 s, it does not cut it short
     setFeedback((f) => ({ ...f, [format]: result }))
+    setLiveStatus(STATUS_TEXT[result])
     timers.current[format] = window.setTimeout(() => {
       setFeedback((f) => ({ ...f, [format]: undefined }))
     }, FEEDBACK_MS)
@@ -42,48 +47,85 @@ export default function ExportButtons({ svgRef, isDark }: ExportButtonsProps) {
 
   if (!isConverted) return null
 
+  const busy = activeFormat !== null
+
   const handleExport = async (type: 'image/png' | 'image/jpeg', ext: 'png' | 'jpg', format: Format) => {
     const svgEl = svgRef.current?.querySelector('svg')
     if (!svgEl) return
-    if (exporting.current[format]) return   // a double click must not save the file twice
-    exporting.current[format] = true
+    if (exporting.current) return   // block any second export while one is running
+    exporting.current = true
+    setActiveFormat(format)
+    setLiveStatus('导出中…')
     try {
-      showFeedback(format, (await downloadAsImage(type, ext, svgEl as SVGElement, isDark)) ? 'ok' : 'fail')
+      const { scoreView, fullScore, fullScoreSystems } = useScoreStore.getState()
+      const ok = scoreView === 'full' && fullScore
+        ? await downloadFullScore(type, ext, svgEl as SVGElement, isDark, {
+            systems: fullScoreSystems,
+            title: fullScore.titleStr,
+            headerBottom: headerBottomOf(fullScore.tempoStr),
+          })
+        : await downloadAsImage(type, ext, svgEl as SVGElement, isDark)
+      showFeedback(format, ok ? 'ok' : 'fail')
     } finally {
-      exporting.current[format] = false
+      exporting.current = false
+      if (mounted.current) setActiveFormat(null)
     }
   }
+
+  const pngLabel = activeFormat === 'png'
+    ? '导出中…'
+    : feedback.png
+      ? FEEDBACK_TEXT[feedback.png]
+      : '导出 PNG'
+  const jpgLabel = activeFormat === 'jpg'
+    ? '导出中…'
+    : feedback.jpg
+      ? FEEDBACK_TEXT[feedback.jpg]
+      : '或导出 JPEG'
 
   return (
     <div className="space-y-2">
       <label className="text-xs font-medium uppercase tracking-widest" style={{ color: 'var(--color-muted)' }}>
         导出
       </label>
+      <span className="sr-only" role="status" aria-live="polite">
+        {liveStatus}
+      </span>
       <button
+        type="button"
+        disabled={busy}
+        aria-busy={activeFormat === 'png'}
         onClick={() => handleExport('image/png', 'png', 'png')}
-        className="w-full rounded-lg py-2 text-sm font-medium transition-opacity cursor-pointer"
+        className="w-full rounded-lg py-2 text-sm font-medium transition-opacity"
         style={{
           background: 'var(--color-accent)',
           color: '#fff',
           border: 'none',
+          opacity: busy ? 0.7 : 1,
+          cursor: busy ? 'wait' : 'pointer',
         }}
-        onMouseEnter={e => (e.currentTarget.style.opacity = '0.85')}
-        onMouseLeave={e => (e.currentTarget.style.opacity = '1')}
+        onMouseEnter={e => { if (!busy) e.currentTarget.style.opacity = '0.85' }}
+        onMouseLeave={e => { e.currentTarget.style.opacity = busy ? '0.7' : '1' }}
       >
-        {feedback.png ? FEEDBACK_TEXT[feedback.png] : '导出 PNG'}
+        {pngLabel}
       </button>
       <button
+        type="button"
+        disabled={busy}
+        aria-busy={activeFormat === 'jpg'}
         onClick={() => handleExport('image/jpeg', 'jpg', 'jpg')}
-        className="w-full py-1 text-xs cursor-pointer transition-colors"
+        className="w-full py-1 text-xs transition-colors"
         style={{
           background: 'none',
           border: 'none',
           color: 'var(--color-muted)',
+          opacity: busy ? 0.65 : 1,
+          cursor: busy ? 'wait' : 'pointer',
         }}
-        onMouseEnter={e => (e.currentTarget.style.color = 'var(--color-foreground)')}
-        onMouseLeave={e => (e.currentTarget.style.color = 'var(--color-muted)')}
+        onMouseEnter={e => { if (!busy) e.currentTarget.style.color = 'var(--color-foreground)' }}
+        onMouseLeave={e => { e.currentTarget.style.color = 'var(--color-muted)' }}
       >
-        {feedback.jpg ? FEEDBACK_TEXT[feedback.jpg] : '或导出 JPEG'}
+        {jpgLabel}
       </button>
     </div>
   )

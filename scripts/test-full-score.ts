@@ -16,8 +16,11 @@ import {
 import { peakPolyphony, polyphonyFor, rowVolumeDb } from '../src/lib/tonePlayer'
 import { renderRowOnGrid } from '../src/lib/renderer'
 import type { RowLine } from '../src/lib/renderer'
-import { renderFullScoreSVG } from '../src/lib/fullScoreSvg'
+import { renderFullScoreSVG, headerBottomOf } from '../src/lib/fullScoreSvg'
 import type { SystemBox } from '../src/lib/fullScoreSvg'
+import { a4PageHeight, pageBreaks, sanitizeExportName, sliceSvgMarkup } from '../src/lib/exportPages'
+import { assemblePagesZip, clampExportScale } from '../src/lib/downloader'
+import JSZip from 'jszip'
 import { planGrid } from '../src/lib/scoreGrid'
 import type { GridBar, ScoreGrid } from '../src/lib/scoreGrid'
 import { ScoreFileError, listParts, parseScoreXml, parseXmlPart } from '../src/lib/scoreFile'
@@ -1449,5 +1452,207 @@ describe('buildFullPlayback & frame loop speed: 30 parts × 200 bars', () => {
   assertEq(`1000 rAF frames across 30 rows took ${frameMs} ms (< 100 ms)`, frameMs < 100 && hits > 0, true)
 })
 
-console.log(`\nResults: ${pass} passed, ${fail} failed`)
-if (fail > 0) process.exit(1)
+// ── Task 6: Export in pages ──────────────────────────────────
+
+describe('pageBreaks: no systems, one system, oversized, many systems', () => {
+  const w = 1000
+  const a4 = a4PageHeight(w)
+  assertEq('A4 height for width 1000 is 1414 (297/210)', a4, 1414)
+  assertEq('A4 height for width 210 is exact 297', a4PageHeight(210), 297)
+
+  // No systems / degenerate width
+  assertEq('no systems returns []', pageBreaks([], w, 76), [])
+  assertEq('zero width returns []', pageBreaks([{ top: 86, bottom: 400 }], 0, 76), [])
+
+  // One normal system
+  assertEq('one short system -> single A4 page from y=0', pageBreaks([{ top: 86, bottom: 400 }], w, 76), [{ y: 0, height: a4 }])
+
+  // One system taller than an A4 page
+  const tallOne = pageBreaks([{ top: 86, bottom: 2000 }], w, 76)
+  assertEq('one oversized system -> single page from y=0 taller than A4 covering all ink',
+    [tallOne.length, tallOne[0].y, tallOne[0].height > a4, tallOne[0].y + tallOne[0].height >= 2000],
+    [1, 0, true, true])
+
+  // Many systems fitting on one page
+  const twoFit: SystemBox[] = [
+    { top: 86, bottom: 600 },
+    { top: 640, bottom: 1200 },
+  ]
+  assertEq('two systems that fit -> 1 page of A4 height', pageBreaks(twoFit, w, 76), [{ y: 0, height: a4 }])
+
+  // Many systems across multiple pages (10 systems of 400px, 40px gap)
+  const tenSys: SystemBox[] = Array.from({ length: 10 }, (_, i) => ({
+    top: 86 + i * 440,
+    bottom: 486 + i * 440,
+  }))
+  const tenPages = pageBreaks(tenSys, w, 76)
+  assertEq('10 systems split into 4 pages', tenPages.length, 4)
+  assertEq('page 0 starts at y=0 (holds title block)', tenPages[0].y, 0)
+  assertEq('contiguous non-overlapping partition',
+    tenPages.slice(0, -1).every((p, i) => Math.abs((p.y + p.height) - tenPages[i + 1].y) < 1e-6), true)
+  // Every cut is at the exact midpoint of a gap
+  assertEq('cuts sit at exact gap midpoints (1386, 2706, 4026)',
+    tenPages.slice(1).map((p) => p.y), [1386, 2706, 4026])
+  // Last page is exact A4 height (blank paper below)
+  assertEq('last page height equals A4 page height', tenPages[tenPages.length - 1].height, a4)
+  // Every non-oversized page slice fits within A4 height
+  assertEq('all normal pages fit within A4 height', tenPages.every((p) => p.height <= a4), true)
+  // Every system lies strictly inside one and only one page (never cut, never duplicated)
+  const owners = tenSys.map((s) =>
+    tenPages.map((p, idx) => (p.y <= s.top && s.bottom <= p.y + p.height ? idx : -1)).filter((x) => x >= 0),
+  )
+  assertEq('every system belongs strictly to one page', owners.every((o) => o.length === 1), true)
+  assertEq('systems grouped [0,1,2], [3,4,5], [6,7,8], [9]', owners.map((o) => o[0]), [0, 0, 0, 1, 1, 1, 2, 2, 2, 3])
+
+  // Boundary: system bottom <= A4 (1405) but gap midpoint > A4 (1425) -> moves to next page
+  const edgeSys: SystemBox[] = [
+    { top: 86, bottom: 700 },
+    { top: 740, bottom: 1405 },
+    { top: 1445, bottom: 1800 },
+  ]
+  const edgePages = pageBreaks(edgeSys, w, 76)
+  assertEq('system whose gap midpoint exceeds A4 moves to next page so cut stays <= A4',
+    edgePages, [{ y: 0, height: 720 }, { y: 720, height: a4 }])
+
+  // Oversized system in the middle (normal, 1800px tall, normal)
+  const midTall: SystemBox[] = [
+    { top: 86, bottom: 486 },
+    { top: 526, bottom: 2326 },
+    { top: 2366, bottom: 2766 },
+  ]
+  const midPages = pageBreaks(midTall, w, 76)
+  assertEq('oversized middle system gets its own page at exact gap midpoints',
+    midPages, [{ y: 0, height: 506 }, { y: 506, height: 1840 }, { y: 2346, height: a4 }])
+
+  // Oversized system at the start followed by normal system
+  const firstTall: SystemBox[] = [
+    { top: 86, bottom: 1700 },
+    { top: 1740, bottom: 2100 },
+  ]
+  const firstPages = pageBreaks(firstTall, w, 76)
+  assertEq('oversized first system keeps title block and gets its own height',
+    firstPages, [{ y: 0, height: 1720 }, { y: 1720, height: a4 }])
+
+  // Oversized system at the end
+  const lastTall: SystemBox[] = [
+    { top: 86, bottom: 486 },
+    { top: 526, bottom: 2526 },
+  ]
+  const lastPages = pageBreaks(lastTall, w, 76)
+  assertEq('oversized last system gets its own height > A4 covering all ink',
+    [lastPages.length, lastPages[0].height, lastPages[1].y, lastPages[1].height > a4, lastPages[1].y + lastPages[1].height >= 2526],
+    [2, 506, 506, true, true])
+})
+
+describe('pageBreaks on rendered full scores (fixture, 60 bars, 30x200)', () => {
+  // tests/full_score.xml at width 1000 (4 bars/line = 2 systems -> 1 page)
+  const fs = buildFullScore(fileParts)
+  const { systems: sys1 } = renderFullScoreSVG(fs, 1000, 4, false)
+  const p1 = pageBreaks(sys1, 1000, headerBottomOf(fs.tempoStr))
+  assertEq('tests/full_score.xml at width 1000 (4 bars/line) fits on 1 page', p1.length, 1)
+
+  // tests/full_score.xml at 2 bars/line (4 systems -> 2 pages)
+  const { systems: sys2 } = renderFullScoreSVG(fs, 1000, 2, false)
+  const p2 = pageBreaks(sys2, 1000, headerBottomOf(fs.tempoStr))
+  assertEq('tests/full_score.xml at width 1000 (2 bars/line) splits into 2 pages', p2.length, 2)
+  assertEq('cut sits at exact midpoint of gap between systems',
+    p2[1].y, (sys2[2].bottom + sys2[3].top) / 2)
+
+  // 30 parts × 200 bars: 50 oversized systems -> 50 pages, each page stays sharp at 2× under 16M cap
+  const many30 = Array.from({ length: 30 }, (_, i) =>
+    fp(i, `Part ${i + 1}`, part(Array.from({ length: 200 }, () => full()))))
+  const big30 = buildFullScore(many30)
+  const { svg: bigSvg, systems: sys30 } = renderFullScoreSVG(big30, 1000, 4, false)
+  const p30 = pageBreaks(sys30, 1000, headerBottomOf(big30.tempoStr))
+  const bigDims = svgDims(bigSvg)
+  assertEq('30×200 splits into 50 pages (1 oversized system per page)', p30.length, 50)
+  const wholeScale = clampExportScale(bigDims.width, bigDims.height)
+  const minPageScale = Math.min(...p30.map((p) => clampExportScale(bigDims.width, Math.max(a4PageHeight(bigDims.width), p.height))))
+  assertEq(`per-page scale (${minPageScale}) is full 2× while whole-SVG scale (${wholeScale.toFixed(2)}) was softened`,
+    [minPageScale === 2, wholeScale < 1], [true, true])
+})
+
+describe('sanitizeExportName & sliceSvgMarkup', () => {
+  assertEq('keeps Chinese & English title', [sanitizeExportName('茉莉花'), sanitizeExportName('Twinkle Star')], ['茉莉花', 'Twinkle Star'])
+  assertEq('strips all forbidden chars /\\:*?"<>|', sanitizeExportName('A/B\\C:D*E?F"G<H>I|J'), 'ABCDEFGHIJ')
+  assertEq('empty / spaces / forbidden-only / dots-only fall back to jianpu_score',
+    ['', '   ', '/\\:*?"<>|', '///  :::', '...'].map(sanitizeExportName),
+    ['jianpu_score', 'jianpu_score', 'jianpu_score', 'jianpu_score', 'jianpu_score'])
+  assertEq('trims outer spaces & dots, keeps inner dot', sanitizeExportName('  .Op. 12: No. 1.  '), 'Op. 12 No. 1')
+
+  const sampleSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="5000" viewBox="0 0 1000 5000"><text x="10" y="20">hi</text></svg>'
+  const sliced = sliceSvgMarkup(sampleSvg, 1000, 1386, 1320, 2000, 2640)
+  assertEq('sliceSvgMarkup rewrites root svg width/height/viewBox and keeps body',
+    [sliced.includes('width="2000"'), sliced.includes('height="2640"'), sliced.includes('viewBox="0 1386 1000 1320"'), sliced.includes('<text x="10" y="20">hi</text>')],
+    [true, true, true, true])
+})
+
+describe('assemblePagesZip & store fullScoreSystems', () => {
+  // Store fullScoreSystems lifecycle
+  useScoreStore.getState().reset()
+  assertEq('initial fullScoreSystems is []', useScoreStore.getState().fullScoreSystems, [])
+  useScoreStore.getState().setFullScoreSystems([{ top: 86, bottom: 400 }])
+  assertEq('setFullScoreSystems stores boxes', useScoreStore.getState().fullScoreSystems, [{ top: 86, bottom: 400 }])
+  useScoreStore.getState().setScoreView('part')
+  assertEq('switching back to part clears fullScoreSystems', useScoreStore.getState().fullScoreSystems, [])
+  useScoreStore.getState().setFullScoreSystems([{ top: 86, bottom: 400 }])
+  useScoreStore.getState().reset()
+  assertEq('reset clears fullScoreSystems', useScoreStore.getState().fullScoreSystems, [])
+})
+
+// Async test for assemblePagesZip (sequential rendering, zip contents, and failure on one page)
+async function runAsyncExportTests() {
+  console.log('\n── assemblePagesZip (sequential, png/jpg, failure) ──')
+  const pages = [{ y: 0, height: 1300 }, { y: 1300, height: 1300 }, { y: 2600, height: 1414 }]
+  let inFlight = 0
+  let maxConcurrent = 0
+  const order: number[] = []
+
+  const zipBytes = await assemblePagesZip(
+    pages,
+    async (_p, idx) => {
+      inFlight++
+      maxConcurrent = Math.max(maxConcurrent, inFlight)
+      order.push(idx)
+      await new Promise((r) => setTimeout(r, 5))
+      inFlight--
+      return new Uint8Array([idx + 1, 2, 3])
+    },
+    '茉莉花',
+    'png',
+  )
+  assertEq('sequential execution (max concurrency 1, order 0,1,2)', [maxConcurrent, order], [1, [0, 1, 2]])
+  assertEq('zip created with non-empty bytes', zipBytes !== null && zipBytes.byteLength > 0, true)
+  const parsed = await JSZip.loadAsync(zipBytes!)
+  assertEq('zip entries named <title>_1.png .. _3.png',
+    Object.keys(parsed.files).sort(),
+    ['茉莉花_1.png', '茉莉花_2.png', '茉莉花_3.png'])
+
+  // JPEG extension + forbidden-char title fallback
+  const jpgBytes = await assemblePagesZip(
+    pages.slice(0, 2),
+    async (_p, idx) => new Uint8Array([0xff, 0xd8, idx]),
+    sanitizeExportName('/\\:*?"<>|'),
+    'jpg',
+  )
+  const parsedJpg = await JSZip.loadAsync(jpgBytes!)
+  assertEq('jpeg zip entries with fallback name', Object.keys(parsedJpg.files).sort(), ['jianpu_score_1.jpg', 'jianpu_score_2.jpg'])
+
+  // Failure on page 2 returns null and does not render page 3
+  const called: number[] = []
+  const failed = await assemblePagesZip(
+    pages,
+    async (_p, idx) => {
+      called.push(idx)
+      return idx === 1 ? null : new Uint8Array([1, 2, 3])
+    },
+    '茉莉花',
+    'png',
+  )
+  assertEq('failure on page 2 returns null and stops before page 3', [failed, called], [null, [0, 1]])
+}
+
+runAsyncExportTests().then(() => {
+  console.log(`\nResults: ${pass} passed, ${fail} failed`)
+  if (fail > 0) process.exit(1)
+})
