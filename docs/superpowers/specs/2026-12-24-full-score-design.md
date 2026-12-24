@@ -30,7 +30,7 @@ Today a file with several instruments shows one part at a time. A player who wan
 
 ## Decisions made for the user (say so in the report)
 
-1. Marks that belong to the whole piece (repeats, endings, D.C. / segno, double lines, meter, new-line breaks) are taken from all ticked parts together, the topmost part winning a conflict. Repeats and lines are drawn in every row; endings, words and signs only above the top row.
+1. Marks that belong to the whole piece (repeats, endings, D.C. / segno, double lines, meter, new-line breaks) are taken from all ticked parts together, the topmost part winning a conflict. Repeats and lines are drawn in every row; endings, signs and the words that steer the piece only above the top row. Other words ("pizz.") stand above the part they were written for.
 2. Whole-bar rests are always drawn bar by bar, never as one long block, so bars line up.
 3. A part with fewer bars is filled with rests at its end. In playback a bar lasts as long as its longest part, so an error in one part cannot push the others out of step. The single-part view keeps its rule: nothing is padded.
 4. A transposing instrument (MusicXML `<transpose>`, e.g. clarinet in B♭) sounds at its real pitch in 总谱. Its digits do not change: written 1=C for a B♭ clarinet is concert 1=B♭. The header shows the key most ticked parts share (the first on a tie); a part in another key shows its own `1=X` at its first bar.

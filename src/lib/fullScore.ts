@@ -3,7 +3,7 @@
 // playback read this model; none of them looks at a ParsedPart again.
 
 import { shiftKey, tonicSemiOf, transposeNoteObjects } from './parser'
-import { classifyDirection } from './directions'
+import { addDirections, classifyDirection } from './directions'
 import { noteBeats } from './duration'
 import { barBeatsOf } from './meter'
 import { isWholeRestMeasure } from './renderer'
@@ -30,6 +30,7 @@ const FAMILY_ORDER: Family[] = ['wind', 'plucked', 'percussion', 'strings', 'voi
 const KEYWORDS: Record<Exclude<Family, 'other'>, string[]> = {
   wind: [
     '笛', '箫', '笙', '唢呐', '管子', '巴乌', '葫芦丝', '埙', '吹管',
+    '小号', '圆号', '长号', '大号', '簧管', '大管', '巴松', '萨克斯',
     'flute', 'piccolo', 'oboe', 'bassoon', 'clarinet', 'sax', 'trumpet', 'trombone', 'horn', 'tuba', 'cornet',
     'recorder', 'fife', 'bagpipe', 'dizi', 'xiao', 'sheng', 'suona', 'guanzi', 'bawu', 'hulusi',
   ],
@@ -85,13 +86,11 @@ export interface FullRow {
   /** Sounding minus written pitch, as the file says (a B♭ clarinet is -2, a bass clarinet -14) */
   transposeSemis: number
   /**
-   * What to add to the semitones of a note read in `keyStr` for the real sound, when it is not 0 (the
-   * key only moves by `transposeSemis` mod 12 and in a fixed register: B♭ written 1=C is the B♭ above
-   * middle C, the sound is the one below it, so -12). A multiple of 12; absent means 0. It belongs to the
-   * row's opening key: a `_key` change inside a transposing row is moved by the same semitones but
-   * this number is not worked out again for it.
+   * Per bar, what to add to the semitones of a note read in the key in force there for the real sound
+   * (a key only moves by `transposeSemis` mod 12 and in a fixed register: B♭ written 1=C is the B♭ above
+   * middle C, the sound is the one below it, so -12). Multiples of 12; absent when every bar's is 0.
    */
-  octaveShift?: number
+  octaveShifts?: number[]
 }
 
 export interface FullScore {
@@ -170,8 +169,10 @@ function writtenBeats(bar: MeasureArray): number | null {
 
 /**
  * Writes the marks of the whole piece onto every row's bar `i`: flags are set when any row has them,
- * `_volta` / `_timeSig` come from the topmost row that has one, `_directions` are gathered on the first
- * row (one of each kind, the topmost row's spelling) and left off the others.
+ * `_volta` / `_timeSig` come from the topmost row that has one. The `_directions` that steer the piece
+ * (Fine, D.C., Segno …) are gathered on the first row, one of each kind in the topmost row's spelling.
+ * Free text ("pizz.") speaks to the player of its row and stays there, unless every row that plays in
+ * this bar has it ("rit."): then the first row's is enough.
  */
 function mergeMarks(rows: MeasureArray[][], i: number): void {
   const bars = rows.map((r) => r[i])
@@ -188,24 +189,26 @@ function mergeMarks(rows: MeasureArray[][], i: number): void {
   const timeSig = own.find((m) => m._timeSig)
   if (timeSig) shared._timeSig = timeSig._timeSig
 
-  const directions: string[] = []
-  const seenKinds = new Set<string>()
+  const textsOf = (m: Marks) => (m._directions as string[] | undefined) ?? []
+  const playing = own.filter((_, r) => !isWholeRestMeasure(bars[r]))
+  const forAll = (text: string) => playing.length > 1 && playing.every((m) => textsOf(m).includes(text))
+  let common: string[] = []
   for (const m of own) {
-    for (const d of (m._directions as string[] | undefined) ?? []) {
+    // The topmost row's spelling of a kind stays: only what is not there yet is added
+    const kinds = common.map(classifyDirection)
+    common = addDirections(common, textsOf(m).filter((d) => {
       const kind = classifyDirection(d)
-      const id = kind ?? `text:${d}`
-      if (seenKinds.has(id)) continue
-      seenKinds.add(id)
-      directions.push(d)
-    }
+      return kind ? !kinds.includes(kind) : forAll(d)
+    }))
   }
-  if (directions.length > 0) shared._directions = directions
+  bars.forEach((bar, r) => {
+    const texts = textsOf(own[r]).filter((d) => classifyDirection(d) === null && !forAll(d))
+    const all = r === 0 ? addDirections(common, texts) : texts
+    if (all.length > 0) bar._directions = all
+  })
 
   for (const k of SHARED_MARKS) {
-    if (!(k in shared)) continue
-    // Directions stand above the top row only
-    const targets = k === '_directions' ? [bars[0]] : bars
-    for (const bar of targets) marksIn(bar)[k] = Array.isArray(shared[k]) ? [...(shared[k] as unknown[])] : shared[k]
+    if (k in shared) for (const bar of bars) marksIn(bar)[k] = shared[k]
   }
 }
 
@@ -247,17 +250,22 @@ export function buildFullScore(parts: FullPart[]): FullScore {
 
   const rows: FullRow[] = ordered.map((p, r) => {
     const key = sameKey(keys[r], header) ? header : keys[r]
-    let measures = bars[r].map((m) => {
+    const shiftIn = (written: string) => semis[r] - (tonicSemiOf(movedKey(written, semis[r])) - tonicSemiOf(written))
+    let written = p.part.keyStr
+    const octaveShifts: number[] = []
+    let measures = bars[r]
+    for (const m of measures) {
       // A key change inside the row moves like the row's key
-      const k = marksIn(m)._key
-      if (typeof k === 'string' && semis[r] !== 0) marksIn(m)._key = movedKey(k, semis[r])
-      return m
-    })
+      if (m._key) {
+        written = m._key
+        m._key = movedKey(written, semis[r])
+      }
+      octaveShifts.push(shiftIn(written))
+    }
     if (!sameKey(key, header)) measures = withKeyMark(measures, key)
-    const octaveShift = semis[r] - (tonicSemiOf(keys[r]) - tonicSemiOf(p.part.keyStr))
     return {
       index: p.index, name: p.name, family: familyOf(p.name), keyStr: key, measures, transposeSemis: semis[r],
-      ...(octaveShift !== 0 ? { octaveShift } : {}),
+      ...(octaveShifts.some((s) => s !== 0) ? { octaveShifts } : {}),
     }
   })
 

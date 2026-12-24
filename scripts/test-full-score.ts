@@ -68,7 +68,7 @@ const names = (s: FullScore) => s.rows.map((r) => r.name)
 
 describe('familyOf', () => {
   const table: Record<Family, string[]> = {
-    wind: ['梆笛', '曲笛', '新笛', '高音笙', '低音笙', '唢呐', '管子', '箫', 'Flute', 'Oboe', 'Bassoon', 'Bass Clarinet', 'Trumpet', 'Horn'],
+    wind: ['梆笛', '曲笛', '新笛', '高音笙', '低音笙', '唢呐', '管子', '箫', '小号', '圆号', '单簧管', 'Flute', 'Oboe', 'Bassoon', 'Bass Clarinet', 'Trumpet', 'Horn'],
     plucked: ['琵琶', '柳琴', '月琴', '扬琴', '中阮', '大阮', '古筝', '三弦', '箜篌', 'Guitar', 'Harp', 'Bass Guitar'],
     percussion: ['鼓', '排鼓', '板鼓', '定音鼓', '大锣', '小镲', '云锣', '木鱼', '碰铃', 'Timpani', 'Bass Drum', 'Percussion'],
     strings: ['二胡', '高胡', '板胡', '革胡', '低音革胡', '大提琴', '倍大提琴', '低音提琴', 'Violin', 'Viola', 'Cello', 'Double Bass'],
@@ -203,8 +203,12 @@ describe('directions', () => {
   const b = part([full({ _directions: ['D.C. al Fine'] }), full({ _directions: ['Fine'] }), full()])
   const c = part([full({ _directions: ['Segno', 'rit.'] }), full(), full({ _directions: ['Coda'] })])
   const s = buildFullScore([fp(0, '笛子', a), fp(1, '琵琶', b), fp(2, '二胡', c)])
-  assertEq('the union is on the first row', [0, 1, 2].map((i) => s.rows[0].measures[i]._directions), [['Segno', 'D.C. al Fine', 'rit.'], ['Fine'], ['Coda']])
-  assertEq('absent on the others', s.rows.slice(1).map((r) => r.measures.map((m) => '_directions' in m)), [[false, false, false], [false, false, false]])
+  assertEq('the union is on the first row', [0, 1, 2].map((i) => s.rows[0].measures[i]._directions), [['Segno', 'D.C. al Fine'], ['Fine'], ['Coda']])
+  assertEq('the others keep only their own free text', s.rows.slice(1).map((r) => r.measures.map((m) => m._directions)), [[undefined, undefined, undefined], [['rit.'], undefined, undefined]])
+  const words = (...texts: (string[] | null)[]) => buildFullScore(texts.map((d, i) => fp(i, `Part ${i}`, part([d ? full(d.length ? { _directions: d } : {}) : silent()]))))
+    .rows.map((r) => r.measures[0]._directions)
+  assertEq('"pizz." of a lower row stays with that row', words([], ['pizz.']), [undefined, ['pizz.']])
+  assertEq('"rit." of every playing row stands once, on top', words(['rit.'], null, ['rit.', 'pizz.']), [['rit.'], undefined, ['pizz.']])
   const conflict = buildFullScore([fp(0, '笛子', part([full({ _directions: ['Segno'] })])), fp(1, '琵琶', part([full({ _directions: ['segno'] })]))])
   assertEq('one of each kind; the topmost row wins the spelling', conflict.rows[0].measures[0]._directions, ['Segno'])
   const none = buildFullScore([fp(0, '笛子', part([full()])), fp(1, '琵琶', part([full()]))])
@@ -344,14 +348,16 @@ describe('transposeFullScore', () => {
 })
 
 describe('the real sound of a transposing row', () => {
-  // sound = written pitch + transposeSemis; the row reads in the concert key, octaveShift makes up the register
+  // sound = written pitch + transposeSemis; the row reads in the concert key, octaveShifts make up the register
+  const keyAt = (measures: Measure[], opening: string, m: number) =>
+    measures.slice(0, m + 1).reduce((key, bar) => (Array.isArray(bar) && bar._key) || key, opening)
   const sounding = (row: FullRow, m: number): number => {
     const n = row.measures[m][0]
-    return jianpuToSemitone(n.degree, n.octave, n.accidental, row.keyStr) + (row.octaveShift ?? 0)
+    return jianpuToSemitone(n.degree, n.octave, n.accidental, keyAt(row.measures, row.keyStr, m)) + (row.octaveShifts?.[m] ?? 0)
   }
   const written = (p: ParsedPart, m: number): number => {
     const n = p.measures[m][0]
-    return jianpuToSemitone(n.degree, n.octave, n.accidental, p.keyStr) + (p.transposeSemis ?? 0)
+    return jianpuToSemitone(n.degree, n.octave, n.accidental, keyAt(p.measures, p.keyStr, m)) + (p.transposeSemis ?? 0)
   }
   const cases: [string, ParsedPart][] = [
     ['clarinet written D', xmlPart('Clarinet', 2, BB)],
@@ -371,9 +377,16 @@ describe('the real sound of a transposing row', () => {
     }
   }
   const flat = buildFullScore([fp(0, 'Flute', xmlPart('Flute', 0)), fp(1, 'Clarinet', xmlPart('Clarinet', 2, BB))])
-  assertEq('a row that needs no shift has none written', flat.rows.map((r) => 'octaveShift' in r), [false, false])
+  assertEq('a row that needs no shift has none written', flat.rows.map((r) => 'octaveShifts' in r), [false, false])
   const c = buildFullScore([fp(0, 'Flute', xmlPart('Flute', 0)), fp(1, 'Clarinet', xmlPart('Clarinet', 0, BB))])
-  assertEq('B♭ clarinet written in C sounds an octave below the key\'s register', c.rows.map((r) => r.octaveShift), [undefined, -12])
+  assertEq('B♭ clarinet written in C sounds an octave below the key\'s register', c.rows.map((r) => r.octaveShifts), [undefined, [-12, -12]])
+
+  // Written C → D inside a B♭ clarinet part is concert B♭ → C: only the first key needs the octave
+  const turning = { ...part([full(), full({ _key: 'D' }), full({ _key: 'C' })]), transposeSemis: -2 }
+  const t = buildFullScore([fp(0, 'Clarinet', turning)])
+  assertEq('a key change inside the part gets its own register', t.rows[0].octaveShifts, [-12, 0, -12])
+  assertEq('so every bar sounds at written + semis', [0, 1, 2].map((m) => sounding(t.rows[0], m)), [0, 1, 2].map((m) => written(turning, m)))
+  assertEq('and after transposing', [0, 1, 2].map((m) => sounding(transposeFullScore(t, 'E').rows[0], m)), [0, 1, 2].map((m) => written(turning, m)))
 })
 
 describe('limits', () => {
