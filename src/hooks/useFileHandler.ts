@@ -5,7 +5,7 @@ import { transposeNoteObjects } from '@/lib/parser'
 import { renderJianpuSVG } from '@/lib/renderer'
 import { buildFullScore, collectParts, keepEdit, transposeFullScore } from '@/lib/fullScore'
 import type { FullScore } from '@/lib/fullScore'
-import { applyFullScoreTextEdit, prepareFullScoreParts, serializeFullScore } from '@/lib/fullScoreText'
+import { applyFullScoreTextEdit, carryRegister, prepareFullScoreParts, serializeFullScore } from '@/lib/fullScoreText'
 import { renderFullScoreSVG } from '@/lib/fullScoreSvg'
 import { parseFromText } from '@/lib/editor'
 import { loadScoreFile, parseSourcePart, ScoreFileError } from '@/lib/scoreFile'
@@ -366,6 +366,9 @@ export function useFileHandler(mainContentRef: React.RefObject<HTMLElement | nul
     // One part of several: kept in its own key, the transposition stays every part's (see keepEdit)
     const several = !fresh && !!partSource && partNames.length > 1
     const kept = several ? keepEdit(saved, originalKeyStr, currentKeyStr) : { part: saved, transposed: false }
+    if (several && originalMeasures) {
+      kept.part = carryRegister(kept.part, { ...saved, measures: originalMeasures as MeasureArray[], keyStr: originalKeyStr })
+    }
     const svg = renderScore(parsed.measures, parsed.keyStr, parsed.timeStr, title, parsed.tempoStr)
 
     loadRun.current++   // a file still being read must not land on top of this score

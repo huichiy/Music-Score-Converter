@@ -166,6 +166,7 @@ measure._tempo: number | undefined    // tempo change: quarter notes a minute fr
 measure._lineBreak: true | undefined   // first bar of a new line (a blank line in Route B); on a MultiRestBlock too; never on measure 0
 measure._doubleBar: true | undefined    // ends with a thin double line (a bare `||` in Route B, MusicXML light-light, ABC ||); on a MultiRestBlock too; never on the last bar
 measure._pickup: boolean | undefined  // 弱起: an incomplete first measure
+measure._octaveShift: number | undefined  // full score, transposing parts only: semitones this bar sounds off its digits (`keepRegister`, docs/agents/parsers.md)
 ```
 
 `_pickup` contract: only ever on measure 0. Producers: MusicXML (first `<measure>` is `implicit="yes"` or numbered `0`), MIDI (a first one-bar segment shorter than the meter that follows), and ABC / Route B text (first measure shorter than its bar, with more measures after it — read off the lengths, there is no syntax). The renderer draws it but does not count it: numbering starts at 0 and the first measure's number is not printed. `serializeToText` does not write it (the text re-infers it); transposition copies it.

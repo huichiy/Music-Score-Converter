@@ -344,7 +344,7 @@ export function buildFullScore(parts: FullPart[]): FullScore {
         written = m._key
         m._key = movedKey(written, semis[r])
       }
-      octaveShifts.push(octaveShiftOf(written, semis[r]))
+      octaveShifts.push((m as MeasureArray)._octaveShift ?? octaveShiftOf(written, semis[r]))
     }
     if (!sameKey(key, header)) measures = withKeyMark(measures, key)
     return {
