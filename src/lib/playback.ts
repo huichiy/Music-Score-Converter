@@ -54,8 +54,6 @@ const MAX_PASSES = 8
  */
 export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
   const out: ExpandedEntry[] = []
-  // Runaway guard for pathological input (e.g. every measure both opens and closes)
-  const cap = Math.max(8, measures.length * 4)
 
   const arrOf = (idx: number): MeasureArray | null => {
     const m = measures[idx]
@@ -87,6 +85,10 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
   // Passes through the repeat section that a measure of a bracket closes: the
   // bracket's highest ending number, never fewer than two (nor more than MAX_PASSES).
   const passesAt = (idx: number): number => Math.min(MAX_PASSES, Math.max(2, lastVolta[idx] ?? 0))
+
+  // Runaway guard: a bar is played at most once a pass, in as many passes as the score's
+  // longest bracket asks for, and once more after the D.C. / D.S. jump
+  const cap = measures.length * (measures.reduce((most, _, k) => Math.max(most, passesAt(k)), 2) + 1)
 
   // The ending that plays on pass p in measure idx's bracket: `{p}`, or the nearest
   // lower ending when the bracket skips p ({1} {3}: pass 2 plays {1}). Outside a

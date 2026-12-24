@@ -440,6 +440,41 @@ describe('several directions on one bar (followups-2026-12 03)', () => {
 })
 
 
+// ============================================================================
+describe('the runaway guard follows from the score (followups-2026-12 06)', () => {
+  const dir = (d: string) => ({ _directions: [d] })
+  const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => a + k)
+  // `len` bars of a section, its endings {1}…{n} (`:|` on the {1}), then `tail`
+  const endings = (len: number, n: number, ...tail: MeasureArray[]): Measure[] => [
+    ...range(1, len).map((k) => m1(1, k === 1 ? { _repeatStart: true } : {})),
+    ...range(1, n).map((k) => m1(2, { _volta: k, ...(k === 1 && { _repeatEnd: true }) })),
+    ...tail,
+  ]
+  // Bars 0…len-1, then pass k takes ending `len + k - 1`
+  const passes = (len: number, n: number) => range(1, n).flatMap((k) => [...range(0, len - 1), len + k - 1])
+
+  assertEq('five endings and a D.C.: played to the last bar',
+    order(endings(10, 5, m1(3, dir('D.C.')))), [...passes(10, 5), 15, ...range(0, 9), 14, 15])
+  // At most 8 passes; the {9} is heard after the D.C., as the last ending
+  assertEq('nine endings and a D.C.', order(endings(10, 9, m1(3, dir('D.C.')))), [...passes(10, 8), 19, ...range(0, 9), 18, 19])
+
+  const nested: Measure[] = [m1(1, { _repeatStart: true }), m1(2), m1(3, { _repeatStart: true }), m1(4, { _repeatEnd: true }), m1(5, { _repeatEnd: true })]
+  assertEq('nested |: (the inner one wins)', order(nested), [0, 1, 2, 3, 2, 3, 4, 4])
+
+  const inside: Measure[] = [m1(1, { _repeatStart: true, _directions: ['Segno'] }), m1(2, dir('D.S.')), m1(3, { _repeatEnd: true })]
+  assertEq('a D.S. inside a repeat: one jump, no repeats after it', order(inside), [0, 1, 0, 1, 2])
+
+  const noStart: Measure[] = [m1(1), m1(2, { _repeatEnd: true }), m1(3), m1(4, { _repeatEnd: true }), m1(5, dir('D.C.'))]
+  assertEq(':| with no |:, then D.C.', order(noStart), [0, 1, 0, 1, 2, 3, 2, 3, 4, 0, 1, 2, 3, 4])
+
+  // 1000 bars: the longest a section can be
+  const long = endings(992, 8, m1(3, dir('D.C.')))
+  assertEq('1000 bars, eight endings, D.C.: all of it', order(long), [...passes(992, 8), 1000, ...range(0, 991), 999, 1000])
+
+  const pathological = Array.from({ length: 1000 }, () => m1(1, { _repeatStart: true, _repeatEnd: true, _volta: 8, _directions: ['D.C.'] }))
+  assertEq('a malformed 1000 bars stops in bounded time', order(pathological).length <= 1000 * 9, true)
+})
+
 console.log(`\n${'='.repeat(50)}`)
 console.log(`Results: ${pass} passed, ${fail} failed`)
 if (fail > 0) {
