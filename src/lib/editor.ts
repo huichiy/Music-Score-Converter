@@ -7,7 +7,7 @@ import { barBeatsOf } from './meter'
 import { ORNAMENTS, allowedOrnaments, ornamentOfText, withOrnament } from './ornaments'
 import { pitchInKey, splitDuration } from './parser'
 import { isPitchedTie, sameTiePitch, scoreArcs } from './slurs'
-import { KEY_CHANGE_SRC, KEY_CHANGE_TOK, cleanTitle, parseHeaderLine, readKey } from './textHeader'
+import { KEY_CHANGE_SRC, KEY_CHANGE_TOK, TEMPO_CHANGE_SRC, cleanTitle, parseHeaderLine, readKey, readTempoChange } from './textHeader'
 
 // Compute renderer's origIdx for each measure index in the parsed array.
 // Mirrors collapseRestRuns + the per-measure origIdx incrementing in renderer.ts.
@@ -593,9 +593,9 @@ function writeText(
     if (m._repeatStart) { body += '|: '; afterDouble = false }
     else body += barStart()
 
-    // v3 measure-head markers, fixed order: {N} → 1=X → @N/M → &dyn → wedge
-    // (`1=X` is the mid-piece key change `_key`; never on the first measure, the
-    // header `Key:` covers it)
+    // v3 measure-head markers, fixed order: {N} → 1=X → @N/M → ♩=N → &dyn → wedge
+    // (`1=X` and `♩=N` are changes, `_key` and `_tempo`; never on the first measure, the
+    // header covers it)
     if (m._volta !== undefined) {
       body += `{${m._volta}} `
     }
@@ -604,6 +604,9 @@ function writeText(
     }
     if (m._timeSig) {
       body += `@${m._timeSig} `
+    }
+    if (m._tempo) {
+      body += `♩=${m._tempo} `
     }
 
     if (m._dynamic) {
@@ -827,6 +830,9 @@ const X_NOTE = new RegExp(`^[Xx](${NOTE_SUFFIX})$`)
 const VOLTA_AT = /\{\d+\}/y
 // A key change `1=D`: the header's key grammar (textHeader.ts), cut out of the body
 const KEY_CHANGE_AT = new RegExp(KEY_CHANGE_SRC, 'y')
+// A tempo change `♩=96` / `q=96`
+const TEMPO_CHANGE_AT = new RegExp(TEMPO_CHANGE_SRC, 'y')
+const TEMPO_CHANGE_TOK = new RegExp(`^${TEMPO_CHANGE_SRC}$`)
 
 /**
  * A chunk that is ENTIRELY notes written without spaces (`1234`, `1/2/`, `#1b2'`), cut into
@@ -901,8 +907,8 @@ export function keepTrailingTag(body: string): string {
   })
 }
 
-// What may stand between a line's start and its `[N]`: `&xx`, hairpins, arcs, `{2}`, `1=D`, `@3/4`, `~3`
-const SIGN_TOK = /^(?:&|@|~\d|1\s*=|\{\d+\}$|[()<>!]$)/
+// What may stand between a line's start and its `[N]`: `&xx`, hairpins, arcs, `{2}`, `1=D`, `@3/4`, `♩=96`, `~3`
+const SIGN_TOK = /^(?:&|@|~\d|1\s*=|[♩qQ]\s*[=＝]|\{\d+\}$|[()<>!]$)/
 
 /**
  * The tokens at which a `[N]` block opens a new bar by standing first on its text line, the signs
@@ -981,6 +987,17 @@ function tokenize(text: string, offset: number = 0): TokenWithPos[] {
       if (km) {
         push(km[0], i, i + km[0].length)
         i += km[0].length
+        continue
+      }
+    }
+
+    // Tempo change ♩=N, spaces around the = allowed
+    if (ch === '♩' || ch === 'q' || ch === 'Q') {
+      TEMPO_CHANGE_AT.lastIndex = i
+      const tm = TEMPO_CHANGE_AT.exec(text)
+      if (tm) {
+        push(tm[0], i, i + tm[0].length)
+        i += tm[0].length
         continue
       }
     }
@@ -1498,7 +1515,7 @@ export function parseFromText(
       else head = current
       const blockAt = measures.length
       const spansEvery = !!head && (head._volta !== undefined || !!head._wedge)
-      const marksFirst = !!head && (head._repeatStart || !!head._timeSig || !!head._directions?.length || !!head._dynamic || !!head._key)
+      const marksFirst = !!head && (head._repeatStart || !!head._timeSig || !!head._directions?.length || !!head._dynamic || !!head._key || !!head._tempo)
       if (head && (spansEvery || marksFirst)) {
         const first = wholeRestMeasure()
         if (head._repeatStart) first._repeatStart = true
@@ -1506,6 +1523,7 @@ export function parseFromText(
         if (head._directions?.length) first._directions = head._directions
         if (head._dynamic) first._dynamic = head._dynamic
         if (head._key) first._key = head._key
+        if (head._tempo) first._tempo = head._tempo
         if (head._volta !== undefined) first._volta = head._volta
         if (head._wedge) first._wedge = head._wedge
         measures.push(first)
@@ -1578,6 +1596,16 @@ export function parseFromText(
       if (k) {
         if (!current) current = freshMeasure()
         current._key = k
+      }
+      continue
+    }
+
+    // Tempo change ♩=N: from this measure on, like the key change
+    if (TEMPO_CHANGE_TOK.test(tok)) {
+      const bpm = readTempoChange(tok)
+      if (bpm) {
+        if (!current) current = freshMeasure()
+        current._tempo = bpm
       }
       continue
     }
@@ -1740,6 +1768,15 @@ export function parseFromText(
     if (i === 0) { keyStr = m._key; runKey = keyStr; delete m._key }
     else if (m._key === runKey) delete m._key
     else runKey = m._key
+  })
+
+  // Tempo changes, by the same rule
+  let runTempo = Number(tempoStr) || undefined
+  measures.forEach((m, i) => {
+    if (!Array.isArray(m) || !m._tempo) return
+    if (i === 0) { runTempo = m._tempo; tempoStr = String(runTempo); delete m._tempo }
+    else if (m._tempo === runTempo) delete m._tempo
+    else runTempo = m._tempo
   })
 
   // Held notes are written in the key of their own bar: the same pitch, other digits after a `1=X`

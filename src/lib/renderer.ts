@@ -30,6 +30,8 @@ export const DIGIT_WIDTH = 18 * 0.6
 export const KEY_SIG_WIDTH = 32
 // Room for a mid-piece time signature label: "3/4" takes 24px, "12/8" ran into the first note
 export const timeSigWidthOf = (ts: string | undefined) => ts ? 24 + Math.max(0, ts.length - 3) * 8 : 0
+// Room for a tempo change's label, "♩=96"
+export const tempoWidthOf = (bpm: number | undefined) => bpm ? Math.ceil(16 + 8.5 * (String(bpm).length + 1)) : 0
 // Room a grace note takes in front of its main note (+ extra when it carries an accidental)
 const GRACE_ROOM = 14
 const GRACE_ACCIDENTAL_ROOM = 4
@@ -149,6 +151,13 @@ export function escapeSVG(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
+// "♩=96". The note is drawn: few fonts have the sign, and an exported picture shows whatever it finds
+function renderTempo(els: string[], x: number, y: number, bpm: number, color: string): void {
+  els.push(`<g class="jn-tempo"><ellipse cx="${x + 5}" cy="${y - 2}" rx="3" ry="2.2" transform="rotate(-20 ${x + 5} ${y - 2})" fill="${color}"/>`
+    + `<line x1="${x + 7.6}" y1="${y - 2.8}" x2="${x + 7.6}" y2="${y - 12}" stroke="${color}" stroke-width="1"/>`
+    + `<text x="${x + 10}" y="${y}" font-family="${FONT_FAMILY}" font-size="13" font-weight="600" fill="${color}">=${bpm}</text></g>`)
+}
+
 // A measure that is nothing but one whole rest — drawn as a row of `0`s
 export function isWholeRestMeasure(m: Measure): boolean {
   return Array.isArray(m) && m.length === 1 && m[0].rest && m[0].type === 'whole'
@@ -162,7 +171,7 @@ export function isWholeRestMeasure(m: Measure): boolean {
 export function isCollapsibleRest(m: Measure): boolean {
   if (!isWholeRestMeasure(m)) return false
   const a = m as MeasureArray
-  return a._volta === undefined && !a._timeSig && !a._key
+  return a._volta === undefined && !a._timeSig && !a._key && !a._tempo
     && !a._repeatStart && !a._repeatEnd && !a._doubleBar && !a._dynamic && !a._wedge && !a._directions?.length
     && !a[0].ornaments?.length
 }
@@ -1265,7 +1274,7 @@ function drawScore(
   }
   const repeatTakesIt = (i: number) => {
     const next = measures[i + 1] as MeasureArray | undefined
-    return !!next?._repeatStart && !next._key && !next._timeSig
+    return !!next?._repeatStart && !next._key && !next._timeSig && !next._tempo
   }
   const doubleWidthOf = (i: number) => hasDoubleBar(i) && !repeatTakesIt(i) ? DOUBLE_BAR_GAP : 0
   const itemWidth = (m: Measure, i: number): ItemWidth => {
@@ -1277,7 +1286,7 @@ function drawScore(
     if (m._timeSig) widthMeter = parseMeter(m._timeSig)
     return {
       flex: m.reduce((sum, note) => sum + noteWidthOf(note), 0),
-      fixed: doubleWidthOf(i) + timeSigWidthOf(m._timeSig) + (m._key ? keySigWidth : 0)
+      fixed: doubleWidthOf(i) + timeSigWidthOf(m._timeSig) + tempoWidthOf(m._tempo) + (m._key ? keySigWidth : 0)
         + (m._repeatStart ? RENDER_CONFIG.repeatSignWidth : 0) + roomWidth(roomsOf(m, widthMeter, ornamentsAt)),
       atEnd,
     }
@@ -1403,7 +1412,7 @@ function drawScore(
     const rooms = roomsOf(measureArr, meter, ornamentsAt)
     if (!gbar) {
       for (const note of measureArr) measureWidth += noteWidthOf(note)
-      measureWidth += timeSigWidthOf(measureArr._timeSig)
+      measureWidth += timeSigWidthOf(measureArr._timeSig) + tempoWidthOf(measureArr._tempo)
       if (measureArr._key) measureWidth += keySigWidth
       measureWidth += roomWidth(rooms) + doubleWidthOf(i)
     }
@@ -1453,12 +1462,18 @@ function drawScore(
       if (!gbar) currentX += keySigWidth
     }
 
+    // On the shared grid the labels end where the repeat sign or the first note begins
+    const labelsEnd = gbar ? gbar.x + gbar.lead - (measureArr._repeatStart ? RENDER_CONFIG.repeatSignWidth : 0) : 0
     if (measureArr._timeSig) {
-      const tsX = gbar
-        ? gbar.x + gbar.lead - (measureArr._repeatStart ? RENDER_CONFIG.repeatSignWidth : 0) - timeSigWidthOf(measureArr._timeSig)
-        : currentX
+      const tsX = gbar ? labelsEnd - tempoWidthOf(measureArr._tempo) - timeSigWidthOf(measureArr._timeSig) : currentX
       svgElements.push(`<text x="${tsX + 2}" y="${currentY}" font-family="${FONT_FAMILY}" font-size="13" font-weight="600" fill="${svgColor}">${escapeSVG(measureArr._timeSig)}</text>`)
       if (!gbar) currentX += timeSigWidthOf(measureArr._timeSig)
+    }
+
+    // One tempo for the whole score: a full score writes it on the top row
+    if (measureArr._tempo) {
+      if (!gridOpts || gridOpts.top) renderTempo(svgElements, gbar ? labelsEnd - tempoWidthOf(measureArr._tempo) : currentX, currentY, measureArr._tempo, svgColor)
+      if (!gbar) currentX += tempoWidthOf(measureArr._tempo)
     }
 
     if (gbar) {

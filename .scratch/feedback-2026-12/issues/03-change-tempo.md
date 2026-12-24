@@ -1,6 +1,6 @@
 # 03: 「你的網站不能變節奏」 (the site cannot change the 节奏)
 
-**Status:** needs-info
+**Status:** resolved
 
 **Reported as:** 「你的網站不能「變節奏」」, nothing more. 节奏 can mean three things:
 
@@ -9,3 +9,7 @@
 3. **The length of a note** (1 beat → half a beat). Possible today through 「点击编辑」 in 单声部, or 「文本」.
 
 **Needed from the reporter:** which of the three, with the piece it happened in if there is one.
+
+## Comments
+
+Done on `feat/feedback-2026-12` without knowing which meaning was meant: 1 has a label and the BPM now, 2 is new (`♩=120` in the text, read from MusicXML / MIDI / ABC, drawn and played), 3 was possible already. Not done: a gradual rit. (free text, no speed of its own). Still open: ask the reporter whether this is what they missed.

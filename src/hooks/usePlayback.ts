@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useScoreStore } from '@/store/scoreStore'
 import {
-  activeSpanAt, buildFullPlayback, buildPlaybackEvents, buildRowTimelines,
+  activeSpanAt, buildFullPlayback, buildPlaybackEvents, buildRowTimelines, buildTempoMap,
   expandRepeats, nearestNoteStart, totalBeatsOf,
 } from '@/lib/playback'
 import { createPlayer, type Player } from '@/lib/tonePlayer'
@@ -60,7 +60,11 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
 
   const timelines = useMemo(() => buildRowTimelines(events), [events])
   const totalBeats = useMemo(() => totalBeatsOf(events), [events])
-  const bpm = tempo ?? DEFAULT_BPM
+  const tempos = useMemo(() => {
+    const measures = scoreView === 'full' ? (fullScore?.rows[0]?.measures ?? []) : (currentMeasures ?? [])
+    const time = scoreView === 'full' ? (fullScore?.timeStr ?? '') : originalTimeStr
+    return buildTempoMap(expandRepeats(measures), measures, time, tempo ?? DEFAULT_BPM, scoreView === 'full' ? fullScore?.barBeats : undefined)
+  }, [scoreView, fullScore, currentMeasures, originalTimeStr, tempo])
   const rowCount = scoreView === 'full' ? (fullScore?.rows.length ?? 0) : 1
 
   const setPos = useCallback((beat: number) => {
@@ -202,7 +206,7 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
     try {
       const player = await ensurePlayer()
       if (run !== runRef.current) return   // stopped or score changed while Tone loaded
-      await player.load(events, bpm, rowCount)
+      await player.load(events, tempos, rowCount)
       if (run !== runRef.current) return
       player.setRate(rateRef.current)
       const startAt = fromBeat ?? (positionRef.current < totalBeats ? positionRef.current : 0)
@@ -218,7 +222,7 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
     } finally {
       if (startingRunRef.current === run) startingRunRef.current = -1
     }
-  }, [events, bpm, rowCount, totalBeats, startLoop, status, ensurePlayer, setPos])
+  }, [events, tempos, rowCount, totalBeats, startLoop, status, ensurePlayer, setPos])
 
   // Re-loading the score, resetting, switching view, unticking parts, or transposing must silence any running audio
   useEffect(() => {
@@ -281,7 +285,7 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
     positionBeats,
     totalBeats,
     rate,
-    bpm,
+    tempos,
     error,
     canPlay: events.length > 0,
     play,

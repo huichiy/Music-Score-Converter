@@ -159,6 +159,9 @@ function generateScore(seed: number): Generated {
   }
   const canContinue = (head: NoteObject | null): head is NoteObject => !!head && !head.rest
   const count = int(1, 10)
+  // Its own random stream, so the rest of a seed's score is what it was without tempo changes
+  const tempoRand = mulberry32(seed ^ 0x7e3b0)
+  let tempo = 0
   for (let mi = 0; mi < count; mi++) {
     // A run of silent bars as a [N] block
     if (mi > 0 && chance(0.05)) {
@@ -178,6 +181,10 @@ function generateScore(seed: number): Generated {
       const t = pick(TIMES.filter((t) => barBeatsOf(t) !== bar))
       m._timeSig = t
       bar = barBeatsOf(t)
+    }
+    if (mi > 0 && tempoRand() < 0.1) {
+      const bpm = 201 + Math.floor(tempoRand() * 100)   // never the header's (40–200)
+      if (bpm !== tempo) m._tempo = tempo = bpm
     }
     if (chance(0.1)) m._dynamic = pick(DYNAMICS)
     if (chance(0.2)) wedge = wedge ? null : pick(['cresc', 'dim'] as const)
@@ -317,7 +324,7 @@ const events = (ms: Measure[], key: string, time: string) =>
 const markings = (ms: Measure[]) => ms.map((m) => {
   if (!Array.isArray(m)) return null
   const a = m as MeasureArray
-  return [!!a._repeatStart, !!a._repeatEnd, a._volta ?? null, a._key ?? null, a._timeSig ?? null,
+  return [!!a._repeatStart, !!a._repeatEnd, a._volta ?? null, a._key ?? null, a._timeSig ?? null, a._tempo ?? null,
     a._dynamic || null, a._wedge || null, (a._directions ?? []).map(classifyDirection)]
 })
 

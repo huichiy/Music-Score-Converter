@@ -51,7 +51,7 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **Auto Melody Detection** | Scores multi-part files (MusicXML parts, or the tracks of a MIDI file) by instrument name keywords, note density, and average pitch. Recognises winds (笛, 箫, 唢呐, 笙, 管子), bowed strings (二胡, 高胡, 中胡, 板胡, 京胡) and plucked strings (琵琶, 柳琴, 古筝, 三弦), and deprioritises typical accompaniment parts (大阮, 中阮, 扬琴, 革胡, 低音, 打击). **Playing one of the deprioritised parts?** Pick it once from the part selector and the app remembers your instrument — every later score defaults to your part instead of the melody |
 | **Accurate Music Theory** | Handles key signatures, mid-piece key changes, accidentals, flat/sharp contexts, ties across measures, dotted notes, and all standard rhythmic durations |
 | **Authentic Jianpu Output** | Renders proper 增时线 (extension dashes, one beat each), 减时线 (beaming underlines with beat-boundary grouping), and octave dots above/below numbers; a held note that is not a whole number of beats is drawn the jianpu way, the digit again under a tie arc |
-| **Tempo & Dynamic Markings** | Extracts BPM from MusicXML `<metronome>` and MIDI header; renders fixed dynamics (`p`, `f`, `mf`, `ff`, `sfz`, etc.) and hairpin dynamics (cresc/dim) |
+| **Tempo & Dynamic Markings** | Reads the tempo and tempo changes inside the piece from MusicXML, MIDI and ABC, shows them (`♩=120`) and plays them; renders fixed dynamics (`p`, `f`, `mf`, `ff`, `sfz`, etc.) and hairpin dynamics (cresc/dim) |
 | **Repeat & Direction Markings** | Renders `\|:` and `:\|` repeat barlines; extracts and displays D.C., D.S., Fine and To Coda, and draws Segno and Coda as signs at the start of their bar; playback jumps to the Coda after D.S. / D.C. and plays every ending of a volta, a third ending included |
 | **Slurs & Chord Stacks** | Curved slur lines above connected notes; double-stop chord notes stacked under the melody |
 | **Articulations & Grace Notes** | Renders accent, staccato, tenuto, marcato, fermata, and grace notes (倚音) above the corresponding number |
@@ -68,7 +68,7 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **BYOK Multi-Provider OCR** | Default OCR runs Gemini 3.6 Flash via a Cloudflare Worker proxy (key stays on the Worker, never in the JS bundle). Power users can paste their own key for Gemini, Claude, OpenAI, Groq, or any OpenAI-compatible endpoint — keys live in browser `localStorage` only |
 | **SVG Score Rendering** | Output is a fully scalable SVG with correct measure layout, barlines, line wrapping, and multi-measure rest brackets |
 | **Full Score (总谱)** | For multi-part MusicXML / MIDI files, switch between **单声部** and **总谱** in the sidebar: tick the parts you want, ordered by instrument family (吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他) with brackets on multi-part families and beat-aligned columns across every row; supports ensemble playback, full-score text editing (`[笛子]` sections with live aligned preview and bidirectional cursor sync), transposition, measures per line, and dark mode |
-| **Multiple Export Formats** | `.PNG` and `.JPEG` via Canvas renderer; a long full score splits between whole systems into A4 pages ready to print (12 mm margins, page numbers) and downloads as a `.zip` (`<title>_1.png`, …) |
+| **Multiple Export Formats** | A4 `.PDF` ready to print, for one part or the full score; `.PNG` and `.JPEG` via Canvas renderer; a long full score splits between whole systems into A4 pages ready to print (12 mm margins, page numbers) and downloads as a `.zip` (`<title>_1.png`, …) |
 | **Try with Sample File** | One-click demo with a built-in sample score — no file upload needed to try the tool |
 | **Two Themes** | A warm light theme and a dark theme; the SVG output re-renders on theme switch |
 | **Mobile Responsive** | Sidebar collapses to a compact top panel on small screens |
@@ -120,7 +120,7 @@ Music-Score-Converter/
 │   ├── components/
 │   │   ├── EditNotePopup.tsx     — Route A click-to-edit popup
 │   │   ├── EditTextOverlay.tsx   — Route B full-screen text editor
-│   │   ├── ExportButtons.tsx     — PNG / JPEG export (single image or paged `.zip`)
+│   │   ├── ExportButtons.tsx     — PDF / PNG / JPEG export (single image or paged `.zip`)
 │   │   ├── FileUpload.tsx        — Drag & drop / file picker
 │   │   ├── FullScorePanel.tsx    — Full-score part selector grouped by instrument family
 │   │   ├── ImageCropper.tsx      — Box-select crop (PDF page / image → cropped PNG)
@@ -156,7 +156,7 @@ Music-Score-Converter/
 │   │   ├── scoreGrid.ts          — Shared horizontal beat grid for full-score alignment
 │   │   ├── tonePlayer.ts         — Lazy Tone.js audio layer (only file importing tone)
 │   │   ├── renderer.ts           — SVG layout engine
-│   │   ├── downloader.ts         — PNG / JPEG export (single image or multi-page `.zip`)
+│   │   ├── downloader.ts         — PDF / PNG / JPEG export (single image or multi-page `.zip`)
 │   │   ├── utils.ts              — Shared helpers
 │   │   └── vision/               — Provider-agnostic OCR adapters
 │   │       ├── adapters/
@@ -231,6 +231,7 @@ A custom layout engine in `renderer.ts` iterates over note objects and:
 
 | Format | Method |
 |---|---|
+| `.PDF` | The score is laid out again for A4 (always black on white) and saved as one PDF, one 300 dpi picture per page; no line is ever split |
 | `.PNG` / `.JPEG` | SVG serialized → Blob URL → drawn onto a 2× Canvas via `document.fonts.ready` to ensure font loading before rasterization. In **总谱** (full score) mode, scores longer than one A4 page are split cleanly between whole systems, rendered page by page at 2×, and packed into `<title>.zip` (`<title>_1.png` / `.jpg`, …) with JSZip |
 
 ---
@@ -322,6 +323,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - [x] 笛子 ornaments — typed, edited, drawn and imported from MusicXML; 颤音 / 叠音 / 打音 / 波音 sound in playback
 - [x] Text editor: a blank line starts a new line on the page, `||` draws a double barline, `-.` `-/` hold a note for any length
 - [x] Full score (总谱) — beat-aligned multi-part score view with family brackets, ensemble playback, full-score text editor (`[part]` sections), and multi-page A4 `.zip` export (PNG / JPEG)
+- [x] A4 PDF export, a sidebar you can hide, and tempo changes inside a piece
 - [ ] Multi-voice rendering — duet parts side by side
 
 ---
@@ -386,7 +388,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **BYOK 多模型 OCR** | 默认走 Cloudflare Worker 代理 Gemini 3.6 Flash（key 在 Worker 里，不进 bundle）。进阶用户可在「OCR 设置」里粘自己的 key，切换 Gemini / Claude / OpenAI / Groq / 任意 OpenAI 兼容端点。Key 只存浏览器 localStorage |
 | **SVG 乐谱渲染** | 输出可缩放 SVG，自动换行、多小节休止括号 |
 | **总谱（多声部）** | 多声部 MusicXML / MIDI 文件可在侧边栏切换「单声部 / 总谱」：勾选要看的声部，按吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他排好、同族两件及以上自动加括弧、同拍音符上下对齐；支持合奏播放、总谱文本编辑（`[笛子]` 分声部、实时预览与光标双向同步）、转调、每行小节数和深色主题 |
-| **多格式导出** | `.PNG` 与 `.JPEG`（Canvas 渲染）；超过一页 A4 的总谱会自动在整行之间分页（四边留 12 mm、页脚有页码，可以直接打印），打包成 `<曲名>.zip`（含 `<曲名>_1.png` / `.jpg` 等） |
+| **多格式导出** | A4 `.PDF`（单声部、总谱都可以，直接打印）；`.PNG` 与 `.JPEG`（Canvas 渲染）；超过一页 A4 的总谱会自动在整行之间分页（四边留 12 mm、页脚有页码，可以直接打印），打包成 `<曲名>.zip`（含 `<曲名>_1.png` / `.jpg` 等） |
 | **内置示例试用** | 一键加载示例乐谱 |
 | **双色主题** | 浅色与深色主题，切换时 SVG 实时重新渲染 |
 | **移动端适配** | 小屏自动折叠侧边栏 |
@@ -447,7 +449,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 自定义排版引擎：预计算小节宽度 → 自动换行 → 绘制纵线、小节编号、八度点、减时线、增时线、连续休止合并括号、反复符号、指示文字、力度、hairpin、连音弧、表情、倚音、笛子装饰音、跳房子括号、连音括号（时值修正）、中途变拍号
 
 #### 5. 导出
-SVG 序列化为 Blob → 等 `document.fonts.ready` → 绘制到 2× Canvas → PNG / JPEG。总谱模式超过一页 A4 比例时，按整行在行距中间分页、逐页 2× 渲染并用 JSZip 打包为 `<曲名>.zip`（不裁断任何一行、连线或记号）
+PDF：按 A4 重新排版（永远白底黑字），每页 300 dpi 图片，不会把一行谱切开。PNG / JPEG：SVG 序列化为 Blob → 等 `document.fonts.ready` → 绘制到 2× Canvas → PNG / JPEG。总谱模式超过一页 A4 比例时，按整行在行距中间分页、逐页 2× 渲染并用 JSZip 打包为 `<曲名>.zip`（不裁断任何一行、连线或记号）
 
 ---
 
@@ -532,6 +534,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 - [x] 笛子装饰音——文本、弹窗、谱面、MusicXML 导入；颤音 / 叠音 / 打音 / 波音 播放出声
 - [x] 文本编辑器：空一行 = 谱面换行，`||` 画双线，`-.` `-/` 让长音按住任意长度
 - [x] 总谱（多声部）—— 拍点对齐排版、乐器族括弧、合奏播放、总谱文本编辑（`[声部名]` 分段），以及按整行 A4 分页的 `.zip` 导出（PNG / JPEG）
+- [x] 导出 A4 PDF、可隐藏的侧栏、中途变速（`♩=120`）
 - [ ] 多声部并排渲染
 
 ---

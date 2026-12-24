@@ -55,6 +55,8 @@ Music-Score-Converter/
 │   ├── test-audit2-ocr.ts           — audit 2: model ids, request bodies, error wording, timeout, Worker cap, merge/normalize, prompts (no network)
 │   ├── test-line-breaks.ts          — a blank line starts a new line, a bare `||` draws a double line: Route B read / write, signs after a barline, rest runs, the drawing read back out of the SVG, imports, OCR blank lines; `-.` `-/` hold a note (read, save, draw, popup edit)
 │   ├── test-full-score.ts           — the full-score model (`fullScore.ts`), shared grid (`scoreGrid.ts`), per-row grid rendering (`renderRowOnGrid`), full-score page layout (`fullScoreSvg.ts`), store/part collection (`collectParts`, `keepEdit`), full-score playback (`buildFullPlayback`, `barBeats`, `octaveShifts`, `nearestNoteStart` by `partIdx`, `rowVolumeDb`, `polyphonyFor`, `buildRowTimelines` / `activeSpanAt`, 30×200 speed), paged export (`pageBreaks`, `sanitizeExportName`, `sliceSvgMarkup`, `assemblePagesZip`, `fullScoreSystems`), and full-score text editing (`sectionNames`, `serializeFullScore`, `parseFullScore`, `prepareFullScoreParts`, `applyFullScoreTextEdit`, `buildFullScoreCursorMap`, 200 random multi-part round-trips; reads `tests/full_score.xml`)
+│   ├── test-print.ts                — the A4 PDF: line boxes, page layout for one part and the full score, the file's bytes
+│   ├── test-tempo.ts                — tempo changes: MusicXML / MIDI / ABC, Route B `♩=N`, the label, `buildTempoMap` / `secondsAt`, full-score text edits
 │   └── test-roundtrip-property.ts   — property test: 2000 seeded random scores through serializeToText → parseFromText keep measure count, bar lengths, expandRepeats order, playback events, markings and text (`ROUNDTRIP_SCORES=200000` for a deep check; a failure prints its replay seed)
 ├── scripts/screenshots.mjs          — README screenshot capture (Playwright, dev server on :7790)
 ├── worker/                          — Optional Cloudflare Worker (OCR proxy)
@@ -72,7 +74,7 @@ Music-Score-Converter/
 │   │   ├── OcrSettings.tsx          — BYOK provider / model / key modal
 │   │   ├── PdfPagePicker.tsx        — PDF thumbnail grid (page → ImageCropper)
 │   │   ├── ImageCropper.tsx         — box-select crop modal (PDF page / image → cropped PNG)
-│   │   ├── PlaybackBar.tsx          — transport strip (play/pause/stop, seek, speed)
+│   │   ├── PlaybackBar.tsx          — transport strip (play/pause/stop, seek, speed with the BPM of the moment)
 │   │   ├── MeasuresPerLineSelect.tsx — 每行小节数 sidebar select (saves to localStorage)
 │   │   └── …Sidebar / Toolbar / TransposeSelect / ExportButtons / PartSelector / ScoreOutput / FileUpload
 │   ├── hooks/
@@ -102,8 +104,10 @@ Music-Score-Converter/
 │   │   ├── playback.ts              — pure scheduler: expandRepeats, buildPlaybackEvents, buildFullPlayback, nearestNoteStart, per-row highlight timelines (beats, unit-tested)
 │   │   ├── tonePlayer.ts            — lazy Tone.js audio layer (only file importing tone); multi-row gain scaling, dynamic polyphony [64, 256], limiter + soft ceiling for full score, direct path for single part
 │   │   ├── abcParser.ts             — ABC notation parser
-│   │   ├── exportPages.ts           — pure full-score pagination (`pageBreaks`, `pageFrame`, `pageLabel`, `sanitizeExportName`, `sliceSvgMarkup`)
-│   │   ├── downloader.ts            — PNG/JPEG single-image export (`downloadAsImage`) + multi-page full-score `.zip` export (`downloadFullScore`, `assemblePagesZip`, lazy JSZip)
+│   │   ├── exportPages.ts           — pure pagination for the `.zip` and the PDF (`pageBreaks`, `pageFrame`, `pageLabel`, `sanitizeExportName`, `sliceSvgMarkup`)
+│   │   ├── printLayout.ts           — A4 layout for the PDF: `printPart` / `printFull` (pure, lazy-loaded)
+│   │   ├── pdfWriter.ts             — `buildPdf`: JPEG pages → one A4 PDF file, written by hand (no library)
+│   │   ├── downloader.ts            — PNG/JPEG single-image export (`downloadAsImage`) + multi-page full-score `.zip` export (`downloadFullScore`, `assemblePagesZip`, lazy JSZip) + the A4 PDF (`downloadPdf`)
 │   │   ├── utils.ts
 │   │   └── vision/                  — Provider-agnostic OCR
 │   │       ├── index.ts             — Adapter factory + localStorage persistence
@@ -157,6 +161,7 @@ measure._wedge: 'cresc' | 'dim' | null
 measure._volta: number | undefined    // 跳房子 ending number; Route B `{N}`
 measure._timeSig: string | undefined  // temp time signature from this measure on, e.g. '3/4'; Route B `@N/M`
 measure._key: string | undefined      // mid-piece key change: degrees from this measure on are relative to this key, e.g. 'D'. Route B: `1=D` at the start of a measure
+measure._tempo: number | undefined    // tempo change: quarter notes a minute from this measure on; Route B `♩=96` (or `q=96`)
 measure._lineBreak: true | undefined   // first bar of a new line (a blank line in Route B); on a MultiRestBlock too; never on measure 0
 measure._doubleBar: true | undefined    // ends with a thin double line (a bare `||` in Route B, MusicXML light-light, ABC ||); on a MultiRestBlock too; never on the last bar
 measure._pickup: boolean | undefined  // 弱起: an incomplete first measure
@@ -165,6 +170,8 @@ measure._pickup: boolean | undefined  // 弱起: an incomplete first measure
 `_pickup` contract: only ever on measure 0. Producers: MusicXML (first `<measure>` is `implicit="yes"` or numbered `0`), MIDI (a first one-bar segment shorter than the meter that follows), and ABC / Route B text (first measure shorter than its bar, with more measures after it — read off the lengths, there is no syntax). The renderer draws it but does not count it: numbering starts at 0 and the first measure's number is not printed. `serializeToText` does not write it (the text re-infers it); transposition copies it.
 
 `_key` contract: set only on the measure where the key actually changes (never repeated, never on measure 0 — the header key covers that). Producers: MusicXML `<fifths>`, ABC `K:` (field line or inline `[K:]`), MIDI key-signature events. Consumers: `transposeNoteObjects` (switches source key, shifts the label by the same interval), renderer (bold `1=X` label, +32px fixed width), playback (key resolved per measure), `isCollapsibleRest` (a `_key` rest never merges). Route B writes and reads it as `1=X` at the measure start (`serializeToText` writes it on exactly the `_key` measures, never on the first; `parseFromText` drops a `1=X` equal to the key in force and turns one on the first measure into the opening key), so a text-editor round trip keeps every later degree.
+
+`_tempo` contract: like `_key`, only where the tempo changes, never on measure 0 (the header `tempoStr` covers it). Producers: MusicXML `<metronome>` / `<sound tempo>` of ANY part (marks usually stand in the first one only), ABC `Q:`, MIDI tempo events (changes of 4% or more), Route B `♩=N`. A change inside a bar counts from the next bar. Consumers: renderer (inline `♩=N`, on the top row only in a full score), playback (`buildTempoMap`, trill speed), `isCollapsibleRest`, the full score (`SHARED_MARKS`; changed in one text section = changed in all). Transposition copies it.
 
 Articulations and grace notes are rendered by `src/lib/renderer.ts` (small text/circle/path above the note number) and round-tripped through Route B as `1[>]`, `1[2]`, etc. — see `docs/JIANPU_FORMAT.md`.
 
@@ -185,7 +192,7 @@ Auto-detection can only guess ONE default — the melody — and that guess is w
 - **Multi-page full score (`.zip`)**: `useFileHandler` keeps `renderFullScoreSVG`'s `systems` (`SystemBox[]`) in `scoreStore.fullScoreSystems` beside the SVG on screen so export matches the live width, theme, bars per line, ticked parts and transposition. `pageBreaks(systems, width, headerBottom)` (`src/lib/exportPages.ts`) splits whole systems into slices that fill an A4 sheet with 12 mm margins (`pageFrame`), page 0 starting at `y = 0` (title block), cuts placed at system gap midpoints, oversized single systems given their own height, and the last page a full sheet (blank paper below). The page number (`pageLabel`: 「茉莉花　2 / 7」) is drawn on the canvas in the bottom margin; a one-page score has neither margins nor number. `downloadFullScore` delegates 1-page scores to `downloadAsImage`; for 2+ pages it renders each page sequentially (one canvas in memory at a time, each at 2× under the per-page 16M pixel cap via `sliceSvgMarkup`) and packs `<title>_1.<ext>` … into `<title>.zip` via lazy `JSZip` (`sanitizeExportName` strips `/\:*?"<>|`, empty/forbidden-only falls back to `jianpu_score`). A failure on any page returns `false` and downloads nothing.
 - **Export buttons (`ExportButtons.tsx`)**: owns the 「导出中… / 已导出 ✓ / 导出失败 ✗」 labels as React state (writing the button's `textContent` from outside left the label stuck on whatever the timer restored), disables both buttons with `aria-busy` and a polite `role="status"` live region while an export runs so a second export cannot start concurrently and screen readers stay informed.
 - **TXT**: removed (output too messy)
-- **PDF**: removed (Chrome security blocks canvas print from JS — input PDFs go through OCR instead)
+- **PDF (A4, print)**: 「导出 PDF」 lays the score out again for paper (`printLayout.ts`: one part at width 840; a full score at the narrowest width from 1000 to 2000 at which every system fits a page), always black on white, whatever the window and theme are. Lines never split: `renderJianpuLines` gives each line's box, `renderFullScoreSVG` its systems. Every page is a JPEG 2480 px wide (300 dpi) in a PDF that `pdfWriter.ts` writes by hand: pictures, because vector text would need Chinese fonts embedded. It is a file download, so Chrome's block on printing from a script does not apply. One part of several is named `曲名 - 声部`
 
 ## UI / DOM Rules
 - File size guards: 20 MB for source files; 5 MB for direct images (a page or crop we render ourselves is re-encoded under 4.5 MB instead of refused); 20 MB for PDFs
@@ -207,7 +214,7 @@ Auto-detection can only guess ONE default — the melody — and that guess is w
 | Read/write session state through the Zustand store (`src/store/scoreStore.ts`): `useScoreStore((s) => s.foo)`, write via the matching setter | Never use `window.*` globals or module-level mutable state |
 | Bracket modifier check before multi-rest in `parseFromText` | Otherwise grace notes `1[2]` get eaten by the `[N]` multi-rest regex |
 | `stripRestMeasures` was removed (dead code) | Was never called; would break multi-rest bracket collapsing |
-| Never re-add TXT/PDF *export* | TXT output was too messy; PDF export is Chrome-blocked. PDF *input* (via OCR) is fine. |
+| Never re-add TXT export, nor PDF through `window.print` | TXT output was too messy; printing a canvas from a script is Chrome-blocked. The PDF export writes a file instead (Export System) |
 | Never override valid 2/4, 3/4, 6/8 | Past regression bug: a MIDI density heuristic that forced 4/4 overrode the valid signatures of sparse files. Only reject `beats > 12`, an invalid `beatType`, and a 1-beat signature nothing follows (MIDI meter rule in `docs/agents/parsers.md`) |
 | `measureStartX` captured before `_repeatStart` | `_repeatStart` advances `currentX` by 12px |
 | Skip normal barline when `_repeatEnd` is true | Prevents double barline + repeat sign overlap |
@@ -230,7 +237,7 @@ Auto-detection can only guess ONE default — the melody — and that guess is w
 | `normalizeOcrText` runs before the OCR result enters the store | The result box must show exactly what will be parsed; never normalize at render time |
 | Pitch math, `tupletFactor`, `computeOrigIdxMap`, `durationBeats` / `noteBeats`, `isCollapsibleRest`, `classifyDirection`, `parseMeter` / `barBeatsOf`, `parseHeaderLine` / `readKey`, `scoreArcs` / `sameTiePitch`, `isUnpitched`, `ornamentOfText` / `allowedOrnaments`, `familyOf` / `scoreOrder` have exactly ONE copy | Pitch math lives in parser.ts (`pitchToJianpu` / `semitoneToJianpu` / `jianpuToSemitone`) and is used by MusicXML, ABC, MIDI, transposition and playback; editor.ts imports `isCollapsibleRest` from renderer.ts; the direction, meter, header, slur, duration and X readers are the small modules `directions.ts`, `meter.ts`, `textHeader.ts`, `slurs.ts`, `duration.ts`, `types/score.ts`, `ornaments.ts`, each read by import, renderer, editor, playback and OCR alike. A second copy drifts: a copied rest predicate let the `data-m` index space drift between renderer and editor; playback followed "Da Capo al Fine" while the text editor dropped it, so saving a score changed how it played |
 | Every `localStorage` access — including a `typeof localStorage` guard — sits inside `try` | With storage blocked (Chrome "block all cookies", some in-app browsers) the global getter itself throws; prefs are read at store init, so one escaped throw white-screens the app. BYOK config falls back to an in-memory copy for the session |
-| Playback times are in beats; only `tonePlayer` knows seconds/BPM | Lets the speed slider change `Transport.bpm` without re-deriving the music, and keeps the scheduler unit-testable without tempo |
+| Playback times are in beats; only `tonePlayer` knows seconds/BPM | Lets the speed slider change `Transport.bpm` without re-deriving the music, and keeps the scheduler unit-testable without tempo. Tempo changes in the piece are a list in beats beside the events (`buildTempoMap`) |
 | `expandRepeats` must keep the `justJumped` flag | Without it `|:` resets the pass counter on the jump back → infinite loop |
 | Playback accumulates written durations; it never pads a short measure to the bar (single part); full-score playback passes `barBeats` so bars stay aligned across rows | Single-part padding would fill a dropped/misread note with phantom silence — the exact error playback exists to expose. In the full score, `barBeats` aligns bar starts across rows so one short part cannot push the ensemble out of step |
 | **Value** imports inside `src/lib/` must be relative (`./parser`), not `@/lib/parser` | The tsx test runner doesn't resolve Vite's alias for value imports, so `@/lib/*` breaks `npm run test`. Type-only `@/types/score` imports are fine (erased) — but `isUnpitched` is a value, so it is imported as `'../types/score'`. Precedent: `src/lib/vision/index.ts` |
@@ -316,6 +323,7 @@ Scope: optional, one lowercase word naming the area: `app`, `parser`, `renderer`
 - [x] 笛子 ornaments (2026-12): 17 ornaments typed in Route B (`1[tr]`), ticked in the note popup, drawn, and imported from MusicXML; 颤音 / 叠音 / 打音 / 波音 sound in playback, the rest are drawn only — `docs/superpowers/specs/2026-12-23-dizi-ornaments-design.md`
 - [x] Line breaks, double barlines, held notes (2026-12): a blank line in the text starts a new line (`_lineBreak`), a bare `||` is a double line (`_doubleBar`), `-.` `-/` … hold a note for any length and every tie that is not whole beats is drawn as its digit under an arc — `docs/superpowers/specs/2026-12-23-line-breaks-and-held-notes-design.md`
 - [x] Full score (总谱, 2026-12): beat-aligned multi-part score view (吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他 with family brackets), ensemble playback, multi-page A4 `.zip` export, and full-score text editing (`[part]` sections, live aligned preview, bidirectional caret sync, bar-count validation and beat-length notices) — `docs/superpowers/specs/2026-12-24-full-score-design.md`
+- [x] Feedback 2026-12: A4 PDF export for one part and the full score, a button that hides the sidebar, tempo changes inside a piece (`_tempo`, Route B `♩=N`) and a labelled speed control with the BPM: `.scratch/feedback-2026-12/`
 
 ### Pending
 - [ ] Multi-voice rendering (long term — architectural change)
