@@ -1059,13 +1059,12 @@ export function parseFromText(
   let pendingTupletFirst = false
 
   // A closing mark with no notes in front of it ends the measure BEFORE it: `1 2 3 4 | :|`
-  // used to lose the repeat. Right after a `[N]` block (afterRestBlock) the last rest is
-  // split off the block to carry it: `[4] :|` = a block of 3, then a rest that closes the repeat.
-  const closeLast = (close: Close, afterRestBlock: boolean) => {
+  // used to lose the repeat. When that is a `[N]` block the last rest is split off it to carry
+  // the mark: `[4] :|` = a block of 3, then a rest that closes the repeat.
+  const closeLast = (close: Close) => {
     const last = measures[measures.length - 1]
     if (!last) return
     if (Array.isArray(last)) { applyClose(last, close); return }
-    if (!afterRestBlock) return
     const n = last._multiRest
     measures.pop()
     const at = measures.length
@@ -1078,7 +1077,7 @@ export function parseFromText(
     if (last._lineBreak) (measures[at] as MeasureArray)._lineBreak = true
   }
 
-  const flushMeasure = (close?: Close, afterRestBlock = false) => {
+  const flushMeasure = (close?: Close) => {
     // No bar before this barline to take its direction, or the one typed before it
     // (`&fine :|` / `||&segno` at the start): the open bar keeps it for the first notes
     const directions = addDirections(current?._directions, close?.directions)
@@ -1091,7 +1090,6 @@ export function parseFromText(
     // its directions first, then the barline's
     if (close && current && current.length === 0 && current._directions?.length) {
       close = { ...close, directions }
-      afterRestBlock = true
     }
     // `emptyOpenBar`: the bar under construction has no notes yet and this barline closes
     // nothing (no `:|` / direction). Any markings it carries (`|:`, `{1}`, `@3/4`, `&f`, `<`)
@@ -1102,7 +1100,7 @@ export function parseFromText(
       applyClose(current, close)
       measures.push(current)
     } else if (close) {
-      closeLast(close, afterRestBlock)
+      closeLast(close)
     }
     current = emptyOpenBar ?? freshMeasure()
     if (activeWedge) current._wedge = activeWedge
@@ -1340,7 +1338,7 @@ export function parseFromText(
       continue
     }
     if (tok === ':|' || tok.startsWith(':|&')) {
-      flushMeasure({ repeat: true, directions: directionsOfTags(tok.slice(2)) }, prevWasRestBlock)
+      flushMeasure({ repeat: true, directions: directionsOfTags(tok.slice(2)) })
       // With no bar before it there is nothing for a later sign to go back to
       afterEnd = measures.length > 0
       continue
@@ -1353,7 +1351,7 @@ export function parseFromText(
       continue
     }
     if (tok.startsWith('||&')) {
-      flushMeasure({ directions: directionsOfTags(tok.slice(2)) }, prevWasRestBlock)
+      flushMeasure({ directions: directionsOfTags(tok.slice(2)) })
       afterEnd = measures.length > 0
       continue
     }
@@ -1522,7 +1520,7 @@ export function parseFromText(
       const direction = directionOfTag(tok.slice(1))
       if (direction) {
         if (prevWasRestBlock || (followsEnd && END_DIRECTIONS.has(direction))) {
-          closeLast({ directions: [direction] }, true)
+          closeLast({ directions: [direction] })
           afterRest = prevWasRestBlock
         } else {
           if (!current) current = freshMeasure()
@@ -1639,7 +1637,7 @@ export function parseFromText(
 
   if (current && current.length > 0) measures.push(current)
   // A direction tag typed after the last note's barline belongs to the last bar
-  else if (current?._directions?.length) closeLast({ directions: current._directions }, true)
+  else if (current?._directions?.length) closeLast({ directions: current._directions })
 
   // The first bar starts the first line anyway, and the last ends with the final barline
   if (measures[0]) delete (measures[0] as MeasureArray)._lineBreak

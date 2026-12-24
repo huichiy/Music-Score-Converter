@@ -146,7 +146,7 @@ describe('4. markings around [N] survive', () => {
   assertEq('a rest block with no closing mark stays a block', shape(ms('| [4] | 1 2 3 4 :|')), ['[4]', '1234 :|'])
   assertEq('a closing mark on an empty measure goes on the previous measure', shape(ms('| 1 2 3 4 | :|')), ['1234 :|'])
   assertEq('…also a direction', shape(ms('| 1 2 3 4 | ||&dc')), ['1234 &D.C.'])
-  assertEq('…but a bar after a rest block has nothing to close', shape(ms('| [4] | :| 1 |')), ['[4]', '1'])
+  assertEq('…also a rest block behind a plain barline', shape(ms('| [4] | :| 1 |')), ['[3]', '0 :|', '1'])
   assertEq('a plain barline keeps doing nothing', shape(ms('| 1 2 3 4 | | 5 |')), ['1234', '5'])
   for (const t of ['|: [4] | 1 2 3 4 :|', '| {1} [2] :| {2} 1 2 3 4 ||', '| [4] :| 1 2 3 4 |', '| &f [3] | 1 2 3 4 ||&fine']) {
     assertEq(`positions agree with the measure array: ${t}`, positionsAgree(t), true)
@@ -378,7 +378,7 @@ describe('Review: a marking with no notes after it yet waits for its bar', () =>
 
   // What waiting must not change
   assertEq('1 2 3 4 | :| still repeats the bar before it', shape(ms('1 2 3 4 | :|')), ['1234 :|'])
-  assertEq('a plain barline after a rest block has nothing to close', shape(ms('| [4] | :| 1 |')), ['[4]', '1'])
+  assertEq('a :| after a plain barline still repeats the rest block', shape(ms('| [4] | :| 1 |')), ['[3]', '0 :|', '1'])
   assertEq('| | stays a single barline', shape(ms('| 1 2 3 4 | | 5 |')), ['1234', '5'])
   assertEq('a marking does not leak into the bar after the next', shape(ms('| 1 2 3 4 | {1} | 5 6 7 1 | 2 3 4 5 |')), ['1234', '5671 {1}', '2345'])
   for (const t of ['|:\n| 1 2 3 4 :|', '{1} | 1 2 3 4 |', '&f [4] | 1 2 3 4 |', '< [2] | 1 !']) {
@@ -1152,6 +1152,16 @@ describe('several directions on one bar', () => {
   assertEq('transposing keeps both', shape(transposeNoteObjects(typed, 'C', 'G'))[0].split(' &')[1], 'To Coda+D.S.')
   assertEq('the note popup keeps both', shape(withNoteEdited(typed, 0, 0, { degree: 5 }))[0], '5234 &To Coda+D.S.')
   assertEq('a marked rest is not collapsed into [N]', bodyOf(ms('| 0--- ||&segno&fine | 0--- | 1 2 3 4 |')), '| 0--- ||&segno&fine | 0--- | 1 2 3 4 ||')
+})
+
+describe('a repeat end after a [N] block and a plain or double barline (followups-2026-12 06)', () => {
+  const want = shape(ms('| 1111 | [4] :|'))
+  assertEq('[4] :| (the reading to match)', want, ['1111', '[3]', '0 :|'])
+  for (const text of ['| 1111 | [4] | :|', '| 1111 | [4] || :|', '| 1111 | [4]\n|\n:|', '| 1111 | [4] | | :|', '| 1111 | [4] | &f :|']) {
+    assertEq(`${JSON.stringify(text)}: the same`, shape(ms(text)), want)
+  }
+  assertEq('[2] || :| 5: the block is split, the next bar goes on', shape(ms('| [2] || :| 5 |')), ['0', '0 :|', '5'])
+  assertEq('[4] | alone keeps the block', shape(ms('| 1111 | [4] |')), ['1111', '[4]'])
 })
 
 // ============================================================================
