@@ -1,10 +1,10 @@
 # 06: Rare leftovers the last reviews found
 
-All are older than this round and were found on 2026-12-23. Not started.
+All are older than this round and were found on 2026-12-23. All fixed 2026-12-24, on branch `fix/leftovers-2026-12`.
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] A repeat with five or more endings followed by a D.C. loses its last bars: playback stops at 4 × the score's length, and tests pin that limit
 - [x] A `{2}` ending with no `{1}` before it never plays

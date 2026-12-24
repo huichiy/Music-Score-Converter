@@ -1034,9 +1034,11 @@ function drawScore(
   // Where the volta labels printed on the current line lie across
   let voltaLabels: { x1: number; x2: number }[] = []
   // Signs, words and ornaments are kept under the header by their ceiling; this does the same for the
-  // rest of what starts at `x1`, under the header's text on the first line
+  // rest of what starts at `x1`, under the header's text on the first line. In a volta's bar what has to
+  // be cleared is the volta line, which moves with the header: the whole amount is the line's
+  let voltaBar = false
   const clearOfHeader = (x1: number, rise: number) => {
-    if (line === 0 && x1 < headerRight) lack('top', Math.ceil(rise - SIGN_TOP_LOW))
+    if (line === 0 && x1 < headerRight) lack(voltaBar ? 'volta' : 'top', Math.ceil(rise - SIGN_TOP_LOW))
   }
   const clearOfLabels = (arc: DrawnArc) => {
     if (arc.x1 < headerRight) clearOfHeader(arc.x1, heightsOver(arc, arc.x1, headerRight).high)
@@ -1276,6 +1278,7 @@ function drawScore(
     const drawn: Above[] = [] // the boxes of this bar's signs and words
 
     const measureStartX = currentX
+    voltaBar = measureArr._volta !== undefined
     // The highest anything over this bar may reach: a sign, words, ornaments and what is raised over them
     const ceilingAt = (x: number) => measureArr._volta !== undefined || (line === 0 && x < headerRight) ? SIGN_TOP_LOW
       : hairpinAbove ? SIGN_TOP_HAIRPIN : SIGN_TOP

@@ -1123,6 +1123,10 @@ describe('The header stays clear of everything on the first line', () => {
     mainNotes(render([bar(), bar({ _lineBreak: true }), measure([note({ octave: 5 }), note(), note(), note()])], '4/4', 0, 800))[0].y, 100)
   const both = render([measure([note({ octave: 5, articulation: 'fermata' }), note(), note(), note()], { _volta: 1 }), bar()])
   assertEq('a tall stack under a volta: the header gap and what the label needs', voltas(both)[0].y, 60)
+  const high = render([measure([note({ octave: 5, articulation: 'accent' }), note(), note(), note()], { _volta: 1 }), bar()])
+  // The accent reaches 57 up: the notes go 14 down, its top below the volta line at 60
+  assertEq('…and its marks stay under the volta line, which moved with the header',
+    [mainNotes(high)[0].y, voltas(high)[0].y], [118, 60])
 })
 
 describe('A triplet bracket stands above a tie arc under it', () => {
