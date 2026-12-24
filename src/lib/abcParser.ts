@@ -195,13 +195,16 @@ export function parseABC(text: string, filename: string): {
   let pendingGrace = null as GraceNote | null
   // Broken rhythm: A>B stretches A and shrinks B, so B's length waits here
   let brokenFactor = 1
-  // Key / meter changes mid-measure take effect with the next measure; _key and
-  // _timeSig are stamped on the measure the first time its key / meter differs
+  // Key / meter changes mid-measure take effect with the next measure; _key,
+  // _timeSig and _tempo are stamped on the measure the first time theirs differs
   let timeNow = timeStr
   let stampedKey = keyStr
   let stampedTime = timeStr
+  let tempoNow = tempoStr
+  let stampedTempo = tempoStr
   let deferredFifths = null as number | null
   let deferredTime = null as string | null
+  let deferredTempo = null as string | null
 
   const setKey = (f: number) => { keyStr = keyMap[f.toString()]; keySigAcc = keySignatureAccidentals(f) }
 
@@ -209,12 +212,19 @@ export function parseABC(text: string, filename: string): {
     if (cur.length > 0) { measures.push(cur); cur = newMeasure(); measureAcc = {} }
     if (deferredFifths !== null) { setKey(deferredFifths); deferredFifths = null }
     if (deferredTime !== null) { timeNow = deferredTime; deferredTime = null }
+    if (deferredTempo !== null) { tempoNow = deferredTempo; deferredTempo = null }
   }
 
   // What a measure carries from its first note on: a key / meter change and the ending it is in
   const stampStart = () => {
     if (keyStr !== stampedKey) { cur._key = keyStr; stampedKey = keyStr }
     if (timeNow !== stampedTime) { cur._timeSig = timeNow; stampedTime = timeNow }
+    if (tempoNow !== stampedTempo) {
+      // A Q: ahead of the first note is the tempo the tune starts with
+      if (measures.length === 0) tempoStr = tempoNow
+      else cur._tempo = Number(tempoNow)
+      stampedTempo = tempoNow
+    }
     if (voltaNum !== undefined) cur._volta = voltaNum
   }
 
@@ -259,6 +269,11 @@ export function parseABC(text: string, filename: string): {
       if (!/^\d+\/\d+$/.test(t)) return
       if (cur.length > 0) deferredTime = t
       else timeNow = t
+    } else if (tag === 'Q') {
+      const t = abcTempo(val)
+      if (!t) return
+      if (cur.length > 0) deferredTempo = t
+      else tempoNow = t
     }
   }
 

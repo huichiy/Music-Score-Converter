@@ -29,6 +29,8 @@ export default function App() {
   // the sidebar title / 首页 link is the explicit way back. Score state survives the trip.
   const [hasEnteredTool, setHasEnteredTool] = useState(false)
   const [dragOver, setDragOver] = useState(false)
+  // Only while a score is shown: the button that brings the sidebar back is in the score's toolbar
+  const [sidebarHidden, setSidebarHidden] = useState(false)
 
   const store = useScoreStore()
   const {
@@ -188,6 +190,7 @@ export default function App() {
     cancelLoads()
     store.reset()
     setSvgHtml('')
+    setSidebarHidden(false)
   }, [store, cancelLoads])
 
   // ── Edit Mode A: note click ───────────────────────────────────
@@ -313,6 +316,7 @@ export default function App() {
           isDark={store.isDark}
           onThemeToggle={handleThemeToggle}
           onBackToLanding={handleBackToLanding}
+          hidden={sidebarHidden && isConverted}
         />
       )}
 
@@ -395,6 +399,8 @@ export default function App() {
               onEditModeA={handleEditModeAToggle}
               onEditModeB={handleEditModeB}
               onReset={handleReset}
+              sidebarHidden={sidebarHidden}
+              onToggleSidebar={() => setSidebarHidden((h) => !h)}
             />
             <PlaybackBar playback={playback} />
             <div className="flex-1 overflow-y-auto">

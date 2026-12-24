@@ -17,6 +17,7 @@ import {
   ornamentsByNote,
   planLines,
   roomsOf,
+  tempoWidthOf,
   timeSigWidthOf,
   wholeRestSymbols,
 } from './renderer'
@@ -134,11 +135,12 @@ export function planGrid(
     const nextRepeatTakes = i < barCount - 1
       && rows.some((r) => !!r[i + 1]?._repeatStart)
       && !rows.some((r) => !!r[i + 1]?._key)
-      && !rows.some((r) => !!r[i + 1]?._timeSig)
+      && !rows.some((r) => !!r[i + 1]?._timeSig || !!r[i + 1]?._tempo)
     const doubleW = hasDouble && !nextRepeatTakes ? DOUBLE_BAR_GAP : 0
     const atEnd = hasDouble && nextRepeatTakes ? DOUBLE_BAR_GAP : 0
     const lead = (hasKey ? KEY_SIG_WIDTH : 0)
       + timeSigWidthOf(timeSig)
+      + tempoWidthOf(rows.find((r) => r[i]?._tempo)?.[i]._tempo)
       + (hasRepeatStart ? RENDER_CONFIG.repeatSignWidth : 0)
 
     const allSegs: Segment[] = []

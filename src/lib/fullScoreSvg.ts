@@ -193,6 +193,7 @@ export function renderFullScoreSVG(
   const hasDoubleBar = new Array<boolean>(barCount).fill(false)
   const hasKey = new Array<boolean>(barCount).fill(false)
   const hasTimeSig = new Array<boolean>(barCount).fill(false)
+  const hasTempo = new Array<boolean>(barCount).fill(false)
   for (let i = 0; i < barCount; i++) {
     for (let r = 0; r < score.rows.length; r++) {
       const m = score.rows[r].measures[i]
@@ -202,6 +203,7 @@ export function renderFullScoreSVG(
       if (m._doubleBar) hasDoubleBar[i] = true
       if (m._key) hasKey[i] = true
       if (m._timeSig) hasTimeSig[i] = true
+      if (m._tempo) hasTempo[i] = true
     }
   }
 
@@ -313,6 +315,7 @@ export function renderFullScoreSVG(
           && hasRepeatStart[i + 1]
           && !hasKey[i + 1]
           && !hasTimeSig[i + 1]
+          && !hasTempo[i + 1]
         const drawSecondThin = hasDouble && !nextRepeatTakes
         for (const g of groups) {
           const y1 = ys[g.start] - BARLINE_UP

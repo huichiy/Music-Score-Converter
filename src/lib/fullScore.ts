@@ -117,7 +117,7 @@ export interface FullScore {
 const MAX_BLOCK_BARS = 999
 
 // Marks every row carries the same (decided over all rows), written back by `mergeMarks`
-const SHARED_MARKS = ['_repeatStart', '_repeatEnd', '_volta', '_timeSig', '_doubleBar', '_lineBreak', '_pickup', '_directions']
+const SHARED_MARKS = ['_repeatStart', '_repeatEnd', '_volta', '_timeSig', '_tempo', '_doubleBar', '_lineBreak', '_pickup', '_directions']
 const FLAG_MARKS = ['_repeatStart', '_repeatEnd', '_doubleBar', '_lineBreak', '_pickup'] as const
 
 type Marks = Record<string, unknown>
@@ -178,7 +178,7 @@ function writtenBeats(bar: MeasureArray): number | null {
 
 /**
  * Writes the marks of the whole piece onto every row's bar `i`: flags are set when any row has them,
- * `_volta` / `_timeSig` come from the topmost row that has one. The `_directions` that steer the piece
+ * `_volta` / `_timeSig` / `_tempo` come from the topmost row that has one. The `_directions` that steer the piece
  * (Fine, D.C., Segno …) are gathered on the first row, one of each kind in the topmost row's spelling.
  * Free text ("pizz.") speaks to the player of its row and stays there, unless every row that plays in
  * this bar has it ("rit."): then the first row's is enough.
@@ -197,6 +197,8 @@ function mergeMarks(rows: MeasureArray[][], i: number): void {
   if (volta) shared._volta = volta._volta
   const timeSig = own.find((m) => m._timeSig)
   if (timeSig) shared._timeSig = timeSig._timeSig
+  const tempo = own.find((m) => m._tempo)
+  if (tempo) shared._tempo = tempo._tempo
 
   const textsOf = (m: Marks) => (m._directions as string[] | undefined) ?? []
   const playing = own.filter((_, r) => !isWholeRestMeasure(bars[r]))

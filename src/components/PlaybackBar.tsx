@@ -1,23 +1,26 @@
 import type { usePlayback } from '@/hooks/usePlayback'
+import { secondsAt, tempoAt } from '@/lib/playback'
+import SpeedControl from './SpeedControl'
 
 interface PlaybackBarProps {
   playback: ReturnType<typeof usePlayback>
 }
 
-function fmt(beats: number, effectiveBpm: number): string {
-  const sec = Math.max(0, Math.floor((beats / effectiveBpm) * 60))
+function fmt(seconds: number): string {
+  const sec = Math.max(0, Math.floor(seconds))
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
 }
 
 export default function PlaybackBar({ playback }: PlaybackBarProps) {
-  const { status, canPlay, error, play, pause, stop, positionBeats, totalBeats, seekBeat, bpm, rate, setRate } = playback
+  const { status, canPlay, error, play, pause, stop, positionBeats, totalBeats, seekBeat, tempos, rate, setRate } = playback
   const isPlaying = status === 'playing'
-  // Wall-clock at the current speed: the score's own tempo scaled by the slider
-  const bpmForClock = bpm * rate
+  // Wall-clock at the current speed: the score's own tempos scaled by the slider
+  const clock = (beats: number) => fmt(secondsAt(tempos, beats, rate))
+  const written = tempoAt(tempos, positionBeats)
 
   return (
     <div
-      className="flex items-center gap-3 px-4 py-2"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2"
       style={{ borderBottom: '1px solid var(--color-border)', background: 'var(--color-surface-2)' }}
     >
       <button
@@ -65,25 +68,10 @@ export default function PlaybackBar({ playback }: PlaybackBarProps) {
         className="text-xs font-mono shrink-0 playback-clock"
         style={{ color: 'var(--color-muted)' }}
       >
-        {fmt(positionBeats, bpmForClock)} / {fmt(totalBeats, bpmForClock)}
+        {clock(positionBeats)} / {clock(totalBeats)}
       </span>
 
-      <div className="flex items-center gap-1.5 shrink-0 playback-speed">
-        <span className="text-xs font-mono" style={{ color: 'var(--color-muted)' }}>
-          {rate.toFixed(1)}×
-        </span>
-        <input
-          type="range"
-          min={0.5}
-          max={1.5}
-          step={0.1}
-          value={rate}
-          onChange={(e) => setRate(parseFloat(e.target.value))}
-          disabled={!canPlay}
-          title="播放速度"
-          style={{ accentColor: 'var(--color-accent)', cursor: 'pointer' }}
-        />
-      </div>
+      <SpeedControl written={written} rate={rate} setRate={setRate} disabled={!canPlay} />
 
       {error && <span className="text-xs shrink-0" style={{ color: 'var(--color-accent)' }}>{error}</span>}
     </div>

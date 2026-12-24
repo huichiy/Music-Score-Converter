@@ -48,6 +48,7 @@ export interface MeasureArray extends Array<NoteObject> {
   _volta?: number
   _timeSig?: string
   _key?: string          // mid-piece key change: degrees from this measure on are relative to this key, e.g. 'D'
+  _tempo?: number        // tempo change: quarter notes a minute from this measure on; only where it changes, never on the first bar (the header has that one)
   _pickup?: boolean      // 弱起: an incomplete first measure, drawn but not counted in the measure numbers
   _lineBreak?: true      // this bar is the first of a new line (a blank line in the text editor); never on the first bar
   _doubleBar?: true      // this bar ends with a thin double line (a bare `||`); ignored on the last bar and beside `_repeatEnd`

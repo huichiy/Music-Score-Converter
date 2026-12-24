@@ -63,14 +63,25 @@
   }
 }
 
-/* Playback bar — mobile-first: on narrow screens drop the clock and shrink the
-   speed slider so the buttons and progress bar stay usable. */
+/* Tailwind's `flex` would win over the attribute */
+.app-sidebar[hidden] { display: none; }
+
+/* Playback bar — mobile-first: on a phone the speed has a row of its own and the clock goes. */
 .playback-clock { display: none; }
-.playback-speed input[type="range"] { width: 48px; }
+.playback-speed { flex: 1 0 100%; }
+.playback-speed input[type="range"] { flex: 1; min-width: 60px; }
+/* 16px on a phone: iOS zooms the page into a smaller field */
+.playback-bpm {
+  width: 46px; height: 26px; font-size: 16px;
+  background: var(--color-surface); color: var(--color-foreground);
+  border: 1px solid var(--color-border);
+}
 
 @media (min-width: 640px) {
   .playback-clock { display: inline; }
-  .playback-speed input[type="range"] { width: 76px; }
+  .playback-speed { flex: none; }
+  .playback-speed input[type="range"] { flex: none; width: 90px; }
+  .playback-bpm { width: 42px; font-size: 13px; }
 }
 
 /* Landing page — mobile-first: the base rules are the phone layout, and

@@ -246,7 +246,7 @@ export function parseXmlPart(xmlDoc: Document, partIdx: number, fileName: string
 
   // keyStr is the fallback for a part with no <key> of its own: its degrees must count
   // from the key the header shows, not from C
-  const measures = parseXMLToNoteObjects(partDoc, keyStr)
+  const measures = parseXMLToNoteObjects(partDoc, keyStr, xmlDoc)
   if (measures.length === 0) throw new ScoreFileError(EMPTY_PART)
 
   const transposeSemis = transposeSemisOf(partsList[partIdx])

@@ -10,11 +10,11 @@
 // Tone 15.x exposes both the deprecated `Tone.Transport` singleton and the
 // current `Tone.getTransport()` accessor (checked via node_modules/tone/build/esm/index.d.ts) — we use getTransport() as recommended.
 
-import type { PlaybackEvent } from './playback'
-import { totalBeatsOf } from './playback'
+import type { PlaybackEvent, TempoChange } from './playback'
+import { secondsAt, tempoAt, totalBeatsOf } from './playback'
 
 export interface Player {
-  load(events: PlaybackEvent[], bpm: number, rowCount?: number): Promise<void>
+  load(events: PlaybackEvent[], tempos: TempoChange[], rowCount?: number): Promise<void>
   play(): void
   pause(): void
   /** Stop and rewind. `letRing` keeps the sounding notes' own release tail
@@ -40,7 +40,8 @@ const X_HIT_NOTE = 'G3'
 const MIN_POLYPHONY = 64
 const MAX_POLYPHONY = 256
 const MAX_ROW_DROP_DB = -14
-const POLYPHONY_WINDOW_BEATS = 1.5
+// A note's release (half a second) in beats, at the fastest one can choose
+const POLYPHONY_WINDOW_BEATS = 2
 const LIMITER_THRESHOLD_DB = -1
 
 /**
@@ -151,7 +152,7 @@ export async function createPlayer(): Promise<Player> {
   xHit.volume.value = MELODY_DB - X_HIT_STEP_DB
 
   let total = 0
-  let baseBpm = 90
+  let tempoMap: TempoChange[] = [{ beat: 0, bpm: 90 }]
   let rate = 1
   // MembraneSynth is monophonic and throws if triggered twice at the exact same audio time
   // (e.g. two percussion rows hitting on the same beat in a full score).
@@ -166,15 +167,18 @@ export async function createPlayer(): Promise<Player> {
   // there in a trill) or the first note many times over.
   const halt = () => { if (transport.state !== 'stopped') transport.stop() }
 
+  // The speed of the place the transport is at. A change further on is scheduled in `load`
+  const setTempoAt = (beat: number) => { transport.bpm.value = tempoAt(tempoMap, beat) * rate }
+
   return {
-    async load(events, bpm, rowCount) {
+    async load(events, tempos, rowCount) {
       halt()
       transport.cancel()
       transport.ticks = 0
       // Same lag as a seek: until the rewind is audible the old position shows
       seekHold = { beat: 0, until: Tone.now() + 0.05 }
-      baseBpm = bpm
-      transport.bpm.value = bpm * rate
+      tempoMap = tempos
+      setTempoAt(0)
       total = totalBeatsOf(events)
 
       const rows = inferRowCount(events, rowCount)
@@ -197,6 +201,10 @@ export async function createPlayer(): Promise<Player> {
       synth.maxPolyphony = polyphonyFor(events, rows)
 
       const ppq = transport.PPQ
+      // Before the notes, so that one on the same tick is already played at the new speed
+      for (const { beat, bpm } of tempos.slice(1)) {
+        transport.schedule((time) => { transport.bpm.setValueAtTime(bpm * rate, time) }, `${Math.round(beat * ppq)}i`)
+      }
       const scheduledXTicks = new Set<number>()
       for (const ev of events) {
         // Times MUST stay in ticks ("<n>i" is Tone's tick notation). Converting
@@ -205,6 +213,10 @@ export async function createPlayer(): Promise<Player> {
         const ticks = Math.round(ev.startBeat * ppq)
         const startTicks = `${ticks}i`
         const durTicks = `${Math.max(1, Math.round(ev.durBeats * ppq))}i`
+        // Tone turns ticks into seconds at the speed of the moment: a note held over a tempo change
+        // needs the seconds of each part of it
+        const end = ev.startBeat + ev.durBeats
+        const crosses = tempos.some((t) => t.beat > ev.startBeat + 1e-6 && t.beat < end - 1e-6)
         const midi = ev.midi
         if (midi === null) {
           if (scheduledXTicks.has(ticks)) continue
@@ -219,7 +231,7 @@ export async function createPlayer(): Promise<Player> {
           }
           synth.triggerAttackRelease(
             Tone.Frequency(midi, 'midi').toFrequency(),
-            durTicks,
+            crosses ? secondsAt(tempos, end, rate) - secondsAt(tempos, ev.startBeat, rate) : durTicks,
             time,
           )
         }, startTicks)
@@ -233,6 +245,7 @@ export async function createPlayer(): Promise<Player> {
     stop(letRing = false) {
       halt()
       transport.ticks = 0
+      setTempoAt(0)
       seekHold = null
       // Every note already carries its own scheduled release, so at the natural
       // end releaseAll() would only cut the last one short.
@@ -241,12 +254,13 @@ export async function createPlayer(): Promise<Player> {
     seekBeat(beat) {
       const ticks = Math.max(0, Math.round(beat * transport.PPQ))
       transport.ticks = ticks
+      setTempoAt(ticks / transport.PPQ)
       // +50 ms covers the tick-boundary delay Tone adds while the transport runs
       seekHold = { beat: ticks / transport.PPQ, until: Tone.now() + 0.05 }
     },
     setRate(next) {
       rate = next
-      transport.bpm.value = baseBpm * next
+      setTempoAt(transport.ticks / transport.PPQ)
     },
     positionBeats() {
       // transport.ticks reads at Tone.now() = currentTime + lookAhead, so it

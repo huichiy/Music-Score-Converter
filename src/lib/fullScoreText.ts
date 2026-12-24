@@ -12,7 +12,7 @@ import { blockLengthOf, isWholeRestMeasure } from './renderer'
 import { noteBeats } from './duration'
 import { barBeatsOf } from './meter'
 import { KEY_CHANGE_SRC, cleanTitle, parseHeaderLine, readKey } from './textHeader'
-import type { Measure, MeasureArray } from '@/types/score'
+import type { Measure, MeasureArray, NoteObject } from '@/types/score'
 
 export interface TextSection {
   name: string
@@ -39,6 +39,8 @@ export interface ParsedFullScoreDetail {
   keyStr: string
   sectionStart: number[]
   sections: ParsedSectionDetail[]
+  /** Bars whose tempo was changed in some section (bar → its new tempo); `parts` have them all */
+  tempoChanges: Map<number, number | undefined>
 }
 
 export interface FullScoreNotePos {
@@ -124,6 +126,70 @@ export function sectionNames(rows: { index: number; name: string }[]): TextSecti
   }
   return out
 }
+
+// ── Tempo changes ────────────────────────────────────────────
+
+/** `♩=N` of every sounded bar, a `[N]` block counted as N bars */
+function temposByBar(measures: Measure[]): (number | undefined)[] {
+  return measures.flatMap((m) => (Array.isArray(m) ? [(m as MeasureArray)._tempo] : new Array<undefined>(blockLengthOf(m)).fill(undefined)))
+}
+
+/**
+ * The tempo belongs to the whole piece, but every section writes it: what was changed in one section,
+ * deleted included, is meant for all of them. Bar index → the new tempo; the topmost section wins.
+ */
+function changedTempos(before: Measure[][], after: Measure[][]): Map<number, number | undefined> {
+  const changed = new Map<number, number | undefined>()
+  after.forEach((measures, i) => {
+    const old = temposByBar(before[i])
+    temposByBar(measures).forEach((bpm, bar) => {
+      if (bpm !== old[bar] && !changed.has(bar)) changed.set(bar, bpm)
+    })
+  })
+  return changed
+}
+
+/** The measures with those tempos; a `[N]` block is split where one starts inside it */
+function withTempos(measures: Measure[], tempos: Map<number, number | undefined>): Measure[] {
+  if (tempos.size === 0) return measures
+  const out: Measure[] = []
+  let bar = 0
+  for (const m of measures) {
+    if (Array.isArray(m)) {
+      if (tempos.has(bar) && tempos.get(bar) !== (m as MeasureArray)._tempo) {
+        const copy = Object.assign([...m] as MeasureArray, m)
+        const bpm = tempos.get(bar)
+        if (bpm) copy._tempo = bpm
+        else delete copy._tempo
+        out.push(copy)
+      } else out.push(m)
+      bar++
+      continue
+    }
+    const length = blockLengthOf(m)
+    const { _lineBreak, _doubleBar } = m as { _lineBreak?: true; _doubleBar?: true }
+    const cuts = Array.from({ length }, (_, k) => k).filter((k) => tempos.get(bar + k))
+    if (cuts.length === 0) out.push(m)
+    else {
+      const pieces: Measure[] = []
+      let from = 0
+      for (const k of [...cuts, length]) {
+        if (k > from) pieces.push({ _multiRest: k - from } as Measure)
+        if (k < length) pieces.push(Object.assign([restBar()] as unknown as MeasureArray, { _tempo: tempos.get(bar + k) }))
+        from = k + 1
+      }
+      if (_lineBreak) (pieces[0] as { _lineBreak?: true })._lineBreak = true
+      if (_doubleBar) (pieces[pieces.length - 1] as { _doubleBar?: true })._doubleBar = true
+      out.push(...pieces)
+    }
+    bar += length
+  }
+  return out
+}
+
+const restBar = (): NoteObject => (
+  { degree: 0, octave: 0, type: 'whole', dot: false, tie: false, rest: true, accidental: '', slurStart: false, slurStop: false }
+)
 
 // ── Serialization ────────────────────────────────────────────
 
@@ -355,6 +421,9 @@ export function parseFullScoreDetailed(text: string, parts: FullPart[]): ParsedF
     throw new Error('第一个声部标题之前只能写描述头（Title / Key / Time / Tempo）')
   }
 
+  // `♩=N` on a section's first bar is the tempo of the whole piece, as `Tempo:` in the header
+  let tempo = doc.tempoStr
+
   // Match raw sections to expected sections, refusing unknown or repeated ones
   const foundByOrderIdx = new Map<number, RawSection>()
   for (const raw of doc.rawSections) {
@@ -385,6 +454,7 @@ export function parseFullScoreDetailed(text: string, parts: FullPart[]): ParsedF
 
     const { sectionKey, bodyOffset, bodyText } = extractSectionBody(text, doc.lines, raw, doc.keyStr)
     const parsed = parseFromText(bodyText, sectionKey, doc.timeStr, doc.tempoStr, doc.titleStr)
+    if (tempo === doc.tempoStr) tempo = parsed.tempoStr
     const count = soundedBarCount(parsed.measures)
     if (count === 0) {
       throw new Error(`[${secName}] 没有可以渲染的小节`)
@@ -451,6 +521,12 @@ export function parseFullScoreDetailed(text: string, parts: FullPart[]): ParsedF
     }
   }
 
+  const tempoChanges = changedTempos(ordered.map((p) => p.part.measures), parsedParts.map((p) => p.part.measures))
+  for (const { part } of parsedParts) {
+    part.tempoStr = tempo
+    part.measures = withTempos(part.measures, tempoChanges) as MeasureArray[]
+  }
+
   // Bar-length mismatch notices (do not stop saving; capped at first 3 + 还有 N 处)
   const allNotices: string[] = []
   if (parsedSections.length > 1) {
@@ -495,11 +571,12 @@ export function parseFullScoreDetailed(text: string, parts: FullPart[]): ParsedF
     parts: parsedParts,
     notices,
     title: doc.titleStr,
-    tempo: doc.tempoStr,
+    tempo,
     timeStr: doc.timeStr,
     keyStr: doc.keyStr,
     sectionStart,
     sections: parsedSections,
+    tempoChanges,
   }
 }
 
@@ -597,6 +674,9 @@ export function applyFullScoreTextEdit(
   const timeChanged = parsedNew.timeStr !== initDoc.timeStr
 
   const changedEdits: Record<number, ParsedPart> = {}
+  const { tempoChanges } = parsedNew
+  // Counted like the text: a part one empty bar short at the start has it put back
+  const levelled = tempoChanges.size > 0 ? levelBars(orderedBase) : orderedBase
   const shownKeyOf = (i: number) => movedKey(orderedShown[i].part.keyStr, orderedShown[i].part.transposeSemis ?? 0)
   const initialSection = (i: number) => {
     const raw = initSectionByName.get(expected[i].name)
@@ -621,9 +701,10 @@ export function applyFullScoreTextEdit(
     const musicChanged = bodyChanged || keyChanged || timeChanged || manualKeyChange
 
     if (!musicChanged) {
-      if (titleChanged || tempoChanged) {
+      if (titleChanged || tempoChanged || tempoChanges.size > 0) {
         changedEdits[orig.index] = {
           ...orig.part,
+          measures: withTempos(levelled[i].part.measures, tempoChanges) as MeasureArray[],
           titleStr: parsedNew.title || orig.part.titleStr,
           tempoStr: parsedNew.tempo,
         }
@@ -632,7 +713,7 @@ export function applyFullScoreTextEdit(
     }
 
     const savedInShownKey: ParsedPart = {
-      measures: secNew.measures as MeasureArray[],
+      measures: withTempos(secNew.measures, tempoChanges) as MeasureArray[],
       keyStr: keyChanged ? secNew.sectionKey : shownConcertKey,
       timeStr: parsedNew.timeStr,
       titleStr: parsedNew.title || orig.part.titleStr,
@@ -672,7 +753,7 @@ export function applyFullScoreTextEdit(
 
 // ── Caret ↔ Preview Mapping (by sounded bar, matching data-p) ─
 
-const SIGN_BEFORE_BLOCK = /^(?:&[a-zA-Z]*|@\d+\/\d+|~\d+(?::\d+)?|1\s*=\s*[b♭#♯]?[A-G][b♭#♯]?|\{\d+\}|[()<>!])$/
+const SIGN_BEFORE_BLOCK = /^(?:&[a-zA-Z]*|@\d+\/\d+|~\d+(?::\d+)?|1\s*=\s*[b♭#♯]?[A-G][b♭#♯]?|[♩qQ]\s*[=＝]\s*\d+(?:\.\d+)?|\{\d+\}|[()<>!])$/
 
 /** Find `[N]` multi-rest tokens in a section body (excluding note-attached grace brackets `1[2]`). */
 function findRestBlockSpans(bodyText: string, bodyOffset: number): { start: number; end: number; bars: number }[] {

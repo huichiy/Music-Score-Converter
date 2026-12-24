@@ -6,16 +6,18 @@
 //   buildPlaybackEvents() linear order → timed note events (times in BEATS)
 //
 // Times are in beats (quarter note = 1) so tempo lives entirely in the player:
-// the speed slider just changes Transport.bpm, no re-deriving of music.
+// the speed slider just changes Transport.bpm, no re-deriving of music. Tempo changes
+// inside the piece are a list beside the events (`buildTempoMap`).
 
 import type { Measure, MeasureArray, MultiRestBlock, NoteObject, Ornament } from '@/types/score'
 import type { FullScore } from './fullScore'
 import { isUnpitched } from '../types/score'
 import { noteToMidi } from './parser'
-import { durationBeats, tupletFactor } from './duration'
+import { noteBeats } from './duration'
 import { computeOrigIdxMap } from './editor'
 import { classifyDirection } from './directions'
 import { barBeatsOf } from './meter'
+import { isWholeRestMeasure } from './renderer'
 
 /** One measure occurrence in performance order; `measureIdx` indexes the ORIGINAL array. */
 export interface ExpandedEntry { measureIdx: number }
@@ -198,6 +200,74 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
   return out
 }
 
+/** For every bar, what holds there: `pick` reads a change off a bar, which lasts until the next one, in SCORE order */
+function inForce<T>(measures: Measure[], start: T, pick: (m: MeasureArray) => T | undefined): T[] {
+  let run = start
+  return measures.map((m) => (run = (Array.isArray(m) ? pick(m as MeasureArray) : undefined) ?? run))
+}
+
+const barLengths = (measures: Measure[], timeStr: string) =>
+  inForce(measures, barBeatsOf(timeStr), (m) => (m._timeSig ? barBeatsOf(m._timeSig) : undefined))
+
+/**
+ * The beat each entry of `expanded` starts at, and one more: the end. Written lengths only (a short bar
+ * is not padded; a lone whole rest is one bar of the meter), or `barBeats` when given (full score).
+ */
+function entryStarts(expanded: ExpandedEntry[], measures: Measure[], timeStr: string, barBeats?: number[]): number[] {
+  const barLen = barLengths(measures, timeStr)
+  const starts = [0]
+  let beat = 0
+  for (const { measureIdx } of expanded) {
+    const m = measures[measureIdx]
+    if (barBeats) beat += barBeats[measureIdx] ?? barLen[measureIdx]
+    else if (!Array.isArray(m)) beat += ((m as MultiRestBlock)._multiRest || 0) * barLen[measureIdx]
+    else if (isWholeRestMeasure(m)) beat += barLen[measureIdx]
+    else for (const note of m) beat += noteBeats(note)
+    starts.push(beat)
+  }
+  return starts
+}
+
+/** From `beat` (of the performance) on, `bpm` quarter notes a minute */
+export interface TempoChange { beat: number; bpm: number }
+
+/**
+ * The tempos of a performance, the first at beat 0. A bar has the tempo in force there in SCORE order,
+ * so a repeat or a D.C. goes back to the tempo written at the place it returns to.
+ */
+export function buildTempoMap(
+  expanded: ExpandedEntry[], measures: Measure[], timeStr: string, tempo: number, barBeats?: number[],
+): TempoChange[] {
+  const tempoOf = inForce(measures, tempo, (m) => m._tempo)
+  const starts = entryStarts(expanded, measures, timeStr, barBeats)
+  const out: TempoChange[] = [{ beat: 0, bpm: tempo }]
+  expanded.forEach(({ measureIdx }, k) => {
+    const bpm = tempoOf[measureIdx]
+    if (bpm === out[out.length - 1].bpm) return
+    // Bars with no length at all leave only the last one's
+    if (out[out.length - 1].beat === starts[k]) out.pop()
+    out.push({ beat: starts[k], bpm })
+  })
+  return out
+}
+
+/** The tempo at `beat`; a change counts from its own beat on */
+export function tempoAt(tempos: TempoChange[], beat: number): number {
+  let bpm = tempos[0].bpm
+  for (const t of tempos) if (t.beat <= beat + 1e-3) bpm = t.bpm
+  return bpm
+}
+
+/** Seconds from the start of the piece to `beat`, at `rate` times the written speed */
+export function secondsAt(tempos: TempoChange[], beat: number, rate = 1): number {
+  let seconds = 0
+  tempos.forEach(({ beat: from, bpm }, i) => {
+    const to = Math.min(beat, tempos[i + 1]?.beat ?? Infinity)
+    if (to > from) seconds += ((to - from) / (bpm * rate)) * 60
+  })
+  return seconds
+}
+
 /** A single sounding note: when it starts, how long it lasts, and where it lives on screen. */
 export interface PlaybackEvent {
   startBeat: number    // beats from the start of playback
@@ -250,13 +320,13 @@ function neighbourOf(note: NoteObject, step: 1 | -1, key: string): number {
 }
 
 /** A struck note whose ornament is heard */
-interface Sounded { ornament: Ornament; upper: number; lower: number }
+interface Sounded { ornament: Ornament; upper: number; lower: number; trill: number }
 
 /**
  * The notes `main`, at its full length (ties included), is played as. Their lengths add up to
  * its own, so nothing moves. Too short for the ornament: `main` alone, plain.
  */
-function ornamentNotes(main: PlaybackEvent, { ornament, upper, lower }: Sounded, trill: number): PlaybackEvent[] {
+function ornamentNotes(main: PlaybackEvent, { ornament, upper, lower, trill }: Sounded): PlaybackEvent[] {
   const slotsOf = (len: number) => Math.floor(main.durBeats / len + 1e-6)
   const least = ornament === 'trill' ? 4 : ornament === 'mordent' ? 3 : 2
   // A trill too short for the tempo's length (an eighth at 120) goes in 32nds, or it would be silent
@@ -289,10 +359,10 @@ function ornamentNotes(main: PlaybackEvent, { ornament, upper, lower }: Sounded,
  * two copies of that mapping drift (see CLAUDE.md).
  *
  * `keyStr` / `timeStr` are the score's INITIAL key and meter. A mid-piece key
- * change (`_key`) or temp time signature (`_timeSig`) takes effect from its
+ * change (`_key`), temp time signature (`_timeSig`) or tempo (`_tempo`) takes effect from its
  * measure on, but is resolved here in SCORE order and looked up by each
  * entry's measure index: a repeat or D.C. jump back to an earlier measure must
- * use the key and meter in force THERE, not whatever the performance last saw.
+ * use the key, meter and tempo in force THERE, not whatever the performance last saw.
  *
  * `tempo` is the score's written tempo (beats a minute), read only for how fast a
  * trill's notes go; the speed slider scales them with everything else.
@@ -317,7 +387,7 @@ export function buildPlaybackEvents(
 ): PlaybackEvent[] {
   const origIdxMap = computeOrigIdxMap(measures)
   const events: PlaybackEvent[] = []
-  let beat = 0
+  const starts = entryStarts(expanded, measures, timeStr, barBeats)
   // The main note and chord voices last struck: what a tie continuation lengthens.
   // Never the grace note. Silence empties it.
   let held: PlaybackEvent[] = []
@@ -326,32 +396,19 @@ export function buildPlaybackEvents(
   // Main notes to be played with an ornament, once every tie has given them their length
   const ornamented = new Map<PlaybackEvent, Sounded>()
 
-  const keyOf: string[] = []
-  const barBeatsAt: number[] = []
-  let runKey = keyStr
-  let runBar = barBeatsOf(timeStr)
-  measures.forEach((m, idx) => {
-    if (Array.isArray(m)) {
-      const arr = m as MeasureArray
-      if (arr._key) runKey = arr._key
-      if (arr._timeSig) runBar = barBeatsOf(arr._timeSig)
-    }
-    keyOf[idx] = runKey
-    barBeatsAt[idx] = runBar
-  })
+  const keyOf = inForce(measures, keyStr, (m) => m._key)
+  const tempoOf = inForce(measures, tempo, (m) => m._tempo)
 
-  for (const entry of expanded) {
+  for (const [k, entry] of expanded.entries()) {
     const m = measures[entry.measureIdx]
     const key = keyOf[entry.measureIdx]
-    const barLen = barBeats ? (barBeats[entry.measureIdx] ?? barBeatsAt[entry.measureIdx]) : barBeatsAt[entry.measureIdx]
     const shift = octaveShifts?.[entry.measureIdx] ?? 0
-    const entryStart = beat
+    let beat = starts[k]
+    const entryEnd = starts[k + 1]
 
     // Multi-measure rest: silence for N measures at the current meter
     if (!Array.isArray(m)) {
-      const silent = barBeats ? barLen : ((m as MultiRestBlock)._multiRest || 0) * barLen
-      if (silent > 0) held = []
-      beat += silent
+      if (entryEnd > beat) held = []
     } else {
       const arr = m as MeasureArray
       const origIdx = origIdxMap.get(entry.measureIdx) ?? -1
@@ -359,13 +416,12 @@ export function buildPlaybackEvents(
       // A lone whole rest is the notation for a fully silent bar (the renderer
       // draws it as such) — advance one bar rather than a literal whole note.
       // A partially filled measure is NOT padded when barBeats is absent: written durations only.
-      if (arr.length === 1 && arr[0].rest && arr[0].type === 'whole') {
+      if (isWholeRestMeasure(arr)) {
         held = []
-        beat += barLen
       } else {
         for (let j = 0; j < arr.length; j++) {
           const noteObj = arr[j]
-          const dur = durationBeats(noteObj.type, noteObj.dot) * tupletFactor(noteObj.tuplet)
+          const dur = noteBeats(noteObj)
 
           // Rest: silence, but time still moves
           if (noteObj.rest) {
@@ -445,6 +501,7 @@ export function buildPlaybackEvents(
               ornament,
               upper: neighbourOf(noteObj, 1, key) + shift,
               lower: neighbourOf(noteObj, -1, key) + shift,
+              trill: trillBeats(tempoOf[entry.measureIdx]),
             })
           }
 
@@ -453,21 +510,17 @@ export function buildPlaybackEvents(
       }
     }
 
-    if (barBeats) {
-      // A short bar leaves silent beats before the next barline: nothing is held across the gap
-      if (beat < entryStart + barLen - 1e-6) held = []
-      beat = entryStart + barLen
-    }
+    // A short bar of a full score leaves silent beats before the next barline: nothing is held across the gap
+    if (barBeats && Array.isArray(m) && beat < entryEnd - 1e-6) held = []
   }
 
   if (ornamented.size === 0) return events
-  const trill = trillBeats(tempo)
   // Chord notes are left as they are, held through. The sort (stable) puts them back in
   // start order among the ornament's notes, which the follow highlight relies on.
   return events
     .flatMap((ev) => {
       const sounded = ornamented.get(ev)
-      return sounded ? ornamentNotes(ev, sounded, trill) : [ev]
+      return sounded ? ornamentNotes(ev, sounded) : [ev]
     })
     .sort((a, b) => a.startBeat - b.startBeat)
 }

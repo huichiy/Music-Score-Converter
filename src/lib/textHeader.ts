@@ -52,6 +52,17 @@ function readTempo(s: string): string | undefined {
 }
 
 /**
+ * The tempo-change token in the text body: `♩=96`, or `q=96` for a keyboard without the note. The
+ * number takes every digit that follows, so the first note needs a space before it.
+ */
+export const TEMPO_CHANGE_SRC = '[♩qQ]\\s*[=＝]\\s*\\d+(?:\\.\\d+)?'
+
+/** Quarter notes a minute out of such a token; undefined for `♩=0` */
+export function readTempoChange(tok: string): number | undefined {
+  return Number(readTempo(tok.replace('＝', '='))) || undefined
+}
+
+/**
  * The fields on one header line, or null when it isn't one. A `Title:` line is all
  * title; Key / Time / Tempo may share a line (`Key: C   Time: 4/4   Tempo: 120`).
  */

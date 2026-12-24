@@ -168,19 +168,66 @@ function metronomeQuarters(metronome: Element): string | null {
  * and "dotted quarter = 60" is 90. '' when the score gives none.
  */
 export function parseMetronomeTempo(xmlDoc: Document): string {
-  const find = (el: Element): string | null => {
-    if (el.tagName === 'metronome') return metronomeQuarters(el)
-    if (el.tagName === 'sound') {
-      const tempo = parseFloat(el.getAttribute('tempo') ?? '')
-      return tempo > 0 ? String(Math.round(tempo)) : null
-    }
-    for (const child of Array.from(el.children)) {
-      const found = find(child)
-      if (found !== null) return found
-    }
-    return null
+  return xmlDoc.documentElement ? firstTempoIn(xmlDoc.documentElement) ?? '' : ''
+}
+
+function firstTempoIn(el: Element): string | null {
+  if (el.tagName === 'metronome') return metronomeQuarters(el)
+  if (el.tagName === 'sound') {
+    const tempo = parseFloat(el.getAttribute('tempo') ?? '')
+    return tempo > 0 ? String(Math.round(tempo)) : null
   }
-  return xmlDoc.documentElement ? find(xmlDoc.documentElement) ?? '' : ''
+  for (const child of Array.from(el.children)) {
+    const found = firstTempoIn(child)
+    if (found !== null) return found
+  }
+  return null
+}
+
+// Every part of a file is read on its own, each time from the same document
+const barTempoCache = new WeakMap<Document, (number | undefined)[]>()
+
+/**
+ * The tempo in force at the start of each bar, over every part (a score writes its tempo marks in one
+ * of them, usually the first). A mark after the bar's first note takes effect with the next bar.
+ */
+function barTempos(xmlDoc: Document): (number | undefined)[] {
+  const cached = barTempoCache.get(xmlDoc)
+  if (cached) return cached
+  const atStart: number[] = []
+  const later: number[] = []
+  const partEls = Array.from(xmlDoc.getElementsByTagName('part'))
+  for (const part of partEls.length > 0 ? partEls : [xmlDoc]) {
+    Array.from(part.getElementsByTagName('measure')).forEach((measure, i) => {
+      const seen: number[] = []
+      let at = 0   // where in the bar, in divisions: a second staff's marks come after a <backup>
+      for (const el of Array.from(measure.children)) {
+        if (el.tagName === 'direction' || el.tagName === 'sound') {
+          const bpm = Number(firstTempoIn(el))
+          if (bpm > 0) {
+            if (at > 0) later[i] = bpm
+            else seen.push(bpm)
+          }
+        } else if (el.tagName === 'note' || el.tagName === 'backup' || el.tagName === 'forward') {
+          if (Array.from(el.children).some(c => c.tagName === 'chord')) continue
+          const length = parseFloat(el.getElementsByTagName('duration')[0]?.textContent ?? '') || 0
+          at = Math.max(0, at + (el.tagName === 'backup' ? -length : length))
+        }
+      }
+      if (seen.length > 0) atStart[i] ??= seen[0]
+    })
+  }
+  const out: (number | undefined)[] = []
+  let run: number | undefined
+  for (let i = 0; i < Math.max(atStart.length, later.length); i++) {
+    run = atStart[i] ?? run
+    out[i] = run
+    run = later[i] ?? run
+  }
+  // The bars after the last mark
+  out.push(run)
+  barTempoCache.set(xmlDoc, out)
+  return out
 }
 
 function parseChordNote(noteEl: Element, keyStr: string): ChordNote | null {
@@ -385,8 +432,11 @@ function addOrnaments(note: NoteObject, found: Ornament[]) {
 }
 
 // `fallbackKeyStr`: the key for a part that has no key signature of its own. It must be the
-// one the header shows, or the degrees count from a different 1 than the label says
-export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): MeasureArray[] {
+// one the header shows, or the degrees count from a different 1 than the label says.
+// `wholeDoc`: the file the part comes from, for the tempo marks, which stand in one part only
+export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C', wholeDoc: Document = xmlDoc): MeasureArray[] {
+  const tempos = barTempos(wholeDoc)
+  let tempoNow = Number(parseMetronomeTempo(wholeDoc)) || undefined
   const fifthsNodes = xmlDoc.getElementsByTagName('fifths')
   let keyStr = fifthsNodes.length > 0
     ? keyMap[parseInt(fifthsNodes[0].textContent!).toString()] || 'C'
@@ -959,6 +1009,9 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
     }
     // 弱起: an incomplete first measure (MusicXML marks it implicit or numbers it 0)
     if (jianpuMeasures.length === 0 && (measures[i].getAttribute('implicit') === 'yes' || measures[i].getAttribute('number') === '0')) measureNotes._pickup = true
+    // The header has the first bar's tempo
+    const tempo = tempos[Math.min(i, tempos.length - 1)]
+    if (jianpuMeasures.length > 0 && tempo !== undefined && tempo !== tempoNow) measureNotes._tempo = tempoNow = tempo
     jianpuMeasures.push(measureNotes)
   }
 
@@ -1046,6 +1099,9 @@ export function midiParts(midi: Midi): MidiPart[] {
   }
   return parts
 }
+
+/** The smallest tempo change a MIDI bar is marked with, as a share of the tempo in force */
+const MIDI_TEMPO_STEP = 0.04
 
 /**
  * A MIDI file → Jianpu measures. Reads one track (`trackIndex`, one of midiParts'; default: the
@@ -1174,6 +1230,12 @@ export function midiToJianpu(midi: Midi, trackIndex?: number): {
     if (k.key && at >= 0) keyChanges.set(at, k.key)
   }
 
+  // The tempo each bar starts with. A file recorded from someone playing drifts all the time:
+  // only a change one can hear is written
+  const tempos = (midi.header.tempos ?? []).filter(t => t.bpm > 0).sort((a, b) => a.ticks - b.ticks)
+  let tempoNow = tempos.length > 0 ? Math.round(midi.header.tempos[0].bpm) : 0
+  let nextTempo = 0
+
   const measures: MeasureArray[] = []
   let currentKey = keyStr
   let meter = timeStr
@@ -1184,6 +1246,10 @@ export function midiToJianpu(midi: Midi, trackIndex?: number): {
     // The first measure of a changed meter says so; the header covers the opening one
     const label = segments[bars[mi].seg].label
     if (mi > 0 && bars[mi].seg !== bars[mi - 1].seg && label !== meter) { measure._timeSig = label; meter = label }
+
+    while (nextTempo < tempos.length && tempos[nextTempo].ticks <= bars[mi].start * unit + ppq / 8) nextTempo++
+    const tempo = nextTempo > 0 ? Math.round(tempos[nextTempo - 1].bpm) : 0
+    if (mi > 0 && tempo > 0 && Math.abs(tempo - tempoNow) >= tempoNow * MIDI_TEMPO_STEP) measure._tempo = tempoNow = tempo
 
     const ps = pieces[mi]
     if (ps.length === 1 && ps[0].midi === null && bars[mi].natural && ps[0].len === bars[mi].end - bars[mi].start) {

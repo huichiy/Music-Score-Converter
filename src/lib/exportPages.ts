@@ -28,8 +28,9 @@ export function pageFrame(width: number): { width: number; height: number; margi
   return { width: sheet, height, margin, room: Math.floor(height - 2 * margin) }
 }
 
-/** What stands at the foot of page `index` (from 0): 「茉莉花　2 / 7」 */
+/** What stands at the foot of page `index` (from 0): 「茉莉花　2 / 7」; nothing on a lone page */
 export function pageLabel(title: string, index: number, count: number): string {
+  if (count < 2) return ''
   const name = title.trim()
   return `${name ? name + '　' : ''}${index + 1} / ${count}`
 }
