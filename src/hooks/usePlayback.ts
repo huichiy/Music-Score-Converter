@@ -280,6 +280,12 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
     playerRef.current?.setRate(r)   // takes effect mid-playback
   }, [])
 
+  // The practice speed belongs to the piece: another file starts at its own tempo
+  const currentFile = useScoreStore((s) => s.currentFile)
+  useEffect(() => {
+    if (currentFile) setRate(1)
+  }, [currentFile, setRate])
+
   return {
     status,
     positionBeats,

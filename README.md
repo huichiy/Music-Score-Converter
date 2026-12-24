@@ -23,7 +23,7 @@
   </tr>
 </table>
 
-<p align="center"><em>Playback mid-performance: the sounding note turns red as it plays, with a seekable progress bar and a 0.5×–1.5× speed slider.</em></p>
+<p align="center"><em>Playback mid-performance: the sounding note turns red as it plays, with a seekable progress bar and a practice speed you set in BPM (30–240).</em></p>
 
 ---
 
@@ -62,7 +62,7 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **Text Editor (Route B)** | Toolbar `≡` button opens a dedicated full-screen editor with a 番茄简谱-aligned text format, live preview underneath, and bidirectional cursor sync between text and rendered notes. Opening a score and pressing 应用 keeps its notes, lengths and playback: mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties (`( 5/ \| 5/ )`) all round-trip |
 | **PDF Input + Page Picker** | Drop a multi-page PDF into the OCR drop zone — page thumbnails appear; click a page, then box-select the part you want or use the whole page for OCR |
 | **Box-Select Crop** | On a 总谱 (full score) page or photo, drag a box around one instrument's row (e.g. 笛子) and send just that strip to OCR — crop images too via the 框选区域 button; iterate row by row into the editable result box |
-| **Playback** | Hear the converted score: repeats and voltas are expanded like a real performance, the sounding note is highlighted as it plays, and you get pause/resume, a draggable progress bar, click-a-note-to-start-there, and a 0.5×–1.5× speed slider for checking dense passages. Percussion `X` notes play as a short drum hit, a little quieter than the melody |
+| **Playback** | Hear the converted score: repeats and voltas are expanded like a real performance, the sounding note is highlighted as it plays, and you get pause/resume, a draggable progress bar, click-a-note-to-start-there, and a practice speed you set in BPM (30–240) for checking dense passages. Percussion `X` notes play as a short drum hit, a little quieter than the melody |
 | **Image OCR — Jianpu Recognition** | Upload a Jianpu image (`.jpg`, `.png`, `.webp`, `.pdf`) — AI transcribes it straight into the Route B text format; the result is editable and renders as a real score with one click (Beta) |
 | **Image OCR — Staff to Jianpu** | Upload a Western staff notation image — AI converts it to editable, renderable Jianpu text (Beta) |
 | **BYOK Multi-Provider OCR** | Default OCR runs Gemini 3.6 Flash via a Cloudflare Worker proxy (key stays on the Worker, never in the JS bundle). Power users can paste their own key for Gemini, Claude, OpenAI, Groq, or any OpenAI-compatible endpoint — keys live in browser `localStorage` only |

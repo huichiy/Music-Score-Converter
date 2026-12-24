@@ -40,7 +40,8 @@ const X_HIT_NOTE = 'G3'
 const MIN_POLYPHONY = 64
 const MAX_POLYPHONY = 256
 const MAX_ROW_DROP_DB = -14
-const POLYPHONY_WINDOW_BEATS = 1.5
+// A note's release (half a second) in beats, at the fastest one can choose
+const POLYPHONY_WINDOW_BEATS = 2
 const LIMITER_THRESHOLD_DB = -1
 
 /**

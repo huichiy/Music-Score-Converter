@@ -12,4 +12,6 @@
 
 ## Comments
 
-Done on `feat/feedback-2026-12` without knowing which meaning was meant: 1 has a label and the BPM now, 2 is new (`♩=120` in the text, read from MusicXML / MIDI / ABC, drawn and played), 3 was possible already. Not done: a gradual rit. (free text, no speed of its own). Still open: ask the reporter whether this is what they missed.
+Done on `feat/feedback-2026-12` without knowing which meaning was meant: 1 has a label and the BPM now, 2 is new (`♩=120` in the text, read from MusicXML / MIDI / ABC, drawn and played), 3 was possible already. Not done: a gradual rit. (free text, no speed of its own).
+
+Answered 2026-12-25: meaning 1, as practice speed (start at 90, work up to 180). The slider stopped at 1.5 times the written tempo, so it could not do that: the speed is now set in BPM, 30 to 240 (typed, by steps of 5, or with the slider), with 「原速」 to go back.

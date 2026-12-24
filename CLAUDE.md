@@ -74,7 +74,8 @@ Music-Score-Converter/
 │   │   ├── OcrSettings.tsx          — BYOK provider / model / key modal
 │   │   ├── PdfPagePicker.tsx        — PDF thumbnail grid (page → ImageCropper)
 │   │   ├── ImageCropper.tsx         — box-select crop modal (PDF page / image → cropped PNG)
-│   │   ├── PlaybackBar.tsx          — transport strip (play/pause/stop, seek, speed with the BPM of the moment)
+│   │   ├── PlaybackBar.tsx          — transport strip (play/pause/stop, seek, clock)
+│   │   ├── SpeedControl.tsx         — practice speed in BPM (typed, ±5, slider 30–240, 原速); kept as a rate of the written tempo
 │   │   ├── MeasuresPerLineSelect.tsx — 每行小节数 sidebar select (saves to localStorage)
 │   │   └── …Sidebar / Toolbar / TransposeSelect / ExportButtons / PartSelector / ScoreOutput / FileUpload
 │   ├── hooks/
