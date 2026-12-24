@@ -63,6 +63,9 @@
   }
 }
 
+/* Tailwind's `flex` would win over the attribute */
+.app-sidebar[hidden] { display: none; }
+
 /* Playback bar — mobile-first: on narrow screens drop the clock and shrink the
    speed slider so the buttons and progress bar stay usable. */
 .playback-clock { display: none; }

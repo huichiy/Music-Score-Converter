@@ -19,6 +19,7 @@ interface SidebarProps {
   isDark: boolean
   onThemeToggle: () => void
   onBackToLanding: () => void
+  hidden: boolean
 }
 
 export default function Sidebar({
@@ -33,11 +34,13 @@ export default function Sidebar({
   isDark,
   onThemeToggle,
   onBackToLanding,
+  hidden,
 }: SidebarProps) {
   const showPartSelector = useScoreStore((s) => s.showPartSelector)
   const scoreView = useScoreStore((s) => s.scoreView)
+  // `hidden`, not unmounted: an OCR result, a running export and what is typed in it stay
   return (
-    <aside className="app-sidebar flex flex-col overflow-y-auto scrollbar-hide">
+    <aside id="app-sidebar" hidden={hidden} className="app-sidebar flex flex-col overflow-y-auto scrollbar-hide">
       {/* Header */}
       <div
         className="flex items-center justify-between px-4 py-4 shrink-0"

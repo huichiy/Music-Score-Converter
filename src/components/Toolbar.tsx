@@ -4,9 +4,11 @@ interface ToolbarProps {
   onEditModeA: () => void
   onEditModeB: () => void
   onReset: () => void
+  sidebarHidden: boolean
+  onToggleSidebar: () => void
 }
 
-export default function Toolbar({ onEditModeA, onEditModeB, onReset }: ToolbarProps) {
+export default function Toolbar({ onEditModeA, onEditModeB, onReset, sidebarHidden, onToggleSidebar }: ToolbarProps) {
   const originalTitleStr = useScoreStore((s) => s.originalTitleStr)
   const originalKeyStr = useScoreStore((s) => s.originalKeyStr)
   const originalTimeStr = useScoreStore((s) => s.originalTimeStr)
@@ -36,8 +38,31 @@ export default function Toolbar({ onEditModeA, onEditModeB, onReset }: ToolbarPr
     >
       {/* Score info */}
       <div className="flex items-center gap-3 min-w-0">
+        {/* One button for both ways, always in the same place */}
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          aria-expanded={!sidebarHidden}
+          aria-controls="app-sidebar"
+          aria-label={sidebarHidden ? '显示侧栏' : '隐藏侧栏'}
+          title={sidebarHidden ? '显示侧栏' : '隐藏侧栏'}
+          className="w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer shrink-0"
+          style={{
+            background: 'var(--color-surface-2)',
+            border: '1px solid var(--color-border)',
+            color: 'var(--color-muted)',
+          }}
+        >
+          {/* A page with its side panel, filled in while the panel shows */}
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+            <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+            <path d="M6 2.5v11" />
+            {!sidebarHidden && <path d="M3.75 5v6" strokeWidth="2.2" />}
+          </svg>
+        </button>
         <h2 className="font-semibold text-base truncate">{displayTitle}</h2>
-        <div className="flex items-center gap-2 shrink-0">
+        {/* On a phone the title needs the room; the score's own header says both */}
+        <div className="hidden sm:flex items-center gap-2 shrink-0">
           <span
             className="text-xs px-2 py-0.5 rounded-md font-mono"
             style={{ background: 'var(--color-surface-2)', color: 'var(--color-muted)' }}
