@@ -9,6 +9,11 @@ import type { PartSource } from '../src/lib/scoreFile'
 import { computeOrigIdxMap, parseFromText } from '../src/lib/editor'
 import { noteBeats } from '../src/lib/duration'
 import { jianpuToSemitone, transposeNoteObjects } from '../src/lib/parser'
+import {
+  activeSpanAt, buildFullPlayback, buildPlaybackEvents, buildRowTimelines,
+  expandRepeats, nearestNoteStart, totalBeatsOf,
+} from '../src/lib/playback'
+import { peakPolyphony, polyphonyFor, rowVolumeDb } from '../src/lib/tonePlayer'
 import { renderRowOnGrid } from '../src/lib/renderer'
 import type { RowLine } from '../src/lib/renderer'
 import { renderFullScoreSVG } from '../src/lib/fullScoreSvg'
@@ -1197,6 +1202,251 @@ describe('store actions: scoreView, hiddenParts, partEdits, fullScore', () => {
   useScoreStore.getState().reset()
   const afterReset = useScoreStore.getState()
   assertEq('reset() clears full-score state', [afterReset.scoreView, afterReset.hiddenParts, afterReset.partEdits, afterReset.fullScore], ['part', [], {}, null])
+})
+
+// ── Task 5: Playback of all rows ─────────────────────────────
+
+describe('buildPlaybackEvents with and without barBeats', () => {
+  // Without barBeats: single-part events are unchanged (short bar is NOT padded, no partIdx)
+  const shortFirst: MeasureArray[] = [bar(quarters(1, 2, 3)), bar(quarters(4, 5, 6, 7))]
+  const exp2 = expandRepeats(shortFirst)
+  const plain = buildPlaybackEvents(exp2, shortFirst, 'C', '4/4')
+  assertEq('without barBeats: short bar compresses (bar 2 starts at beat 3)', plain.map((e) => e.startBeat), [0, 1, 2, 3, 4, 5, 6])
+  assertEq('without barBeats: no partIdx field on events', plain.every((e) => !('partIdx' in e)), true)
+
+  // With barBeats = [4, 4]: bar 2 starts at beat 4 even though bar 1 only had 3 written beats
+  const aligned = buildPlaybackEvents(exp2, shortFirst, 'C', '4/4', undefined, [4, 4])
+  assertEq('with barBeats: bar 2 starts at sum of bars before it (beat 4)', aligned.map((e) => e.startBeat), [0, 1, 2, 4, 5, 6, 7])
+
+  // Across a repeat: pass 2 starts each bar at the sum of all prior expanded bars' barBeats
+  const repShort: MeasureArray[] = [
+    bar(quarters(1, 2, 3), { _repeatStart: true }),
+    bar(quarters(4, 5), { _repeatEnd: true }),
+  ]
+  const repAligned = buildPlaybackEvents(expandRepeats(repShort), repShort, 'C', '4/4', undefined, [4, 4])
+  assertEq('with barBeats across repeat: pass 2 starts at 8 and 12', repAligned.map((e) => e.startBeat), [0, 1, 2, 4, 5, 8, 9, 10, 12, 13])
+
+  // Equal beats start together across rows after a bar in which one row is short
+  const shortRow = part([bar(quarters(1, 2, 3)), full()])
+  const normalRow = part([full(), full()])
+  const fs = buildFullScore([fp(0, '笛子', shortRow), fp(1, '琵琶', normalRow)])
+  const evs = buildFullPlayback(fs)
+  const r0Starts = evs.filter((e) => e.partIdx === 0).map((e) => e.startBeat)
+  const r1Starts = evs.filter((e) => e.partIdx === 1).map((e) => e.startBeat)
+  assertEq('equal beats start together after a short bar (both rows start bar 2 at beat 4)', [r0Starts, r1Starts], [[0, 1, 2, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7]])
+  assertEq('buildFullPlayback output is sorted by startBeat', evs.every((e, i) => i === 0 || evs[i - 1].startBeat <= e.startBeat), true)
+})
+
+describe('buildFullPlayback: repeats, endings and D.S. in one row followed by all', () => {
+  // Repeat start & volta 1 on row 0, repeat end & volta 2 on row 1, Segno / Fine / D.S. on row 2
+  const r0 = part([
+    bar([note({ degree: 1, type: 'whole' })], { _repeatStart: true }),
+    bar([note({ degree: 2, type: 'whole' })], { _volta: 1 }),
+    bar([note({ degree: 3, type: 'whole' })]),
+    bar([note({ degree: 4, type: 'whole' })]),
+  ])
+  const r1 = part([
+    bar([note({ degree: 5, type: 'whole' })]),
+    bar([note({ degree: 6, type: 'whole' })], { _repeatEnd: true }),
+    bar([note({ degree: 7, type: 'whole' })], { _volta: 2 }),
+    bar([note({ degree: 1, octave: 1, type: 'whole' })]),
+  ])
+  const r2 = part([
+    bar([note({ degree: 3, type: 'whole' })], { _directions: ['Segno'] }),
+    bar([note({ degree: 4, type: 'whole' })]),
+    bar([note({ degree: 5, type: 'whole' })], { _directions: ['Fine'] }),
+    bar([note({ degree: 6, type: 'whole' })], { _directions: ['D.S. al Fine'] }),
+  ])
+  // Expected performance bar order: 0, 1 (pass 1), 0, 2 (pass 2), 3 (D.S. -> 0), 0, 2 (Fine -> stop)
+  // = 7 bars -> beats 0, 4, 8, 12, 16, 20, 24
+  const fs = buildFullScore([fp(0, '笛子', r0), fp(1, '琵琶', r1), fp(2, '二胡', r2)])
+  const evs = buildFullPlayback(fs)
+  const expectedBeats = [0, 4, 8, 12, 16, 20, 24]
+  assertEq('row 0 follows repeats, endings, and D.S. al Fine', evs.filter((e) => e.partIdx === 0).map((e) => [e.startBeat, e.midi]),
+    [[0, 60], [4, 62], [8, 60], [12, 64], [16, 65], [20, 60], [24, 64]])
+  assertEq('row 1 plays in exact same order and timing', evs.filter((e) => e.partIdx === 1).map((e) => e.startBeat), expectedBeats)
+  assertEq('row 2 plays in exact same order and timing', evs.filter((e) => e.partIdx === 2).map((e) => e.startBeat), expectedBeats)
+  assertEq('row 2 pitches match order 0,1,0,2,3,0,2', evs.filter((e) => e.partIdx === 2).map((e) => e.midi),
+    [64, 65, 64, 67, 69, 64, 67])
+})
+
+describe('buildFullPlayback: ties and ornaments per row', () => {
+  // Row 0: half note tied across barline + trill; Row 1: plain quarters (no tie, no ornament)
+  const tieRow = part([
+    bar([note({ degree: 1, type: 'half', ornaments: ['trill'] }), note({ degree: 5, type: 'half' })]),
+    bar([note({ degree: 5, type: 'quarter', tie: true }), note({ degree: 6 }), note({ degree: 5 }), note({ degree: 3 })]),
+  ], { tempoStr: '120' })
+  const plainRow = part([full(), full()], { tempoStr: '120' })
+  const fs = buildFullScore([fp(0, '笛子', tieRow), fp(1, '琵琶', plainRow)])
+  const evs = buildFullPlayback(fs)
+
+  const dizi = evs.filter((e) => e.partIdx === 0)
+  const pipa = evs.filter((e) => e.partIdx === 1)
+  // Trill on beat 0..2 expands into multiple events with ornamentPart on subsequent ones
+  const trillEvs = dizi.filter((e) => e.startBeat < 2 - 1e-6)
+  assertEq('row 0 trill expands into >= 4 notes within [0, 2)', trillEvs.length >= 4 && trillEvs[0].ornamentPart === undefined && trillEvs.slice(1).every((e) => e.ornamentPart === true), true)
+  // Tie from beat 2 (half) + bar 1 beat 0 (quarter) = durBeats 3, with holds pointing to bar 1 note 0
+  const tied = dizi.find((e) => Math.abs(e.startBeat - 2) < 1e-6)!
+  assertEq('row 0 tie lengthens to 3 beats across barline and records holds', [tied.durBeats, tied.holds], [3, [{ measureIdx: 1, noteIdx: 0 }]])
+  // Row 1 stays completely unaffected by row 0's tie and trill
+  assertEq('row 1 has 8 plain quarter events', pipa.map((e) => [e.startBeat, e.durBeats]),
+    [[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1]])
+})
+
+describe('buildFullPlayback: transposing instruments, _key on bar 0, and X rows', () => {
+  // B♭ clarinet written in C (C4, D4) sounds 2 semitones below written pitch: B♭3 (58), C4 (60)
+  const flute = xmlPart('Flute', 0)   // C4 (60), D4 (62)
+  const clarC = xmlPart('Clarinet', 0, BB)   // written C4, D4 -> concert Bb3 (58), C4 (60)
+  const sC = buildFullScore([fp(0, 'Flute', flute), fp(1, 'Clarinet', clarC)])
+  const evC = buildFullPlayback(sC)
+  assertEq('flute plays concert C4, D4', evC.filter((e) => e.partIdx === 0).map((e) => e.midi), [60, 62])
+  assertEq('B♭ clarinet written in C sounds 2 semitones below written (Bb3=58, C4=60)', evC.filter((e) => e.partIdx === 1).map((e) => e.midi), [58, 60])
+
+  // B♭ clarinet written in D (C4, D4 -> written 7 in D, 1 in D) also sounds 2 semitones below written (58, 60)
+  const clarD = xmlPart('Clarinet', 2, BB)
+  const sD = buildFullScore([fp(0, 'Flute', flute), fp(1, 'Clarinet', clarD)])
+  const evD = buildFullPlayback(sD)
+  assertEq('B♭ clarinet written in D sounds 2 semitones below written (58, 60)', evD.filter((e) => e.partIdx === 1).map((e) => e.midi), [58, 60])
+
+  // Bass clarinet (-14 semis) sounds 14 semitones below written C4 (60) -> 46, D4 (62) -> 48
+  const bass = xmlPart('Bass Clarinet', 0, '<transpose><chromatic>-2</chromatic><octave-change>-1</octave-change></transpose>')
+  const sBass = buildFullScore([fp(0, 'Flute', flute), fp(1, 'Bass Clarinet', bass)])
+  assertEq('bass clarinet sounds 14 semitones below written (46, 48)', buildFullPlayback(sBass).filter((e) => e.partIdx === 1).map((e) => e.midi), [46, 48])
+
+  // Transposing the whole full score to G (+7 semitones? Wait: transposeFullScore keeps concert pitches of notes, or shifts written digits so concert pitch stays identical!)
+  const sG = transposeFullScore(sC, 'G')
+  assertEq('clarinet concert pitch after transposeFullScore stays consistent with key + octaveShifts',
+    buildFullPlayback(sG).filter((e) => e.partIdx === 1).map((e) => e.midi), [58, 60])
+
+  // Ornament neighbour on a B♭ clarinet (with octaveShifts = -12) trills in the shifted octave, not an octave above
+  const clarTrill = part([bar([note({ degree: 1, type: 'half', ornaments: ['trill'] }), note({ degree: 2, type: 'half' })])], { keyStr: 'C', transposeSemis: -2 })
+  const sTrill = buildFullScore([fp(0, 'Flute', flute), fp(1, 'Clarinet', clarTrill)])
+  const trillMidis = buildFullPlayback(sTrill).filter((e) => e.partIdx === 1 && e.startBeat < 2 - 1e-6).map((e) => e.midi)
+  assertEq('clarinet trill alternates Bb3 (58) and C4 (60), never an octave up (72)',
+    trillMidis.length >= 4 && trillMidis.every((m) => m === 58 || m === 60) && trillMidis.includes(60), true)
+
+  // _key on bar 0 of a row is respected even if row.keyStr differs
+  const manualScore: FullScore = {
+    rows: [
+      { index: 0, name: '笛子', family: 'wind', keyStr: 'C', measures: [bar([note({ degree: 1 })])], transposeSemis: 0 },
+      { index: 1, name: '笙', family: 'wind', keyStr: 'C', measures: [bar([note({ degree: 1 })], { _key: 'D' })], transposeSemis: 0 },
+    ],
+    keyStr: 'C', timeStr: '4/4', tempoStr: '90', titleStr: 'T', barBeats: [1],
+  }
+  const evManual = buildFullPlayback(manualScore)
+  assertEq('_key on bar 0 sets that row\'s pitch (D4=62 vs C4=60)', evManual.map((e) => [e.partIdx, e.midi]), [[0, 60], [1, 62]])
+
+  // X rows stay midi: null
+  const xRow = part([bar([note({ degree: 0, rest: false }), note({ degree: 0, rest: false })])])
+  const sX = buildFullScore([fp(0, '笛子', part([full()])), fp(1, '鼓', xRow)])
+  const drumEvs = buildFullPlayback(sX).filter((e) => e.partIdx === 1)
+  assertEq('X row emits midi: null events with its partIdx', drumEvs.map((e) => [e.partIdx, e.midi, e.startBeat]), [[1, null, 0], [1, null, 1]])
+})
+
+describe('buildFullPlayback & nearestNoteStart: tests/full_score.xml and seeking to row 3', () => {
+  const s = buildFullScore(fileParts)
+  const evs = buildFullPlayback(s)
+  assertEq('sorted by startBeat', evs.every((e, i) => i === 0 || evs[i - 1].startBeat <= e.startBeat), true)
+  assertEq('all 7 rows emit events (by row.index)', [...new Set(evs.map((e) => e.partIdx))].sort((a, b) => (a ?? 0) - (b ?? 0)), [0, 1, 2, 3, 4, 5, 6])
+  // 8 bars with repeat on bars 0..3 -> 12 bars x 4 beats = 48 beats total
+  assertEq('totalBeats is 48 (4 repeated + 4 + 4)', totalBeatsOf(evs), 48)
+  // 鼓 (row.index === 2) has only midi: null events, resting bars 0-1 on both passes
+  const gu = evs.filter((e) => e.partIdx === 2)
+  assertEq('鼓 events all have midi: null', gu.length > 0 && gu.every((e) => e.midi === null), true)
+  // Seeking to a note in row 3 (鼓, partIdx 2) vs another row when data-m differs
+  // Build a 4-row score where row 3 (index 3) rests bar 0 so its bar 1 has data-m = 0,
+  // while rows 0..2 play bar 0 so their data-m = 0 is bar 0 (beat 0)!
+  const row012 = part([full(), full()])
+  const row3 = part([silent(), bar(quarters(5, 6, 7, 1))])
+  const s4 = buildFullScore([
+    fp(0, '笛子', row012),
+    fp(1, '笙', row012),
+    fp(2, '琵琶', row012),
+    fp(3, '二胡', row3),
+  ])
+  const ev4 = buildFullPlayback(s4)
+  // In row 3, bar 0 is a single whole rest (doesn't advance origIdx), so bar 1 has origIdx (data-m) = 0!
+  assertEq('row 3 bar 1 has data-m=0 (different from rows 0..2 whose data-m=0 is bar 0)', computeOrigIdxMap(s4.rows[3].measures).get(1), 0)
+  assertEq('seeking to (m=0, n=2) in row 3 (partIdx=3) lands on beat 6 (bar 1 beat 2), NOT beat 2',
+    nearestNoteStart(ev4, 0, 2, 0, 3), 6)
+  assertEq('seeking to (m=0, n=2) in row 0 (partIdx=0) lands on beat 2 (bar 0 beat 2)',
+    nearestNoteStart(ev4, 0, 2, 0, 0), 2)
+  // Tie continuation seek in row 3
+  const tiedRow3 = part([silent(), bar([note({ degree: 5, type: 'half' }), note({ degree: 5, type: 'quarter', tie: true }), note({ degree: 6 })])])
+  const s4t = buildFullScore([fp(0, '笛子', row012), fp(1, '笙', row012), fp(2, '琵琶', row012), fp(3, '二胡', tiedRow3)])
+  assertEq('seeking to tie continuation (m=0, n=1) in row 3 lands on held note start (beat 4)',
+    nearestNoteStart(buildFullPlayback(s4t), 0, 1, 0, 3), 4)
+})
+
+describe('audio mixing settings & row highlight timeline', () => {
+  // Single part sound settings unchanged
+  assertEq('single part volume is -8 dB', rowVolumeDb(1), -8)
+  assertNear('2 rows volume is -8 - 10*log10(2)', rowVolumeDb(2), -8 - 10 * Math.log10(2), 1e-6)
+  assertNear('7 rows volume is -8 - 10*log10(7)', rowVolumeDb(7), -8 - 10 * Math.log10(7), 1e-6)
+  assertEq('30 rows volume drop clamps at -14 dB (-22 dB total)', rowVolumeDb(30), -22)
+  assertEq('100 rows volume drop never below -14 dB (-22 dB total)', rowVolumeDb(100), -22)
+
+  // Polyphony: single part stays 64; multi-row follows greatest number sounding within 1.5 beats, clamped [64, 256]
+  const dense30 = Array.from({ length: 30 }, (_, i) =>
+    fp(i, `Part ${i + 1}`, part([bar(Array.from({ length: 8 }, (_, k) => note({ degree: (k % 7) + 1, type: 'eighth' })))])))
+  const evDense = buildFullPlayback(buildFullScore(dense30))
+  // 30 parts x eighth notes (0.5 beat each): within 1.5 beats + 0.5 dur = 2.0 beats -> 4..5 eighths x 30 = 120..150 voices
+  const peak = peakPolyphony(evDense)
+  assertEq(`30 parts x eighths peakPolyphony (${peak}) is in [120, 180]`, peak >= 120 && peak <= 180, true)
+  assertEq('polyphonyFor multi-row matches peak when inside [64, 256]', polyphonyFor(evDense, 30), peak)
+  assertEq('polyphonyFor single part stays 64', polyphonyFor(evDense, 1), 64)
+  // Low density clamps to 64
+  const light = buildFullPlayback(buildFullScore([fp(0, '笛子', part([full()])), fp(1, '笙', part([full()]))]))
+  assertEq('low-density multi-row clamps at 64', polyphonyFor(light, 2), 64)
+  // Ultra-high density clamps at 256 (30 parts x 32nd notes -> > 350 voices within 1.5 beats)
+  const ultra = Array.from({ length: 30 }, (_, i) =>
+    fp(i, `Part ${i + 1}`, part([bar(Array.from({ length: 32 }, (_, k) => note({ degree: (k % 7) + 1, type: '32nd' })))])))
+  assertEq('ultra-dense multi-row clamps at 256', polyphonyFor(buildFullPlayback(buildFullScore(ultra)), 30), 256)
+
+  // Row timeline highlight: multi-row simultaneous + clears when a row goes silent + backward/forward seek
+  const rA = part([bar([note({ degree: 1 }), note({ degree: 0, rest: true }), note({ degree: 3 }), note({ degree: 4 })])])
+  const rB = part([bar([note({ degree: 5, type: 'half' }), note({ degree: 6, type: 'half' })])])
+  const tl = buildRowTimelines(buildFullPlayback(buildFullScore([fp(0, '笛子', rA), fp(1, '琵琶', rB)])))
+  assertEq('2 row timelines built', tl.map((t) => t.partIdx), [0, 1])
+  const cursors = tl.map(() => -1)
+  const litAt = (pos: number) => tl.map((t, i) => {
+    const res = activeSpanAt(t.spans, cursors[i], pos)
+    cursors[i] = res.cursor
+    return res.span ? `${t.partIdx}:${res.span.measureIdx}:${res.span.noteIdx}` : null
+  })
+  assertEq('beat 0.5: both rows lit', litAt(0.5), ['0:0:0', '1:0:0'])
+  assertEq('beat 1.5: row 0 went silent (cleared), row 1 still lit', litAt(1.5), [null, '1:0:0'])
+  assertEq('beat 2.5: both rows lit on new notes', litAt(2.5), ['0:0:2', '1:0:1'])
+  assertEq('backward seek to beat 0.2 restores both', litAt(0.2), ['0:0:0', '1:0:0'])
+  assertEq('past end clears both', litAt(4.1), [null, null])
+})
+
+describe('buildFullPlayback & frame loop speed: 30 parts × 200 bars', () => {
+  const many = Array.from({ length: 30 }, (_, i) =>
+    fp(i, `Part ${i + 1}`, part(Array.from({ length: 200 }, (_, b) =>
+      b % 7 === 3 ? silent() : full(b % 16 === 0 ? { _repeatStart: true } : b % 16 === 7 ? { _repeatEnd: true } : {})))))
+  const big = buildFullScore(many)
+  const t0 = Date.now()
+  const evs = buildFullPlayback(big)
+  const buildMs = Date.now() - t0
+  assertEq(`30 × 200 buildFullPlayback took ${buildMs} ms (< 1000 ms)`, buildMs < 1000, true)
+  assertEq('emits events for all 30 rows', evs.length > 20000, true)
+
+  const timelines = buildRowTimelines(evs)
+  const cursors = timelines.map(() => -1)
+  const total = totalBeatsOf(evs)
+  const t1 = Date.now()
+  let hits = 0
+  for (let f = 0; f < 1000; f++) {
+    const pos = (f / 1000) * total
+    for (let r = 0; r < timelines.length; r++) {
+      const res = activeSpanAt(timelines[r].spans, cursors[r], pos)
+      cursors[r] = res.cursor
+      if (res.span) hits++
+    }
+  }
+  const frameMs = Date.now() - t1
+  assertEq(`1000 rAF frames across 30 rows took ${frameMs} ms (< 100 ms)`, frameMs < 100 && hits > 0, true)
 })
 
 console.log(`\nResults: ${pass} passed, ${fail} failed`)

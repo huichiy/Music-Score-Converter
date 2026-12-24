@@ -54,7 +54,7 @@ Music-Score-Converter/
 │   ├── test-ornaments.ts            — dizi ornaments: the list, Route B brackets, held notes, rests / X, `editedNote`, the drawing read back out of the SVG
 │   ├── test-audit2-ocr.ts           — audit 2: model ids, request bodies, error wording, timeout, Worker cap, merge/normalize, prompts (no network)
 │   ├── test-line-breaks.ts          — a blank line starts a new line, a bare `||` draws a double line: Route B read / write, signs after a barline, rest runs, the drawing read back out of the SVG, imports, OCR blank lines; `-.` `-/` hold a note (read, save, draw, popup edit)
-│   ├── test-full-score.ts           — the full-score model (`fullScore.ts`), shared grid (`scoreGrid.ts`), per-row grid rendering (`renderRowOnGrid`) and full-score page layout (`fullScoreSvg.ts`): part families and score order, rows with shared marks, concert keys, transposing, beat alignment, tuplets, 6/8 & 5/8 whole-bar rests, line breaks, cross-line slurs/ties, `data-p` / `origIdx`, part names, brackets, group barlines, repeats, `_doubleBar`, header/row ink clearance, narrow width, 30×200 speed (reads `tests/full_score.xml`)
+│   ├── test-full-score.ts           — the full-score model (`fullScore.ts`), shared grid (`scoreGrid.ts`), per-row grid rendering (`renderRowOnGrid`), full-score page layout (`fullScoreSvg.ts`), store/part collection (`collectParts`, `keepEdit`), and full-score playback (`buildFullPlayback`, `barBeats`, `octaveShifts`, `nearestNoteStart` by `partIdx`, `rowVolumeDb`, `polyphonyFor`, `buildRowTimelines` / `activeSpanAt`, 30×200 speed; reads `tests/full_score.xml`)
 │   └── test-roundtrip-property.ts   — property test: 2000 seeded random scores through serializeToText → parseFromText keep measure count, bar lengths, expandRepeats order, playback events, markings and text (`ROUNDTRIP_SCORES=200000` for a deep check; a failure prints its replay seed)
 ├── scripts/screenshots.mjs          — README screenshot capture (Playwright, dev server on :7790)
 ├── worker/                          — Optional Cloudflare Worker (OCR proxy)
@@ -98,8 +98,8 @@ Music-Score-Converter/
 │   │   ├── cropTools.ts             — computeCropRect / fitDisplaySize / scaleRect (crop geometry, unit-tested)
 │   │   ├── partMatch.ts             — "which part is mine": remembered-instrument matching + localStorage
 │   │   ├── layoutPrefs.ts           — measures-per-line options, default (4) + localStorage load/save
-│   │   ├── playback.ts              — pure scheduler: expandRepeats + buildPlaybackEvents (beats, unit-tested)
-│   │   ├── tonePlayer.ts            — lazy Tone.js audio layer (only file importing tone)
+│   │   ├── playback.ts              — pure scheduler: expandRepeats, buildPlaybackEvents, buildFullPlayback, nearestNoteStart, per-row highlight timelines (beats, unit-tested)
+│   │   ├── tonePlayer.ts            — lazy Tone.js audio layer (only file importing tone); multi-row gain scaling, dynamic polyphony [64, 256], limiter + soft ceiling for full score, direct path for single part
 │   │   ├── abcParser.ts             — ABC notation parser
 │   │   ├── downloader.ts            — PNG/JPEG export
 │   │   ├── utils.ts
@@ -228,7 +228,7 @@ Auto-detection can only guess ONE default — the melody — and that guess is w
 | Every `localStorage` access — including a `typeof localStorage` guard — sits inside `try` | With storage blocked (Chrome "block all cookies", some in-app browsers) the global getter itself throws; prefs are read at store init, so one escaped throw white-screens the app. BYOK config falls back to an in-memory copy for the session |
 | Playback times are in beats; only `tonePlayer` knows seconds/BPM | Lets the speed slider change `Transport.bpm` without re-deriving the music, and keeps the scheduler unit-testable without tempo |
 | `expandRepeats` must keep the `justJumped` flag | Without it `|:` resets the pass counter on the jump back → infinite loop |
-| Playback accumulates written durations; it never pads a short measure to the bar | Padding would fill a dropped/misread note with phantom silence — the exact error playback exists to expose. An under-filled measure just compresses |
+| Playback accumulates written durations; it never pads a short measure to the bar (single part); full-score playback passes `barBeats` so bars stay aligned across rows | Single-part padding would fill a dropped/misread note with phantom silence — the exact error playback exists to expose. In the full score, `barBeats` aligns bar starts across rows so one short part cannot push the ensemble out of step |
 | **Value** imports inside `src/lib/` must be relative (`./parser`), not `@/lib/parser` | The tsx test runner doesn't resolve Vite's alias for value imports, so `@/lib/*` breaks `npm run test`. Type-only `@/types/score` imports are fine (erased) — but `isUnpitched` is a value, so it is imported as `'../types/score'`. Precedent: `src/lib/vision/index.ts` |
 
 ## Doc Maintenance Policy

@@ -9,6 +9,7 @@
 // the speed slider just changes Transport.bpm, no re-deriving of music.
 
 import type { Measure, MeasureArray, MultiRestBlock, NoteObject, Ornament } from '@/types/score'
+import type { FullScore } from './fullScore'
 import { isUnpitched } from '../types/score'
 import { noteToMidi } from './parser'
 import { durationBeats, tupletFactor } from './duration'
@@ -204,6 +205,7 @@ export interface PlaybackEvent {
   midi: number | null  // null = an unpitched X hit (percussion sound)
   measureIdx: number   // renderer origIdx == SVG data-m (for the follow highlight)
   noteIdx: number      // == SVG data-n
+  partIdx?: number     // full score: FullRow.index == SVG data-p (absent in single part)
   ornamentPart?: true  // a later note of an ornament: the same occurrence as the one before it
   // On the first event of a note that is tied on: the continuations it sounds through, this time
   holds?: { measureIdx: number; noteIdx: number }[]
@@ -295,12 +297,24 @@ function ornamentNotes(main: PlaybackEvent, { ornament, upper, lower }: Sounded,
  * `tempo` is the score's written tempo (beats a minute), read only for how fast a
  * trill's notes go; the speed slider scales them with everything else.
  */
+/**
+ * `barBeats` (full score): when given, each bar in `expanded` starts at the sum
+ * of the `barBeats` of the bars before it, so equal beats stay aligned across
+ * rows even when one row writes a short bar. Without it, written durations alone
+ * advance time (single-part rule: never pad a short bar).
+ *
+ * `octaveShifts` (full score): per-bar octave adjustment (multiples of 12) added
+ * to `noteToMidi` for transposing instruments whose concert key lives in another
+ * register (`FullRow.octaveShifts`).
+ */
 export function buildPlaybackEvents(
   expanded: ExpandedEntry[],
   measures: Measure[],
   keyStr: string,
   timeStr: string,
   tempo?: number,
+  barBeats?: number[],
+  octaveShifts?: number[],
 ): PlaybackEvent[] {
   const origIdxMap = computeOrigIdxMap(measures)
   const events: PlaybackEvent[] = []
@@ -330,112 +344,120 @@ export function buildPlaybackEvents(
   for (const entry of expanded) {
     const m = measures[entry.measureIdx]
     const key = keyOf[entry.measureIdx]
-    const barBeats = barBeatsAt[entry.measureIdx]
+    const barLen = barBeats ? (barBeats[entry.measureIdx] ?? barBeatsAt[entry.measureIdx]) : barBeatsAt[entry.measureIdx]
+    const shift = octaveShifts?.[entry.measureIdx] ?? 0
+    const entryStart = beat
 
     // Multi-measure rest: silence for N measures at the current meter
     if (!Array.isArray(m)) {
-      const silent = ((m as MultiRestBlock)._multiRest || 0) * barBeats
+      const silent = barBeats ? barLen : ((m as MultiRestBlock)._multiRest || 0) * barLen
       if (silent > 0) held = []
       beat += silent
-      continue
-    }
+    } else {
+      const arr = m as MeasureArray
+      const origIdx = origIdxMap.get(entry.measureIdx) ?? -1
 
-    const arr = m as MeasureArray
-    const origIdx = origIdxMap.get(entry.measureIdx) ?? -1
-
-    // A lone whole rest is the notation for a fully silent bar (the renderer
-    // draws it as such) — advance one bar rather than a literal whole note.
-    // A partially filled measure is NOT padded: written durations only.
-    if (arr.length === 1 && arr[0].rest && arr[0].type === 'whole') {
-      held = []
-      beat += barBeats
-      continue
-    }
-
-    for (let j = 0; j < arr.length; j++) {
-      const noteObj = arr[j]
-      const dur = durationBeats(noteObj.type, noteObj.dot) * tupletFactor(noteObj.tuplet)
-
-      // Rest: silence, but time still moves
-      if (noteObj.rest) {
+      // A lone whole rest is the notation for a fully silent bar (the renderer
+      // draws it as such) — advance one bar rather than a literal whole note.
+      // A partially filled measure is NOT padded when barBeats is absent: written durations only.
+      if (arr.length === 1 && arr[0].rest && arr[0].type === 'whole') {
         held = []
-        beat += dur
-        continue
-      }
+        beat += barLen
+      } else {
+        for (let j = 0; j < arr.length; j++) {
+          const noteObj = arr[j]
+          const dur = durationBeats(noteObj.type, noteObj.dot) * tupletFactor(noteObj.tuplet)
 
-      // Tie continuation: the note last struck (all voices of a chord, not just the
-      // melody) now ends where this continuation ends, instead of re-attacking. Set
-      // from its own start: after a grace note a very short main note ends past its
-      // written end. The floor is the shortest a main note sounds: 32nds in a tuplet
-      // of 15 or more can leave less than that between the grace and the end.
-      if (noteObj.tie) {
-        beat += dur
-        for (const ev of held) ev.durBeats = Math.max(0.01, beat - ev.startBeat)
-        if (struck && held.length > 0) (struck.holds ??= []).push({ measureIdx: origIdx, noteIdx: j })
-        continue
-      }
+          // Rest: silence, but time still moves
+          if (noteObj.rest) {
+            held = []
+            beat += dur
+            continue
+          }
 
-      // Unpitched percussion (X): a hit with no pitch. It has a length and
-      // nothing else, so no grace note or chord notes are read off it.
-      if (isUnpitched(noteObj)) {
-        const hit: PlaybackEvent = { startBeat: beat, durBeats: dur, midi: null, measureIdx: origIdx, noteIdx: j }
-        events.push(hit)
-        held = [hit]
-        struck = hit
-        beat += dur
-        continue
-      }
+          // Tie continuation: the note last struck (all voices of a chord, not just the
+          // melody) now ends where this continuation ends, instead of re-attacking. Set
+          // from its own start: after a grace note a very short main note ends past its
+          // written end. The floor is the shortest a main note sounds: 32nds in a tuplet
+          // of 15 or more can leave less than that between the grace and the end.
+          if (noteObj.tie) {
+            beat += dur
+            for (const ev of held) ev.durBeats = Math.max(0.01, beat - ev.startBeat)
+            if (struck && held.length > 0) (struck.holds ??= []).push({ measureIdx: origIdx, noteIdx: j })
+            continue
+          }
 
-      const struckAt = events.length
-      let mainStart = beat
-      let mainDur = dur
+          // Unpitched percussion (X): a hit with no pitch. It has a length and
+          // nothing else, so no grace note or chord notes are read off it.
+          if (isUnpitched(noteObj)) {
+            const hit: PlaybackEvent = { startBeat: beat, durBeats: dur, midi: null, measureIdx: origIdx, noteIdx: j }
+            events.push(hit)
+            held = [hit]
+            struck = hit
+            beat += dur
+            continue
+          }
 
-      // Grace note (倚音) borrows the front of the main note
-      if (noteObj.graceNote) {
-        const g = noteObj.graceNote
-        events.push({
-          startBeat: beat,
-          durBeats: GRACE_BEATS,
-          midi: noteToMidi(g.degree, g.octave, g.accidental, key),
-          measureIdx: origIdx,
-          noteIdx: j,
-        })
-        mainStart = beat + GRACE_BEATS
-        mainDur = Math.max(0.01, dur - GRACE_BEATS)
-      }
+          const struckAt = events.length
+          let mainStart = beat
+          let mainDur = dur
 
-      const firstHeld = events.length
-      events.push({
-        startBeat: mainStart,
-        durBeats: mainDur,
-        midi: noteToMidi(noteObj.degree, noteObj.octave, noteObj.accidental, key),
-        measureIdx: origIdx,
-        noteIdx: j,
-      })
+          // Grace note (倚音) borrows the front of the main note
+          if (noteObj.graceNote) {
+            const g = noteObj.graceNote
+            events.push({
+              startBeat: beat,
+              durBeats: GRACE_BEATS,
+              midi: noteToMidi(g.degree, g.octave, g.accidental, key) + shift,
+              measureIdx: origIdx,
+              noteIdx: j,
+            })
+            mainStart = beat + GRACE_BEATS
+            mainDur = Math.max(0.01, dur - GRACE_BEATS)
+          }
 
-      // Chord notes (double stops) sound with the melody note
-      if (noteObj.chordNotes) {
-        for (const cn of noteObj.chordNotes) {
+          const firstHeld = events.length
           events.push({
             startBeat: mainStart,
             durBeats: mainDur,
-            midi: noteToMidi(cn.degree, cn.octave, cn.accidental, key),
+            midi: noteToMidi(noteObj.degree, noteObj.octave, noteObj.accidental, key) + shift,
             measureIdx: origIdx,
             noteIdx: j,
           })
+
+          // Chord notes (double stops) sound with the melody note
+          if (noteObj.chordNotes) {
+            for (const cn of noteObj.chordNotes) {
+              events.push({
+                startBeat: mainStart,
+                durBeats: mainDur,
+                midi: noteToMidi(cn.degree, cn.octave, cn.accidental, key) + shift,
+                measureIdx: origIdx,
+                noteIdx: j,
+              })
+            }
+          }
+          held = events.slice(firstHeld)
+          struck = events[struckAt]
+
+          const ornament = SOUNDED.find((o) => noteObj.ornaments?.includes(o))
+          if (ornament) {
+            ornamented.set(events[firstHeld], {
+              ornament,
+              upper: neighbourOf(noteObj, 1, key) + shift,
+              lower: neighbourOf(noteObj, -1, key) + shift,
+            })
+          }
+
+          beat += dur
         }
       }
-      held = events.slice(firstHeld)
-      struck = events[struckAt]
+    }
 
-      const ornament = SOUNDED.find((o) => noteObj.ornaments?.includes(o))
-      if (ornament) {
-        ornamented.set(events[firstHeld], {
-          ornament, upper: neighbourOf(noteObj, 1, key), lower: neighbourOf(noteObj, -1, key),
-        })
-      }
-
-      beat += dur
+    if (barBeats) {
+      // A short bar leaves silent beats before the next barline: nothing is held across the gap
+      if (beat < entryStart + barLen - 1e-6) held = []
+      beat = entryStart + barLen
     }
   }
 
@@ -451,9 +473,115 @@ export function buildPlaybackEvents(
     .sort((a, b) => a.startBeat - b.startBeat)
 }
 
+/**
+ * Build playback events for every row of a full score, sorted by `startBeat`.
+ * Performance order is expanded once from row 0 (which carries all steering
+ * `_directions` while repeats/endings sit on every row), and every row plays in
+ * that order using `score.barBeats` so equal beats line up across rows.
+ */
+export function buildFullPlayback(score: FullScore): PlaybackEvent[] {
+  if (score.rows.length === 0) return []
+  const expanded = expandRepeats(score.rows[0].measures)
+  const tempo = parseInt(score.tempoStr) || undefined
+  const all: PlaybackEvent[] = []
+  for (const row of score.rows) {
+    const rowEvents = buildPlaybackEvents(
+      expanded,
+      row.measures,
+      row.keyStr,
+      score.timeStr,
+      tempo,
+      score.barBeats,
+      row.octaveShifts,
+    )
+    for (const ev of rowEvents) {
+      ev.partIdx = row.index
+      all.push(ev)
+    }
+  }
+  all.sort((a, b) => a.startBeat - b.startBeat)
+  return all
+}
+
 /** Total length in beats — the end of the last sounding note. */
 export function totalBeatsOf(events: PlaybackEvent[]): number {
   return events.reduce((max, e) => Math.max(max, e.startBeat + e.durBeats), 0)
+}
+
+/** One contiguous sounding interval of a rendered note (grace, chords & ornaments merged). */
+export interface NoteSpan {
+  start: number
+  end: number
+  measureIdx: number
+  noteIdx: number
+}
+
+/** Per-row highlight timeline for O(1)-amortized rAF lookups without scanning all events. */
+export interface RowTimeline {
+  partIdx: number | undefined
+  spans: NoteSpan[]
+}
+
+/** Group sorted `PlaybackEvent[]` by row into merged non-overlapping note spans. */
+export function buildRowTimelines(events: PlaybackEvent[]): RowTimeline[] {
+  const byPart = new Map<number | undefined, NoteSpan[]>()
+  for (const ev of events) {
+    let spans = byPart.get(ev.partIdx)
+    if (!spans) {
+      spans = []
+      byPart.set(ev.partIdx, spans)
+    }
+    const end = ev.startBeat + ev.durBeats
+    const last = spans[spans.length - 1]
+    if (last && last.measureIdx === ev.measureIdx && last.noteIdx === ev.noteIdx && ev.startBeat <= last.end + 1e-6) {
+      if (end > last.end) last.end = end
+    } else {
+      spans.push({ start: ev.startBeat, end, measureIdx: ev.measureIdx, noteIdx: ev.noteIdx })
+    }
+  }
+  const out: RowTimeline[] = []
+  byPart.forEach((spans, partIdx) => out.push({ partIdx, spans }))
+  return out
+}
+
+/**
+ * Find the span sounding at `pos` in one row, starting from the previous frame's `cursor`.
+ * Normal playback advances 0 or 1 step (O(1)); seeks fall back to binary search (O(log N)).
+ * Returns `span: null` whenever the row is silent at `pos`.
+ */
+export function activeSpanAt(
+  spans: NoteSpan[],
+  cursor: number,
+  pos: number,
+): { cursor: number; span: NoteSpan | null } {
+  const n = spans.length
+  if (n === 0) return { cursor: -1, span: null }
+  let idx = cursor
+  if (idx >= n || (idx >= 0 && spans[idx].start > pos + 1e-6)) {
+    let lo = 0
+    let hi = n - 1
+    idx = -1
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1
+      if (spans[mid].start <= pos + 1e-6) { idx = mid; lo = mid + 1 }
+      else hi = mid - 1
+    }
+  } else if (idx + 1 < n && spans[idx + 1].start <= pos + 1e-6) {
+    if (idx + 8 < n && spans[idx + 8].start <= pos + 1e-6) {
+      let lo = idx + 1
+      let hi = n - 1
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1
+        if (spans[mid].start <= pos + 1e-6) { idx = mid; lo = mid + 1 }
+        else hi = mid - 1
+      }
+    } else {
+      while (idx + 1 < n && spans[idx + 1].start <= pos + 1e-6) idx++
+    }
+  }
+  if (idx < 0) return { cursor: -1, span: null }
+  const s = spans[idx]
+  return { cursor: idx, span: pos < s.end - 1e-6 ? s : null }
 }
 
 /**
@@ -462,6 +590,7 @@ export function totalBeatsOf(events: PlaybackEvent[]): number {
  * D.C. replays it): the occurrence closest to `nearBeat`, the current playback
  * position. A grace note and its main note share (measureIdx, noteIdx) but are
  * one occurrence — it starts at the grace; so are the notes of an ornament.
+ * In a full score, pass `partIdx` (`data-p`) to match only that row's events.
  * Returns null when no event matches.
  */
 export function nearestNoteStart(
@@ -469,10 +598,12 @@ export function nearestNoteStart(
   measureIdx: number,
   noteIdx: number,
   nearBeat: number,
+  partIdx?: number,
 ): number | null {
   let best: number | null = null
   let lastStart = -Infinity
   for (const ev of events) {
+    if (partIdx !== undefined && ev.partIdx !== partIdx) continue
     const is = (at: { measureIdx: number; noteIdx: number }) => at.measureIdx === measureIdx && at.noteIdx === noteIdx
     if (!is(ev) && !ev.holds?.some(is)) continue
     // Same occurrence as the previous match (grace + main, chord voices, an ornament): skip

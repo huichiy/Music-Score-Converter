@@ -14,7 +14,7 @@ import type { PlaybackEvent } from './playback'
 import { totalBeatsOf } from './playback'
 
 export interface Player {
-  load(events: PlaybackEvent[], bpm: number): Promise<void>
+  load(events: PlaybackEvent[], bpm: number, rowCount?: number): Promise<void>
   play(): void
   pause(): void
   /** Stop and rewind. `letRing` keeps the sounding notes' own release tail
@@ -30,13 +30,74 @@ export interface Player {
 
 type ToneModule = typeof import('tone')
 
-/** The melody synth's volume, in dB. */
+/** The melody synth's volume for a single part, in dB. */
 const MELODY_DB = -8
 /** How far an X hit sits under the melody, in dB. */
 const X_HIT_STEP_DB = 4
 /** The drum's pitch. Not lower: at C2 nearly all of the hit sat under 150 Hz,
  *  which laptop and phone speakers don't play, so the X was silent there. */
 const X_HIT_NOTE = 'G3'
+const MIN_POLYPHONY = 64
+const MAX_POLYPHONY = 256
+const MAX_ROW_DROP_DB = -14
+const POLYPHONY_WINDOW_BEATS = 1.5
+const LIMITER_THRESHOLD_DB = -1
+
+/**
+ * Melody volume in dB for `rows` simultaneous rows: falls as −10·log10(rows) dB
+ * below `MELODY_DB`, with the drop never below −14 dB. Single part (1 row) stays
+ * at `MELODY_DB` (-8 dB).
+ */
+export function rowVolumeDb(rows: number): number {
+  const n = Math.max(1, rows)
+  const drop = Math.max(MAX_ROW_DROP_DB, -10 * Math.log10(n))
+  return MELODY_DB + drop
+}
+
+/**
+ * Greatest number of pitched notes sounding within `windowBeats` (an active note
+ * plus its release window, i.e. `[startBeat, startBeat + durBeats + windowBeats]`).
+ */
+export function peakPolyphony(events: PlaybackEvent[], windowBeats = POLYPHONY_WINDOW_BEATS): number {
+  const starts: number[] = []
+  const ends: number[] = []
+  for (const ev of events) {
+    if (ev.midi === null) continue
+    starts.push(ev.startBeat)
+    ends.push(ev.startBeat + ev.durBeats + windowBeats)
+  }
+  if (starts.length === 0) return 0
+  starts.sort((a, b) => a - b)
+  ends.sort((a, b) => a - b)
+  let cur = 0
+  let best = 0
+  let i = 0
+  let j = 0
+  while (i < starts.length) {
+    if (starts[i] <= ends[j] + 1e-9) {
+      cur++
+      if (cur > best) best = cur
+      i++
+    } else {
+      cur--
+      j++
+    }
+  }
+  return best
+}
+
+/** PolySynth `maxPolyphony` for `events`: single part stays 64; multi-row clamps peak to [64, 256]. */
+export function polyphonyFor(events: PlaybackEvent[], rows = 1): number {
+  if (rows <= 1) return MIN_POLYPHONY
+  return Math.min(MAX_POLYPHONY, Math.max(MIN_POLYPHONY, peakPolyphony(events)))
+}
+
+function inferRowCount(events: PlaybackEvent[], rowCount?: number): number {
+  if (rowCount !== undefined) return Math.max(1, rowCount)
+  const parts = new Set<number>()
+  for (const ev of events) if (ev.partIdx !== undefined) parts.add(ev.partIdx)
+  return Math.max(1, parts.size)
+}
 
 let tonePromise: Promise<ToneModule> | null = null
 
@@ -60,13 +121,25 @@ export async function createPlayer(): Promise<Player> {
   await Tone.start()
 
   const transport = Tone.getTransport()
+  // Limiter + soft-ceiling shaper for multi-row playback so simultaneous parts never clip over 1.0
+  // (Tone.Limiter wraps DynamicsCompressorNode with a 3 ms attack that can briefly pass extreme unison spikes).
+  // Single-part playback connects straight to destination so its sound is completely unchanged
+  // (DynamicsCompressorNode's 30 dB knee would otherwise compress -8 dB single-part output).
+  const ceiling = new Tone.WaveShaper((x) => {
+    const ax = Math.abs(x)
+    if (ax <= 0.85) return x
+    return Math.sign(x) * (0.85 + 0.14 * Math.tanh((ax - 0.85) / 0.14))
+  }, 4096).toDestination()
+  const limiter = new Tone.Limiter(LIMITER_THRESHOLD_DB).connect(ceiling)
+  let routedToLimiter = false
+
   // PolySynth so chords (double stops) sound together; FMSynth is the
   // wind-instrument-ish preset chosen during the A/B demo.
   const synth = new Tone.PolySynth(Tone.FMSynth).toDestination()
   synth.volume.value = MELODY_DB
   // A voice stays taken until its release has died away, so a fast trill holds many at once:
   // the default 32 dropped notes on a trilled chord at a high tempo and speed
-  synth.maxPolyphony = 64
+  synth.maxPolyphony = MIN_POLYPHONY
   // Unpitched X: one drum-like hit for every instrument, a fixed step under the
   // melody so it doesn't drown the tune. Sustain 0 — it dies away by itself
   // whatever the written length, so it is only ever attacked.
@@ -80,6 +153,9 @@ export async function createPlayer(): Promise<Player> {
   let total = 0
   let baseBpm = 90
   let rate = 1
+  // MembraneSynth is monophonic and throws if triggered twice at the exact same audio time
+  // (e.g. two percussion rows hitting on the same beat in a full score).
+  let lastXTime = -1
   // Tone applies a seek one lookAhead (~100 ms) in the future, so the audible
   // clock keeps reporting the OLD position until then — which would snap the
   // slider back. Report the target until the jump has actually happened.
@@ -91,7 +167,7 @@ export async function createPlayer(): Promise<Player> {
   const halt = () => { if (transport.state !== 'stopped') transport.stop() }
 
   return {
-    async load(events, bpm) {
+    async load(events, bpm, rowCount) {
       halt()
       transport.cancel()
       transport.ticks = 0
@@ -101,16 +177,43 @@ export async function createPlayer(): Promise<Player> {
       transport.bpm.value = bpm * rate
       total = totalBeatsOf(events)
 
+      const rows = inferRowCount(events, rowCount)
+      const useLimiter = rows > 1
+      if (useLimiter !== routedToLimiter) {
+        synth.disconnect()
+        xHit.disconnect()
+        if (useLimiter) {
+          synth.connect(limiter)
+          xHit.connect(limiter)
+        } else {
+          synth.toDestination()
+          xHit.toDestination()
+        }
+        routedToLimiter = useLimiter
+      }
+      const melodyDb = rowVolumeDb(rows)
+      synth.volume.value = melodyDb
+      xHit.volume.value = melodyDb - X_HIT_STEP_DB
+      synth.maxPolyphony = polyphonyFor(events, rows)
+
       const ppq = transport.PPQ
+      const scheduledXTicks = new Set<number>()
       for (const ev of events) {
         // Times MUST stay in ticks ("<n>i" is Tone's tick notation). Converting
         // to seconds here would freeze the schedule at the current BPM, so the
         // speed slider would only affect notes scheduled afterwards.
-        const startTicks = `${Math.round(ev.startBeat * ppq)}i`
+        const ticks = Math.round(ev.startBeat * ppq)
+        const startTicks = `${ticks}i`
         const durTicks = `${Math.max(1, Math.round(ev.durBeats * ppq))}i`
         const midi = ev.midi
+        if (midi === null) {
+          if (scheduledXTicks.has(ticks)) continue
+          scheduledXTicks.add(ticks)
+        }
         transport.schedule((time) => {
           if (midi === null) {
+            if (time <= lastXTime) return
+            lastXTime = time
             xHit.triggerAttack(X_HIT_NOTE, time)
             return
           }
@@ -123,7 +226,10 @@ export async function createPlayer(): Promise<Player> {
       }
     },
     play() { transport.start() },
-    pause() { transport.pause() },
+    pause() {
+      transport.pause()
+      synth.releaseAll()
+    },
     stop(letRing = false) {
       halt()
       transport.ticks = 0
@@ -160,6 +266,8 @@ export async function createPlayer(): Promise<Player> {
       transport.cancel()
       synth.dispose()
       xHit.dispose()
+      limiter.dispose()
+      ceiling.dispose()
     },
   }
 }
