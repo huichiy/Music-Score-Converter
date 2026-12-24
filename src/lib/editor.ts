@@ -762,6 +762,10 @@ const NOTE_SUFFIX = '(?:-+|\\.(?:/{1,3})?|/{1,3})?'
 const NOTE_OCTAVE = "(?:'+|,+)"
 const NOTE_SRC = `(?:[#b]?[0-7]${NOTE_OCTAVE}?(?::[#b]?[1-7]${NOTE_OCTAVE}?)*|[Xx])${NOTE_SUFFIX}`
 const NOTE_AT = new RegExp(NOTE_SRC, 'y')
+// A chunk holding a dash with a length, piece by piece: that dash, a run of plain dashes (up to the
+// dash that carries the length), or a note whose own dashes stop there too
+const HELD_PIECE = new RegExp(
+  `-(?:\\.(?:/{1,3})?|/{1,3})|(?:-(?![./]))+|${NOTE_SRC.replace(NOTE_SUFFIX, '(?:(?:-(?![./]))+|\\.(?:/{1,3})?|/{1,3})?')}`, 'y')
 const X_NOTE = new RegExp(`^[Xx](${NOTE_SUFFIX})$`)
 const VOLTA_AT = /\{\d+\}/y
 // A key change `1=D`: the header's key grammar (textHeader.ts), cut out of the body
@@ -772,12 +776,12 @@ const KEY_CHANGE_AT = new RegExp(KEY_CHANGE_SRC, 'y')
  * those notes with their offsets in the chunk. Null when any part of it is not a note: such
  * a chunk keeps its old reading (first note only, or ignored), so `6/8` stays a single 6.
  */
-function splitGluedNotes(chunk: string): { text: string; start: number; end: number }[] | null {
+function splitGluedNotes(chunk: string, piece = NOTE_AT): { text: string; start: number; end: number }[] | null {
   const out: { text: string; start: number; end: number }[] = []
   let p = 0
   while (p < chunk.length) {
-    NOTE_AT.lastIndex = p
-    const m = NOTE_AT.exec(chunk)
+    piece.lastIndex = p
+    const m = piece.exec(chunk)
     if (!m) return null
     out.push({ text: m[0], start: p, end: p + m[0].length })
     p += m[0].length
@@ -965,7 +969,11 @@ function tokenize(text: string, offset: number = 0): TokenWithPos[] {
       j++
     }
     if (j === i) { i++; continue }
-    push(text.slice(i, j), i, j)
+    const chunk = text.slice(i, j)
+    // A dash with a length glued on (`5-/`, `-/6/`) is read as if there were a space before and after it
+    const pieces = /-[./]/.test(chunk) ? splitGluedNotes(chunk, HELD_PIECE) : null
+    if (pieces) for (const p of pieces) push(p.text, i + p.start, i + p.end)
+    else push(chunk, i, j)
     i = j
   }
   return tokens

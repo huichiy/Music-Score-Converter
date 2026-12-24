@@ -444,7 +444,7 @@ describe('parseFromText: a dash with a length', () => {
   assertEq('a slur may end on it', notesOf(at('4/4', '( 1 -/ ) 2').measures).map((n) => [n.slurStart, n.slurStop]), [[true, false], [false, true], [false, false]])
   assertEq('…or start on it', notesOf(at('4/4', '1 ( -/ 2 )').measures).map((n) => [n.slurStart, n.slurStop]), [[false, false], [true, false], [false, true]])
   assertEq('a plain dash after it is a beat of its own', tokens(at('4/4', '5 -/ - 5/ 1').measures), ['5:1', '~5:0.5', '~5:1', '5:0.5', '1:1'])
-  assertEq('glued to a note it keeps the old reading', tokens(at('4/4', '5-/ 6 5-. 6').measures), ['5:1', '6:1', '5:1', '6:1'])
+  assertEq('glued to a note it reads as if spaced', tokens(at('4/4', '5-/ 6 5-. 6').measures), ['5:1', '~5:0.5', '6:1', '5:1', '~5:1.5', '6:1'])
   assertEq('a blank line before it breaks there', breaks(at('4/4', '1 2 3 4 |\n\n-. 5/ 1 1').measures), [1])
 })
 

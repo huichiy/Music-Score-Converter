@@ -1179,6 +1179,27 @@ describe('a [N] block with signs before it on its line (followups-2026-12 06)', 
   assertEq('signs on the same line as the notes: still a grace note', shape(ms('1 2 3 4 &mf [2]')), ['1234 &mf'])
 })
 
+describe('a dash with a length glued to what is before it (followups-2026-12 06)', () => {
+  const glued: Array<[string, string]> = [
+    ['5-/', '5 -/'], ['5-.', '5 -.'], ['5-//', '5 -//'], ['5-./', '5 -./'], ['5-///', '5 -///'],
+    ['5 -/6/', '5 -/ 6/'], ['5-/6', '5 -/ 6'], ['12-/', '1 2 -/'], ['5\'-/', '5\' -/'], ['#5,-.', '#5, -.'],
+    ['5:3-/', '5:3 -/'], ['5:3--/', '5:3- -/'], ['X-/', 'X -/'], ['0-/', '0 -/'], ['0-.5/', '0 -. 5/'],
+    ['5--/', '5- -/'], ['5 --.', '5 - -.'], ['5 ---//', '5 -- -//'], ['5 -/-/', '5 -/ -/'], ['5 -/--', '5 -/ --'],
+    ['5/-/', '5/ -/'], ['5.-/', '5. -/'], ['5--//6', '5- -// 6'], ['5[tr]-/', '5[tr] -/'], ['5-/[>]', '5 -/[>]'],
+    ['(5-/)', '( 5 -/ )'], ['~3 1/-/2/', '~3 1/ -/ 2/'],
+  ]
+  for (const [a, b] of glued) assertEq(`${JSON.stringify(a)} = ${JSON.stringify(b)}`, ms(`${a} |`), ms(`${b} |`))
+  assertEq('5-/ holds the 5 for half a beat', ms('5-/ |')[0], ms('5 -/ |')[0])
+  // Plain dashes keep their meaning
+  for (const [text, beats] of [['5-', [2]], ['5--', [3]], ['5/-', [1]], ['5.-', [1]]] as const) {
+    assertEq(`${text} as before`, (ms(`${text} |`)[0] as MeasureArray).map(n => noteBeats(n)), beats)
+  }
+  // Each piece has its own text range, for the caret
+  const spans = (text: string) => parse(text).positions.map(p => text.slice(p.start, p.end))
+  assertEq('caret ranges', spans('5-/ 3 -/6/ |'), ['5', '-/', '3', '-/', '6/'])
+  assertEq('…with plain dashes before the last', spans('5--/ |'), ['5-', '-/'])
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)
