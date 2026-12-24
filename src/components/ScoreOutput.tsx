@@ -9,8 +9,12 @@ interface ScoreOutputProps {
 
 export default function ScoreOutput({ svgHtml, outputRef, onNoteClick, onNoteSeek }: ScoreOutputProps) {
   const editModeA = useScoreStore((s) => s.editModeA)
+  const scoreView = useScoreStore((s) => s.scoreView)
+  const isFull = scoreView === 'full'
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    // Popup edit is disabled in full score; full-score note seek arrives in Task 5
+    if (isFull) return
     const target = e.target as Element
     const noteEl = target.closest('[data-m]') as HTMLElement | null
     if (!noteEl) return
@@ -25,7 +29,7 @@ export default function ScoreOutput({ svgHtml, outputRef, onNoteClick, onNoteSee
   return (
     <div
       ref={outputRef}
-      className={`score-output px-4 py-6 ${editModeA ? 'edit-mode' : ''}`}
+      className={`score-output px-4 py-6 ${!isFull && editModeA ? 'edit-mode' : ''}`}
       dangerouslySetInnerHTML={{ __html: svgHtml }}
       onClick={handleClick}
     />

@@ -66,6 +66,7 @@ Music-Score-Converter/
 │   ├── components/
 │   │   ├── EditNotePopup.tsx        — Route A click-to-edit popup (pitch, length, rest, 装饰音 — only those `offeredOrnaments` allows)
 │   │   ├── EditTextOverlay.tsx      — Route B full-screen text editor
+│   │   ├── FullScorePanel.tsx       — Full-score part checkboxes grouped under family headings in score order (last ticked disabled)
 │   │   ├── LandingPage.tsx          — Marketing/intro layer (no tool widgets)
 │   │   ├── OcrSection.tsx           — OCR drop zone + open settings
 │   │   ├── OcrSettings.tsx          — BYOK provider / model / key modal
@@ -81,7 +82,7 @@ Music-Score-Converter/
 │   │   └── useBackdropClose.ts      — modal backdrop that closes only when the press STARTED on it
 │   ├── lib/
 │   │   ├── scoreFile.ts             — file → LoadedScore, pure (no store, no DOM): kind check, MusicXML/MXL/MIDI/ABC reading, part listing + melody scoring, transpose options
-│   │   ├── fullScore.ts             — the full score (总谱) as data: `familyOf` / `scoreOrder` (吹管 弹拨 打击 拉弦 人声 其他), `buildFullScore` (ticked parts → rows of equal bar count, shared marks, concert keys, `barBeats`), `transposeFullScore`
+│   │   ├── fullScore.ts             — the full score (总谱) as data: `familyOf` / `scoreOrder` (吹管 弹拨 打击 拉弦 人声 其他), `collectParts` (visible parts: `partEdits` before file, skips hidden, reports unparseable), `buildFullScore` (ticked parts → rows of equal bar count, shared marks, concert keys, `barBeats`), `transposeFullScore`
 │   │   ├── scoreGrid.ts             — shared horizontal layout grid for the full score: `planGrid` (`ScoreGrid`, `GridBar`), aligns equal beats across rows using `renderer.ts`'s width/room/line-breaking helpers
 │   │   ├── fullScoreSvg.ts          — full-score SVG page assembler: `renderFullScoreSVG` (`SystemBox`), stacks `renderRowOnGrid` lines into systems with part names, family brackets, system lines, group barlines, repeat signs, double lines and `renderHeader`
 │   │   ├── parser.ts                — MusicXML parser, MIDI reader (midiToJianpu), pitch conversion, transposition
@@ -108,7 +109,7 @@ Music-Score-Converter/
 │   │       ├── prompts.ts           — Shared system/user prompts
 │   │       ├── utils.ts             — response extractors, timeout, HTTP error wording, image types, normalize / merge
 │   │       └── adapters/{worker,gemini,anthropic,openai,groq,custom,openaiCompat}.ts   — `worker` = the built-in 默认 channel
-│   ├── store/scoreStore.ts          — Zustand global state (`commitScore` = one-`set` load)
+│   ├── store/scoreStore.ts          — Zustand global state (`commitScore` = one-`set` load, resets full-score state whenever `partSource` changes; `scoreView`, `hiddenParts`, `partEdits`, `fullScore`)
 │   └── types/score.ts               — NoteObject, MeasureArray, ChordNote, Articulation, GraceNote, `isUnpitched`
 ├── js/                              — LEGACY pre-React vanilla app (tracked for history, NOT built or served — src/ is truth; js/config.js is gitignored)
 ├── tests/                           — Manual test fixtures: test_scale.mid, test_score.mxl, test_articulations.xml (notations-import verification); test_ornaments.xml (笛子装饰音 import, also read by test-ornaments.ts); `full_score.xml` (茉莉花 opening, 7 parts in an order other than the score order, read by test-full-score.ts); `fidelity_*.xml` / `.abc` are also read by test-audit2-app.ts (score-fidelity round-trip acceptance)

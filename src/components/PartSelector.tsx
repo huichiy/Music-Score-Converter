@@ -12,8 +12,9 @@ export default function PartSelector({ onPartChange }: PartSelectorProps) {
   const showAutoDetect = useScoreStore((s) => s.showAutoDetect)
   const matchedMyPart = useScoreStore((s) => s.matchedMyPart)
   const setMatchedMyPart = useScoreStore((s) => s.setMatchedMyPart)
+  const scoreView = useScoreStore((s) => s.scoreView)
 
-  if (!showPartSelector) return null
+  if (!showPartSelector || scoreView === 'full') return null
 
   // Picking a part by hand IS the signal that this is the user's instrument —
   // remember it so every later score defaults here instead of to the melody.

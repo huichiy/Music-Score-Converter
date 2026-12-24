@@ -7,8 +7,8 @@ import { addDirections, classifyDirection } from './directions'
 import { noteBeats } from './duration'
 import { barBeatsOf } from './meter'
 import { isWholeRestMeasure } from './renderer'
-import { ScoreFileError } from './scoreFile'
-import type { ParsedPart } from './scoreFile'
+import { ScoreFileError, parseSourcePart } from './scoreFile'
+import type { ParsedPart, PartSource, XmlParser } from './scoreFile'
 import type { Measure, MeasureArray, NoteObject } from '../types/score'
 
 // ── Families ─────────────────────────────────────────────────
@@ -223,6 +223,40 @@ function withKeyMark(measures: MeasureArray[], key: string): MeasureArray[] {
   for (const k of Object.keys(measures[0])) if (!/^\d+$/.test(k)) marksIn(first)[k] = from[k]
   first._key = key
   return [first, ...measures.slice(1)]
+}
+
+/**
+ * Collect the visible parts of a multi-part source for the full score.
+ * Hidden parts are skipped; saved edits take precedence over re-parsing the source;
+ * parts that fail to parse are omitted and reported in `failed`.
+ */
+export function collectParts(
+  source: PartSource,
+  names: string[],
+  edits: Record<number, ParsedPart>,
+  hidden: readonly number[],
+  fileName: string,
+  parse: XmlParser,
+): { parts: FullPart[]; failed: string[] } {
+  const hiddenSet = new Set(hidden)
+  const parts: FullPart[] = []
+  const failed: string[] = []
+  for (let index = 0; index < names.length; index++) {
+    if (hiddenSet.has(index)) continue
+    const name = names[index]
+    const edited = edits[index]
+    if (edited) {
+      parts.push({ index, name, part: edited })
+      continue
+    }
+    try {
+      const part = parseSourcePart(source, index, fileName, parse)
+      parts.push({ index, name, part })
+    } catch {
+      failed.push(name)
+    }
+  }
+  return { parts, failed }
 }
 
 /** `parts` are the ticked ones, any order. Throws a ScoreFileError when empty. */

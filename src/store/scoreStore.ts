@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import type { Measure, NoteObject } from '@/types/score'
-import { loadMeasuresPerLine } from '@/lib/layoutPrefs'
-import type { PartSource } from '@/lib/scoreFile'
+import { loadMeasuresPerLine } from '../lib/layoutPrefs'
+import type { ParsedPart, PartSource } from '@/lib/scoreFile'
+import type { FullScore } from '@/lib/fullScore'
 
 // What a finished load (or a part change, or text import) replaces. Applied in one `set`,
 // so no subscriber ever sees the new measures next to the old part list or key.
@@ -9,7 +10,12 @@ type ScoreCore = Pick<ScoreStore,
   'originalMeasures' | 'originalKeyStr' | 'originalTimeStr' | 'originalTitleStr' | 'originalTempoStr' |
   'currentMeasures' | 'currentKeyStr' | 'transposeKey'>
 export type ScorePatch = ScoreCore & Partial<Pick<ScoreStore,
-  'currentFile' | 'partSource' | 'partNames' | 'selectedPartIdx' | 'showPartSelector' | 'showAutoDetect' | 'matchedMyPart'>>
+  'currentFile' | 'partSource' | 'partNames' | 'selectedPartIdx' | 'showPartSelector' | 'showAutoDetect' | 'matchedMyPart' |
+  'originalTransposeSemis' | 'scoreView' | 'hiddenParts' | 'partEdits' | 'fullScore' | 'baseFullScore' |
+  'editModeA' | 'popupNote' | 'editTextVisible'>>
+
+const readIsDark = () =>
+  typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'dark'
 
 interface ScoreStore {
   // File
@@ -24,6 +30,7 @@ interface ScoreStore {
   originalTimeStr: string
   originalTitleStr: string
   originalTempoStr: string
+  originalTransposeSemis: number | undefined
   currentMeasures: Measure[] | null
   currentKeyStr: string
 
@@ -33,6 +40,13 @@ interface ScoreStore {
   showPartSelector: boolean
   showAutoDetect: boolean
   matchedMyPart: boolean   // the selected part came from the user's remembered instrument
+
+  // Full score (总谱)
+  scoreView: 'part' | 'full'
+  hiddenParts: number[]
+  partEdits: Record<number, ParsedPart>
+  fullScore: FullScore | null      // as shown (transposed)
+  baseFullScore: FullScore | null  // un-transposed full score (original header key & rows)
 
   // Conversion UI
   isConverted: boolean
@@ -75,6 +89,10 @@ interface ScoreStore {
   setShowPartSelector: (v: boolean) => void
   setShowAutoDetect: (v: boolean) => void
   setMatchedMyPart: (v: boolean) => void
+  setScoreView: (view: 'part' | 'full') => void
+  setPartHidden: (index: number, hidden: boolean) => void
+  setPartEdit: (index: number, part: ParsedPart) => void
+  setFullScore: (score: FullScore | null, base?: FullScore | null) => void
   setIsConverted: (v: boolean) => void
   setIsConverting: (v: boolean) => void
   setErrorMsg: (msg: string) => void
@@ -100,13 +118,19 @@ const initialState = {
   originalTimeStr: '4/4',
   originalTitleStr: '',
   originalTempoStr: '',
+  originalTransposeSemis: undefined as number | undefined,
   currentMeasures: null,
   currentKeyStr: 'C',
-  partNames: [],
+  partNames: [] as string[],
   selectedPartIdx: 0,
   showPartSelector: false,
   showAutoDetect: false,
   matchedMyPart: false,
+  scoreView: 'part' as 'part' | 'full',
+  hiddenParts: [] as number[],
+  partEdits: {} as Record<number, ParsedPart>,
+  fullScore: null as FullScore | null,
+  baseFullScore: null as FullScore | null,
   isConverted: false,
   isConverting: false,
   errorMsg: '',
@@ -121,7 +145,7 @@ const initialState = {
   ocrError: '',
   ocrMode: 'jianpu' as const,
   ocrResult: null,
-  isDark: document.documentElement.getAttribute('data-theme') === 'dark',
+  isDark: readIsDark(),
 }
 
 export const useScoreStore = create<ScoreStore>()((set) => ({
@@ -131,12 +155,54 @@ export const useScoreStore = create<ScoreStore>()((set) => ({
   setOriginal: (measures, keyStr, timeStr, titleStr, tempoStr) =>
     set({ originalMeasures: measures, originalKeyStr: keyStr, originalTimeStr: timeStr, originalTitleStr: titleStr, originalTempoStr: tempoStr }),
   setCurrent: (measures, keyStr) => set({ currentMeasures: measures, currentKeyStr: keyStr }),
-  commitScore: (patch) => set({ ...patch, isConverted: true, errorMsg: '' }),
+  commitScore: (patch) => set({
+    // Replacing partSource means a new file load or fresh OCR import: reset all full-score session state.
+    ...('partSource' in patch ? {
+      scoreView: 'part' as const,
+      hiddenParts: [],
+      partEdits: {},
+      fullScore: null,
+      baseFullScore: null,
+      originalTransposeSemis: undefined,
+      editModeA: false,
+      popupNote: null,
+      editTextVisible: false,
+    } : {}),
+    ...patch,
+    isConverted: true,
+    errorMsg: '',
+  }),
   setPartNames: (names) => set({ partNames: names }),
   setSelectedPartIdx: (idx) => set({ selectedPartIdx: idx }),
   setShowPartSelector: (v) => set({ showPartSelector: v }),
   setShowAutoDetect: (v) => set({ showAutoDetect: v }),
   setMatchedMyPart: (v) => set({ matchedMyPart: v }),
+  setScoreView: (view) => set(
+    view === 'full'
+      ? { scoreView: 'full', editModeA: false, popupNote: null, editTextVisible: false }
+      : { scoreView: 'part' },
+  ),
+  setPartHidden: (index, hidden) => set((state) => {
+    if (hidden) {
+      if (state.hiddenParts.includes(index)) return {}
+      const next = [...state.hiddenParts, index]
+      // The last ticked box cannot be unticked
+      if (state.partNames.length > 0) {
+        const visible = state.partNames.filter((_, i) => !next.includes(i)).length
+        if (visible < 1) return {}
+      }
+      return { hiddenParts: next }
+    }
+    if (!state.hiddenParts.includes(index)) return {}
+    return { hiddenParts: state.hiddenParts.filter((i) => i !== index) }
+  }),
+  setPartEdit: (index, part) => set((state) => ({
+    partEdits: { ...state.partEdits, [index]: part },
+  })),
+  setFullScore: (fullScore, base) => set((state) => ({
+    fullScore,
+    baseFullScore: base !== undefined ? base : (fullScore === null ? null : state.baseFullScore),
+  })),
   setIsConverted: (v) => set({ isConverted: v }),
   setIsConverting: (v) => set({ isConverting: v }),
   setErrorMsg: (msg) => set({ errorMsg: msg }),
@@ -156,6 +222,6 @@ export const useScoreStore = create<ScoreStore>()((set) => ({
   reset: () => set({
     ...initialState,
     measuresPerLine: loadMeasuresPerLine(),
-    isDark: document.documentElement.getAttribute('data-theme') === 'dark',
+    isDark: readIsDark(),
   }),
 }))

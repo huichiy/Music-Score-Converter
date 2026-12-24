@@ -22,6 +22,7 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
   const currentKeyStr = useScoreStore((s) => s.currentKeyStr)
   const originalTimeStr = useScoreStore((s) => s.originalTimeStr)
   const originalTempoStr = useScoreStore((s) => s.originalTempoStr)
+  const scoreView = useScoreStore((s) => s.scoreView)
 
   const [status, setStatus] = useState<'idle' | 'playing' | 'paused'>('idle')
   const [positionBeats, setPositionBeats] = useState(0)
@@ -48,9 +49,10 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
   const tempo = parseInt(originalTempoStr) || undefined
 
   const events = useMemo(() => {
-    if (!currentMeasures || currentMeasures.length === 0) return []
+    // Full-score playback is Task 5; until then keep transport disabled in full score
+    if (scoreView === 'full' || !currentMeasures || currentMeasures.length === 0) return []
     return buildPlaybackEvents(expandRepeats(currentMeasures), currentMeasures, currentKeyStr, originalTimeStr, tempo)
-  }, [currentMeasures, currentKeyStr, originalTimeStr, tempo])
+  }, [scoreView, currentMeasures, currentKeyStr, originalTimeStr, tempo])
 
   const totalBeats = useMemo(() => totalBeatsOf(events), [events])
   const bpm = tempo ?? DEFAULT_BPM

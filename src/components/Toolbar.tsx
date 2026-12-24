@@ -14,10 +14,17 @@ export default function Toolbar({ onEditModeA, onEditModeB, onReset }: ToolbarPr
   const transposeKey = useScoreStore((s) => s.transposeKey)
   const editModeA = useScoreStore((s) => s.editModeA)
   const editTextVisible = useScoreStore((s) => s.editTextVisible)
+  const scoreView = useScoreStore((s) => s.scoreView)
+  const fullScore = useScoreStore((s) => s.fullScore)
 
-  const displayKey = transposeKey || currentKeyStr || originalKeyStr
+  const isFull = scoreView === 'full'
+  const displayTitle = (isFull && fullScore?.titleStr) || originalTitleStr || '未命名'
+  const displayKey = isFull
+    ? (fullScore?.keyStr || transposeKey || originalKeyStr)
+    : (transposeKey || currentKeyStr || originalKeyStr)
+  const displayTime = (isFull && fullScore?.timeStr) || originalTimeStr || '4/4'
 
-  const btnBase = 'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer'
+  const btnBase = 'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed'
 
   return (
     <div
@@ -29,7 +36,7 @@ export default function Toolbar({ onEditModeA, onEditModeB, onReset }: ToolbarPr
     >
       {/* Score info */}
       <div className="flex items-center gap-3 min-w-0">
-        <h2 className="font-semibold text-base truncate">{originalTitleStr || '未命名'}</h2>
+        <h2 className="font-semibold text-base truncate">{displayTitle}</h2>
         <div className="flex items-center gap-2 shrink-0">
           <span
             className="text-xs px-2 py-0.5 rounded-md font-mono"
@@ -41,7 +48,7 @@ export default function Toolbar({ onEditModeA, onEditModeB, onReset }: ToolbarPr
             className="text-xs px-2 py-0.5 rounded-md font-mono"
             style={{ background: 'var(--color-surface-2)', color: 'var(--color-muted)' }}
           >
-            {originalTimeStr || '4/4'}
+            {displayTime}
           </span>
         </div>
       </div>
@@ -50,25 +57,27 @@ export default function Toolbar({ onEditModeA, onEditModeB, onReset }: ToolbarPr
       <div className="flex items-center gap-2 shrink-0">
         <button
           onClick={onEditModeA}
+          disabled={isFull}
           className={btnBase}
           style={{
-            background: editModeA ? 'var(--color-accent)' : 'var(--color-surface-2)',
-            color: editModeA ? '#fff' : 'var(--color-muted)',
+            background: !isFull && editModeA ? 'var(--color-accent)' : 'var(--color-surface-2)',
+            color: !isFull && editModeA ? '#fff' : 'var(--color-muted)',
             border: '1px solid var(--color-border)',
           }}
-          title="点击音符编辑"
+          title={isFull ? '要改音符就切回单声部，或用「文本」' : '点击音符编辑'}
         >
           ✏ 点击编辑
         </button>
         <button
           onClick={onEditModeB}
+          disabled={isFull}
           className={btnBase}
           style={{
-            background: editTextVisible ? 'var(--color-accent)' : 'var(--color-surface-2)',
-            color: editTextVisible ? '#fff' : 'var(--color-muted)',
+            background: !isFull && editTextVisible ? 'var(--color-accent)' : 'var(--color-surface-2)',
+            color: !isFull && editTextVisible ? '#fff' : 'var(--color-muted)',
             border: '1px solid var(--color-border)',
           }}
-          title="文本编辑模式"
+          title={isFull ? '总谱文本编辑即将支持' : '文本编辑模式'}
         >
           ≡ 文本
         </button>

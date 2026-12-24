@@ -2,8 +2,10 @@
 // shared marks, concert keys of transposing parts, transposing a whole score.
 // Run via: npx tsx scripts/test-full-score.ts
 
-import { FAMILY_LABEL, familyOf, scoreOrder, buildFullScore, transposeFullScore } from '../src/lib/fullScore'
+import { FAMILY_LABEL, familyOf, scoreOrder, buildFullScore, transposeFullScore, collectParts } from '../src/lib/fullScore'
 import type { Family, FullPart, FullRow, FullScore } from '../src/lib/fullScore'
+import { useScoreStore } from '../src/store/scoreStore'
+import type { PartSource } from '../src/lib/scoreFile'
 import { computeOrigIdxMap, parseFromText } from '../src/lib/editor'
 import { noteBeats } from '../src/lib/duration'
 import { jianpuToSemitone } from '../src/lib/parser'
@@ -1010,6 +1012,180 @@ describe('fullScoreSvg: speed (30 parts × 200 bars under 2 s)', () => {
   const ms = Date.now() - t0
   assertEq(`30 parts × 200 bars rendered in ${ms} ms (< 2000 ms)`, ms < 2000, true)
   assertEq('50 systems (200 bars / 4 per line) and non-empty SVG', [systems.length, svg.length > 100000], [50, true])
+})
+
+// ── Task 4: collectParts & store actions ─────────────────────
+
+describe('collectParts', () => {
+  const xmlSource: PartSource = { kind: 'xml', doc }
+
+  const all = collectParts(xmlSource, FILE_NAMES, {}, [], 'full_score.xml', parse)
+  assertEq('collects all 7 parts with none failed', [all.parts.length, all.failed], [7, []])
+  assertEq('indices match file order', all.parts.map((p) => p.index), [0, 1, 2, 3, 4, 5, 6])
+
+  // Hidden parts are absent
+  const withHidden = collectParts(xmlSource, FILE_NAMES, {}, [0, 2, 5], 'full_score.xml', parse)
+  assertEq('hidden parts absent', withHidden.parts.map((p) => p.name), ['笛子', '琵琶', '大提琴', '中胡'])
+  assertEq('hidden parts produce no failures', withHidden.failed, [])
+
+  // Edits are read before the file (including an edit saved in another key)
+  const editedDizi: ParsedPart = {
+    measures: [bar(quarters(5, 5, 6, 5))],
+    keyStr: 'G',
+    timeStr: '4/4',
+    titleStr: '茉莉花',
+    tempoStr: '72',
+  }
+  const withEdit = collectParts(xmlSource, FILE_NAMES, { 1: editedDizi }, [], 'full_score.xml', parse)
+  const diziCollected = withEdit.parts.find((p) => p.index === 1)!
+  assertEq('edit overrides file part and keeps saved key', [diziCollected.part.keyStr, diziCollected.part.measures[0].map((n) => n.degree)], ['G', [5, 5, 6, 5]])
+  const builtWithEdit = buildFullScore(withEdit.parts)
+  const diziRow = builtWithEdit.rows.find((r) => r.index === 1)!
+  assertEq('edit shows in full score with its saved key mark', [builtWithEdit.keyStr, diziRow.keyStr, diziRow.measures[0]._key, diziRow.measures[0].map((n) => n.degree)], ['D', 'G', 'G', [5, 5, 6, 5]])
+
+  // One failing part does not lose the others
+  const brokenXml = `<?xml version="1.0"?><score-partwise version="3.1">
+    <part-list>
+      <score-part id="P1"><part-name>笛子</part-name></score-part>
+      <score-part id="P2"><part-name>空声部</part-name></score-part>
+      <score-part id="P3"><part-name>二胡</part-name></score-part>
+    </part-list>
+    <part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure></part>
+    <part id="P2"></part>
+    <part id="P3"><measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes><note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure></part>
+  </score-partwise>`
+  const brokenDoc = parseScoreXml(brokenXml, parse)
+  const brokenNames = listParts(brokenDoc).names
+  const brokenSrc: PartSource = { kind: 'xml', doc: brokenDoc }
+  const partial = collectParts(brokenSrc, brokenNames, {}, [], 'broken.xml', parse)
+  assertEq('good parts survive one failing part', partial.parts.map((p) => p.name), ['笛子', '二胡'])
+  assertEq('failing part is reported in failed', partial.failed, ['空声部'])
+
+  // Hiding the failing part suppresses its failure
+  const hiddenBroken = collectParts(brokenSrc, brokenNames, {}, [1], 'broken.xml', parse)
+  assertEq('hiding failing part yields no failures', [hiddenBroken.parts.map((p) => p.name), hiddenBroken.failed], [['笛子', '二胡'], []])
+
+  // All visible parts failing returns empty parts and lists the failed one
+  const allBroken = collectParts(brokenSrc, brokenNames, {}, [0, 2], 'broken.xml', parse)
+  assertEq('only failing part visible returns empty parts + failed name', [allBroken.parts.length, allBroken.failed], [0, ['空声部']])
+})
+
+describe('store actions: scoreView, hiddenParts, partEdits, fullScore', () => {
+  const xmlSource: PartSource = { kind: 'xml', doc }
+  const partA = parseXmlPart(doc, 1, 'full_score.xml', parse) // 笛子
+  const partB = parseXmlPart(doc, 5, 'full_score.xml', parse) // 笙
+
+  // Start clean
+  useScoreStore.getState().reset()
+  const s0 = useScoreStore.getState()
+  assertEq('initial full-score fields', [s0.scoreView, s0.hiddenParts, s0.partEdits, s0.fullScore], ['part', [], {}, null])
+
+  // Load multi-part file
+  useScoreStore.getState().commitScore({
+    originalMeasures: partA.measures,
+    originalKeyStr: partA.keyStr,
+    originalTimeStr: partA.timeStr,
+    originalTitleStr: partA.titleStr,
+    originalTempoStr: partA.tempoStr,
+    currentMeasures: partA.measures,
+    currentKeyStr: partA.keyStr,
+    transposeKey: '',
+    partSource: xmlSource,
+    partNames: FILE_NAMES,
+    selectedPartIdx: 1,
+    showPartSelector: true,
+    showAutoDetect: true,
+    matchedMyPart: false,
+  })
+
+  // Edit part A (saved in key G while transposed)
+  const editedA: ParsedPart = {
+    measures: [bar(quarters(7, 6, 5, 3))],
+    keyStr: 'G',
+    timeStr: partA.timeStr,
+    titleStr: partA.titleStr,
+    tempoStr: partA.tempoStr,
+  }
+  useScoreStore.getState().setPartEdit(1, editedA)
+
+  // Switch part A -> B (commitScore without partSource preserves partEdits & hiddenParts)
+  useScoreStore.getState().commitScore({
+    originalMeasures: partB.measures,
+    originalKeyStr: partB.keyStr,
+    originalTimeStr: partB.timeStr,
+    originalTitleStr: partB.titleStr,
+    originalTempoStr: partB.tempoStr,
+    currentMeasures: partB.measures,
+    currentKeyStr: partB.keyStr,
+    transposeKey: '',
+    selectedPartIdx: 5,
+    showAutoDetect: false,
+  })
+  assertEq('edit of part A survives switch A -> B', useScoreStore.getState().partEdits[1]?.keyStr, 'G')
+
+  // Switch back B -> A reads partEdits[1]
+  const backA = useScoreStore.getState().partEdits[1]
+  assertEq('part A edit still holds edited notes on return', backA?.measures[0].map((n) => n.degree), [7, 6, 5, 3])
+
+  // Hide parts; last ticked part cannot be unticked
+  useScoreStore.getState().setPartHidden(0, true)
+  useScoreStore.getState().setPartHidden(2, true)
+  useScoreStore.getState().setPartHidden(3, true)
+  useScoreStore.getState().setPartHidden(4, true)
+  useScoreStore.getState().setPartHidden(5, true)
+  useScoreStore.getState().setPartHidden(6, true)
+  assertEq('6 of 7 parts hidden, 1 left ticked', useScoreStore.getState().hiddenParts.length, 6)
+  useScoreStore.getState().setPartHidden(1, true)
+  assertEq('last ticked part cannot be unticked', useScoreStore.getState().hiddenParts.includes(1), false)
+  assertEq('hidden count stays 6', useScoreStore.getState().hiddenParts.length, 6)
+  useScoreStore.getState().setPartHidden(5, false)
+  assertEq('re-ticking part 5 removes it from hiddenParts', useScoreStore.getState().hiddenParts.includes(5), false)
+
+  // Collect + build full score reflects both partEdits and hiddenParts
+  const cur = useScoreStore.getState()
+  const collected = collectParts(cur.partSource!, cur.partNames, cur.partEdits, cur.hiddenParts, 'full_score.xml', parse)
+  const fs = buildFullScore(collected.parts)
+  assertEq('full score has only the 2 ticked parts', fs.rows.map((r) => r.name), ['笛子', '笙'])
+  assertEq('full score carries part A edit', fs.rows[0].measures[0].map((n) => n.degree), [7, 6, 5, 3])
+
+  // Switching to full turns off popup edit mode and clears popupNote / editTextVisible
+  useScoreStore.getState().setEditModeA(true)
+  useScoreStore.getState().setPopupNote({ m: 0, n: 0, note: note() })
+  useScoreStore.getState().setEditTextVisible(true)
+  useScoreStore.getState().setFullScore(fs)
+  useScoreStore.getState().setScoreView('full')
+  const inFull = useScoreStore.getState()
+  assertEq('setScoreView(full) disables edit modes and keeps fullScore', [inFull.scoreView, inFull.editModeA, inFull.popupNote, inFull.editTextVisible, inFull.fullScore?.rows.length], ['full', false, null, false, 2])
+
+  // A new load (commitScore with partSource) clears scoreView, hiddenParts, partEdits, fullScore
+  useScoreStore.getState().commitScore({
+    originalMeasures: partB.measures,
+    originalKeyStr: partB.keyStr,
+    originalTimeStr: partB.timeStr,
+    originalTitleStr: partB.titleStr,
+    originalTempoStr: partB.tempoStr,
+    currentMeasures: partB.measures,
+    currentKeyStr: partB.keyStr,
+    transposeKey: '',
+    partSource: null,
+    partNames: ['—'],
+    selectedPartIdx: 0,
+    showPartSelector: false,
+    showAutoDetect: false,
+    matchedMyPart: false,
+  })
+  const afterLoad = useScoreStore.getState()
+  assertEq('new load clears full-score state', [afterLoad.scoreView, afterLoad.hiddenParts, afterLoad.partEdits, afterLoad.fullScore], ['part', [], {}, null])
+
+  // reset() clears everything too
+  useScoreStore.getState().setPartNames(FILE_NAMES)
+  useScoreStore.getState().setPartHidden(0, true)
+  useScoreStore.getState().setPartEdit(1, editedA)
+  useScoreStore.getState().setFullScore(fs)
+  useScoreStore.getState().setScoreView('full')
+  useScoreStore.getState().reset()
+  const afterReset = useScoreStore.getState()
+  assertEq('reset() clears full-score state', [afterReset.scoreView, afterReset.hiddenParts, afterReset.partEdits, afterReset.fullScore], ['part', [], {}, null])
 })
 
 console.log(`\nResults: ${pass} passed, ${fail} failed`)

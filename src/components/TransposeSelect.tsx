@@ -7,12 +7,16 @@ interface TransposeSelectProps {
 
 export default function TransposeSelect({ onTranspose }: TransposeSelectProps) {
   const isConverted = useScoreStore((s) => s.isConverted)
+  const scoreView = useScoreStore((s) => s.scoreView)
   const originalKeyStr = useScoreStore((s) => s.originalKeyStr)
+  const baseFullScore = useScoreStore((s) => s.baseFullScore)
+  const fullScore = useScoreStore((s) => s.fullScore)
   const transposeKey = useScoreStore((s) => s.transposeKey)
 
   if (!isConverted) return null
 
-  const currentValue = transposeKey || originalKeyStr
+  const baseKey = scoreView === 'full' ? (baseFullScore?.keyStr || fullScore?.keyStr || originalKeyStr) : originalKeyStr
+  const currentValue = transposeKey || baseKey
 
   return (
     <div className="space-y-2">
@@ -22,7 +26,7 @@ export default function TransposeSelect({ onTranspose }: TransposeSelectProps) {
       <div style={{ position: 'relative' }}>
         <select
           value={currentValue}
-          onChange={(e) => onTranspose(e.target.value === originalKeyStr ? '' : e.target.value)}
+          onChange={(e) => onTranspose(e.target.value === baseKey ? '' : e.target.value)}
           className="w-full rounded-lg px-3 py-2 text-sm outline-none appearance-none cursor-pointer"
           style={{
             background: 'var(--color-surface-2)',
@@ -31,7 +35,7 @@ export default function TransposeSelect({ onTranspose }: TransposeSelectProps) {
             paddingRight: '28px',
           }}
         >
-          {transposeOptions(originalKeyStr).map((o) => (
+          {transposeOptions(baseKey).map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
