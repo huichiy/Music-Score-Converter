@@ -788,8 +788,10 @@ function balancedLines(widths: ItemWidth[], available: number, perLine: number):
 // section (the items between two breaks), evenly; one without is filled line by line. The flex widths
 // of a full line are stretched to fill the width, so barlines end flush right. A section's short last
 // line takes the stretch of the nearest full line above it, or of the first one below when there is
-// none, rather than spreading a few measures out. `perLine` = Infinity is the automatic setting,
-// which stretches nothing
+// none, rather than spreading a few measures out. When every line was broken off short by hand, the
+// longest one fills the width instead (from FILL_FROM bars up: one or two spread out read badly) and the
+// others take its stretch. `perLine` = Infinity is the automatic setting, which stretches nothing
+const FILL_FROM = 3
 export function planLines(widths: ItemWidth[], breaks: boolean[], available: number, perLine: number): LinePlan {
   const split = breaks.includes(true) ? balancedLines : filledLines
   const lines: { from: number; to: number; full: boolean; fill: number }[] = []
@@ -807,7 +809,8 @@ export function planLines(widths: ItemWidth[], breaks: boolean[], available: num
   }
   const lineStart = widths.map(() => false)
   const scale = widths.map(() => 1)
-  let fullLine = lines.find((l) => l.full)?.fill ?? 1
+  const longest = breaks.includes(true) ? lines.filter((l) => l.to - l.from >= FILL_FROM).map((l) => l.fill) : []
+  let fullLine = lines.find((l) => l.full)?.fill ?? (longest.length > 0 ? Math.min(...longest) : 1)
   for (const { from, to, full, fill } of lines) {
     if (full) fullLine = fill
     lineStart[from] = true

@@ -185,7 +185,9 @@ describe('layout: stretching', () => {
   assertEq('a short line that would run past the page is stretched only to its edge', ends(`| ${bars(3)} 1 2 3 4 1 2 3 4\n\n| ${bars(4)} ||`)[0], 960)
   const wide = Array(7).fill(BAR).join(' ')
   assertEq('a bar wider than the page does not undo the stretch', ends(`| ${bars(4)}\n\n| ${wide}\n\n| ${bars(2)} ||`), [960, 20 + 7 * 160, half + 4])
-  assertEq('no full line anywhere: natural widths', ends(`| ${bars(2)}\n\n| ${bars(3)} ||`), [340, 504])
+  assertEq('no full line, the longest has 3 bars: it fills the page, bars stay equally wide', ends(`| ${bars(3)}\n\n| ${bars(3)}\n\n| ${bars(2)} ||`), [960, 960, 651])
+  assertEq('no line has more than 2 bars: natural widths', ends(`| ${bars(2)}\n\n| ${bars(1)} ||`), [340, 184])
+  assertEq('one short line without a break: natural width', ends(`| ${bars(3)} ||`), [504])
   assertEq('auto stretches nothing', ends(`| ${bars(2)}\n\n| ${bars(4)} ||`, 1000, 0), [340, 664])
 })
 
