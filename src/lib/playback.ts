@@ -33,7 +33,8 @@ const MAX_PASSES = 8
  * the bracket's nearest lower one: an import reads a shared ending "1, 2" as
  * `{1}`, so `{1} {3}` plays `{1}`, `{1}`, `{3}`. A `:|` sends a pass back; so does
  * the end of pass k's ending (k >= 2) when the bracket has a later ending,
- * because Route B writes `:|` on the `{1}` bar only.
+ * because Route B writes `:|` on the `{1}` bar only. An ending past the first with no
+ * `{1}` before it (back to the last `|:`) is a plain bar, played whenever it is reached.
  *
  * A `:|` with no `|:` of its own repeats from the end of the previous repeated
  * section (from the start of the score when there was none), which is standard
@@ -59,7 +60,17 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
     const m = measures[idx]
     return Array.isArray(m) ? (m as MeasureArray) : null
   }
-  const voltaOf = (idx: number): number | undefined => arrOf(idx)?._volta
+  // A `{2}` (or higher) with no `{1}` before it, back to the last `|:`, is no ending:
+  // the bar is simply played
+  const plain = new Set<number>()
+  let firstEnding = false
+  for (let k = 0; k < measures.length; k++) {
+    if (arrOf(k)?._repeatStart) firstEnding = false
+    const n = arrOf(k)?._volta
+    if (n === 1) firstEnding = true
+    else if (n !== undefined && n > 1 && !firstEnding) plain.add(k)
+  }
+  const voltaOf = (idx: number): number | undefined => (plain.has(idx) ? undefined : arrOf(idx)?._volta)
 
   // The last ending of each volta bracket (a run of consecutive volta measures;
   // a lower number starts the next bracket). After D.C. / D.S. only that one plays.
@@ -125,7 +136,7 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
 
   while (i < measures.length && out.length < cap) {
     const arr = arrOf(i)
-    const volta = arr?._volta
+    const volta = voltaOf(i)
 
     // A later pass has walked past its section (the `:|` measure and the ending
     // of this pass are behind us): start over from here, so a later `:|` with no

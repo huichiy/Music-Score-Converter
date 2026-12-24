@@ -475,6 +475,24 @@ describe('the runaway guard follows from the score (followups-2026-12 06)', () =
   assertEq('a malformed 1000 bars stops in bounded time', order(pathological).length <= 1000 * 9, true)
 })
 
+// ============================================================================
+describe('an ending with no first ending before it is a plain bar (followups-2026-12 06)', () => {
+  const open = { _repeatStart: true }
+  assertEq('{2} with no repeat at all: played', order([m1(1), m1(2, { _volta: 2 }), m1(3)]), [0, 1, 2])
+  assertEq('{2} inside a repeat: on every pass',
+    order([m1(1, open), m1(2, { _volta: 2 }), m1(3, { _repeatEnd: true })]), [0, 1, 2, 0, 1, 2])
+  assertEq('{2} carrying the :| keeps the repeat',
+    order([m1(1, open), m1(2, { _volta: 2, _repeatEnd: true }), m1(3)]), [0, 1, 0, 1, 2])
+  assertEq('{3} {4} with no {1}: both plain', order([m1(1, { _volta: 3 }), m1(2, { _volta: 4 }), m1(3)]), [0, 1, 2])
+  assertEq('a {1} before the last |: does not count',
+    order([m1(1, open), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, open), m1(5, { _volta: 2 }), m1(6)]),
+    [0, 1, 0, 2, 3, 4, 5])
+  // {1} B | C :| {2} D :| {3} E: the bracket after C has no {1} of its own
+  assertEq('a {1} further back than the bracket still counts', order([
+    m1(1, open), m1(2, { _volta: 1 }), m1(3, { _repeatEnd: true }), m1(4, { _volta: 2, _repeatEnd: true }), m1(5, { _volta: 3 }),
+  ]), [0, 1, 2, 0, 2, 3, 0, 2, 4])
+})
+
 console.log(`\n${'='.repeat(50)}`)
 console.log(`Results: ${pass} passed, ${fail} failed`)
 if (fail > 0) {
