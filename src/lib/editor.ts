@@ -471,7 +471,61 @@ function heldValue(run: NoteObject[]): { value: TieValue; dashes: number } | nul
   return dashes > 0 ? { value: { type: head.type, dot: head.dot }, dashes } : null
 }
 
+// What a save must not change while it settles: each bar's length, the notes heard (a tie lengthens
+// the one before, rests run together) with their marks, and which of them a slur joins
+function heard(measures: Measure[], keyStr: string): string {
+  const out: Array<{ beats: number; note: unknown[] }> = []
+  const soundOf = new Map<NoteObject, number>()
+  const lengths: number[] = []
+  let restLast = false
+  for (const m of measures) {
+    if (!Array.isArray(m)) { lengths.push(-m._multiRest); restLast = false; continue }
+    let length = 0
+    for (const n of m) {
+      const beats = durationBeats(n.type, n.dot) * tupletFactor(n.tuplet)
+      length += beats
+      if (out.length > 0 && (n.rest ? restLast : n.tie)) out[out.length - 1].beats += beats
+      else out.push({ beats, note: [n.rest, n.degree, n.octave, n.accidental, n.chordNotes, n.graceNote, n.articulation, n.ornaments] })
+      restLast = n.rest
+      soundOf.set(n, out.length - 1)
+    }
+    lengths.push(length)
+  }
+  const arcs = [...scoreArcs(measures, keyStr).slurs].map(([a, b]) => [soundOf.get(a), soundOf.get(b)])
+  return JSON.stringify([lengths, out.map(s => [s.beats.toFixed(6), ...s.note]), arcs])
+}
+
+// How often a save reads itself back at most. Random scores need no more than 4
+const SETTLE_LIMIT = 8
+
+/**
+ * The text of a score, settled: saving what it reads back as gives the same text. A held note can
+ * be spelled anew by the reader (`5. -. -` is in the end `5---`), so the text is read and written
+ * again until it stays, or until the next step would change what is heard (a known limit).
+ */
 export function serializeToText(
+  measures: Measure[],
+  keyStr: string,
+  timeStr: string,
+  tempoStr: string,
+  titleStr: string = '',
+): string {
+  let text = writeText(measures, keyStr, timeStr, tempoStr, titleStr)
+  // Only a held note is ever spelled anew
+  if (!measures.some(m => Array.isArray(m) && m.some(n => n.tie))) return text
+  let read = parseFromText(text)
+  for (let k = 0; k < SETTLE_LIMIT; k++) {
+    const next = writeText(read.measures, read.keyStr, read.timeStr, read.tempoStr, read.titleStr)
+    if (next === text) break
+    const after = parseFromText(next)
+    if (heard(after.measures, after.keyStr) !== heard(read.measures, read.keyStr)) break
+    text = next
+    read = after
+  }
+  return text
+}
+
+function writeText(
   measures: Measure[],
   keyStr: string,
   timeStr: string,

@@ -652,7 +652,7 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   assertEq('(1 1 1) stays a slur: three notes are never a tie', slur('| ( 1 1 1 ) 4 |'), '1( 1 1) 4')
   assertEq('(1 1) becomes a tie (it used to be two notes)', slur('| ( 1 1 ) 3 4 |'), '1 1T 3 4')
   assertEq('…which plays once, for two beats', timeline(ms('| ( 1 1 ) 3 4 |')), [[0, 2], [2, 1], [3, 1]])
-  assertEq('…and is written 1 -, a whole beat is a dash', bodyOf(ms('| ( 1 1 ) 3 4 |')), '| 1 - 3 4 ||')
+  assertEq('…and is written 1-, a whole beat is a dash', bodyOf(ms('| ( 1 1 ) 3 4 |')), '| 1- 3 4 ||')
   assertEq('a rest between two notes keeps them apart: no tie', slur('| ( 1 0 1 ) 4 |'), '1( 0 1) 4')
   assertEq('same degree, other octave: a slur', slur("| ( 1 1' ) 3 4 |"), '1( 1) 3 4')
   assertEq('same degree, other accidental: a slur', slur('| ( 4 #4 ) 3 4 |'), '4( 4) 3 4')
@@ -970,7 +970,7 @@ describe('A tie chain across a barline stays one note (roundtrip-invariant/03)',
   ], '| ( 5 | - | 5/ ) 1 ||')
   held('a middle bar of five beats', [
     measure([five({ type: 'eighth' })]), measure([dottedQ(), dottedQ(), tie({ type: 'half' })]), measure([e(), one()]),
-  ], '| ( 5/ | - ---- | 5/ ) 1 ||')
+  ], '| ( 5/ | ---- - | 5/ ) 1 ||')
   // With no other bar to take the arc it stays here: `( 5 | - 5 )` would read as a tie, not a slur
   const bowed = [measure([five({ slurStart: true })]), measure([e(), e(), five({ slurStop: true })])]
   assertEq('a slur past a bar of whole beats: text', bodyOf(bowed), '| ( ( 5 | 5 ) 5 ) ||')
@@ -1198,6 +1198,20 @@ describe('a dash with a length glued to what is before it (followups-2026-12 06)
   const spans = (text: string) => parse(text).positions.map(p => text.slice(p.start, p.end))
   assertEq('caret ranges', spans('5-/ 3 -/6/ |'), ['5', '-/', '3', '-/', '6/'])
   assertEq('…with plain dashes before the last', spans('5--/ |'), ['5-', '-/'])
+})
+
+describe('one save settles a held chain (followups-2026-12 06)', () => {
+  const save = (measures: Measure[]) => serializeToText(measures, 'C', '4/4', '')
+  const sounds = (m: Measure[]) => buildPlaybackEvents(expandRepeats(m), m, 'C', '4/4').map(e => [e.startBeat, e.durBeats, e.midi])
+  for (const typed of ['5. -. -', '5. -. - |', '( 5. 5. ) - |', '5 - -/ -/ |', '5/ -/ - - |', '5./// -.// - 1 |']) {
+    const score = ms(typed)
+    const first = save(score)
+    assertEq(`${typed}: saving twice gives the same text`, save(ms(first)), first)
+    assertEq('…the same page', ms(save(ms(first))), ms(first))
+    assertEq('…and the same sound', sounds(ms(first)), sounds(score))
+  }
+  assertEq('5. -. - is 5--- at once', save(ms('5. -. - |')).split('\n')[1], '| 5--- ||')
+  assertEq('a two-note tie of one beat stays two notes', save(ms('( 5/ 5/ ) |')).split('\n')[1], '| ( 5/ 5/ ) ||')
 })
 
 // ============================================================================
