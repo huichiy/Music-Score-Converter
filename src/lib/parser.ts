@@ -1213,7 +1213,7 @@ export function midiToJianpu(midi: Midi, trackIndex?: number): {
 
 // The key a mid-piece key change lands on when the whole piece moves by `semitones`;
 // spelled like the transpose selector's list, or as the chosen target when it is that key
-function shiftKey(keyStr: string, semitones: number, target: string): string {
+export function shiftKey(keyStr: string, semitones: number, target: string): string {
   const pc = mod(tonicSemiOf(keyStr) + semitones, 12)
   return mod(tonicSemiOf(target), 12) === pc ? target : PREFERRED_KEYS[pc]
 }

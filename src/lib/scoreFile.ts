@@ -187,10 +187,30 @@ export interface ParsedPart {
   timeStr: string
   titleStr: string
   tempoStr: string
+  /** Sounding minus written pitch in semitones (MusicXML `<transpose>`: a B♭ clarinet is -2); only when not 0. */
+  transposeSemis?: number
 }
 
 // What a part with nothing to convert says, whichever file kind it came from
 const EMPTY_PART = '这个声部没有可以转换的小节'
+
+// A transposition beyond eight octaves is a typo, not an instrument
+const MAX_TRANSPOSE_SEMIS = 96
+
+/**
+ * The part's first `<transpose>`: `chromatic` plus 12 × `octave-change`, held to ±96. 0 when there is
+ * none or its numbers are not numbers. (A later `<transpose>` inside the part is not followed.)
+ */
+function transposeSemisOf(partEl: Element): number {
+  const t = partEl.getElementsByTagName('transpose')[0]
+  if (!t) return 0
+  const read = (tag: string): number => {
+    const v = parseInt(t.getElementsByTagName(tag)[0]?.textContent ?? '', 10)
+    return Number.isFinite(v) ? v : 0
+  }
+  const semis = read('chromatic') + 12 * read('octave-change')
+  return Math.max(-MAX_TRANSPOSE_SEMIS, Math.min(MAX_TRANSPOSE_SEMIS, semis))
+}
 
 /** One part of a MusicXML document as measures plus its header; throws when it has no measures. */
 export function parseXmlPart(xmlDoc: Document, partIdx: number, fileName: string, parse: XmlParser): ParsedPart {
@@ -229,7 +249,11 @@ export function parseXmlPart(xmlDoc: Document, partIdx: number, fileName: string
   const measures = parseXMLToNoteObjects(partDoc, keyStr)
   if (measures.length === 0) throw new ScoreFileError(EMPTY_PART)
 
-  return { measures, keyStr, timeStr: `${beats}/${beatType}`, titleStr, tempoStr }
+  const transposeSemis = transposeSemisOf(partsList[partIdx])
+  return {
+    measures, keyStr, timeStr: `${beats}/${beatType}`, titleStr, tempoStr,
+    ...(transposeSemis !== 0 ? { transposeSemis } : {}),
+  }
 }
 
 /** One track of a MIDI file as measures plus the file's header; `partIdx` indexes `midiParts(midi)`. */
