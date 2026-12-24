@@ -4,6 +4,20 @@ import { useScoreStore } from '@/store/scoreStore'
 import { serializeToText, parseFromText } from '@/lib/editor'
 import type { NotePosition } from '@/lib/editor'
 import { renderJianpuSVG } from '@/lib/renderer'
+import { buildFullScore, collectParts } from '@/lib/fullScore'
+import type { FullPart } from '@/lib/fullScore'
+import { renderFullScoreSVG } from '@/lib/fullScoreSvg'
+import {
+  buildFullScoreCursorMap,
+  parseFullScore,
+  parseFullScoreDetailed,
+  prepareFullScoreParts,
+  serializeFullScore,
+} from '@/lib/fullScoreText'
+import type { FullScoreCursorMap } from '@/lib/fullScoreText'
+import type { XmlParser } from '@/lib/scoreFile'
+
+const parseXml: XmlParser = (text) => new DOMParser().parseFromString(text, 'text/xml')
 
 interface EditTextOverlayProps {
   onSave: (text: string) => void
@@ -152,10 +166,29 @@ const GUIDE_SECTIONS: { label: string; items: [string, string][] }[] = [
       ['1=D', '从本小节起变调，写在小节开头'],
     ],
   },
+  {
+    label: '总谱',
+    items: [
+      ['[笛子]', '单独一行标出声部；[4] 纯数字仍是休止方块'],
+      ['1=Bb', '写在声部名下一行，表示该声部用自己的调'],
+      ['小节数', '各声部小节数须一致；公用反复和记号取各声部合集'],
+    ],
+  },
 ]
+
+type FullCaretTarget =
+  | { kind: 'note'; partIndex: number; dataM: number; noteIdx: number }
+  | { kind: 'rest'; partIndex: number; restBarStart: number; restBarEnd: number }
 
 export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProps) {
   const editTextVisible = useScoreStore((s) => s.editTextVisible)
+  const scoreView = useScoreStore((s) => s.scoreView)
+  const partSource = useScoreStore((s) => s.partSource)
+  const partNames = useScoreStore((s) => s.partNames)
+  const partEdits = useScoreStore((s) => s.partEdits)
+  const hiddenParts = useScoreStore((s) => s.hiddenParts)
+  const currentFile = useScoreStore((s) => s.currentFile)
+  const transposeKey = useScoreStore((s) => s.transposeKey)
   const currentMeasures = useScoreStore((s) => s.currentMeasures)
   const currentKeyStr = useScoreStore((s) => s.currentKeyStr)
   const originalTimeStr = useScoreStore((s) => s.originalTimeStr)
@@ -163,14 +196,17 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
   const originalTitleStr = useScoreStore((s) => s.originalTitleStr)
   const measuresPerLine = useScoreStore((s) => s.measuresPerLine)
 
+  const isFull = scoreView === 'full' && !!partSource
+
   const [text, setText] = useState('')
   const [showGuide, setShowGuide] = useState(false)
   const [previewSvg, setPreviewSvg] = useState('')
   const [caretPos, setCaretPos] = useState(0)
   const [previewWidth, setPreviewWidth] = useState(540)
-  // Why the last 保存 did nothing; shown in the title bar, because anything the app
-  // reports (errorMsg) is painted behind this full-screen overlay
+  // Why the last 保存 did nothing (or why full-score text isn't valid yet); shown in the title bar,
+  // because anything the app reports (errorMsg) is painted behind this full-screen overlay
   const [saveError, setSaveError] = useState('')
+  const [notices, setNotices] = useState<string[]>([])
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches)
 
   useEffect(() => {
@@ -184,15 +220,38 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const previewRef = useRef<HTMLDivElement>(null)
   const positionsRef = useRef<NotePosition[]>([])
+  const shownPartsRef = useRef<FullPart[]>([])
+  const fullCursorMapRef = useRef<FullScoreCursorMap>({ notes: [], rests: [], sectionBounds: [] })
   const lastGoodSvg = useRef<string>('')
 
   // Seed text from store when opening
   useEffect(() => {
-    if (editTextVisible && currentMeasures) {
+    if (!editTextVisible) return
+    if (isFull && partSource) {
+      const { parts } = collectParts(partSource, partNames, partEdits, hiddenParts, currentFile?.name ?? '', parseXml)
+      const shown = prepareFullScoreParts(parts, transposeKey)
+      shownPartsRef.current = shown
+      fullCursorMapRef.current = { notes: [], rests: [], sectionBounds: [] }
+      setText(serializeFullScore(shown))
+      setCaretPos(0)
+      setSaveError('')
+      setNotices([])
+      setPreviewSvg('')
+      lastGoodSvg.current = ''
+      return
+    }
+    if (currentMeasures) {
+      shownPartsRef.current = []
+      fullCursorMapRef.current = { notes: [], rests: [], sectionBounds: [] }
       setText(serializeToText(currentMeasures, currentKeyStr, originalTimeStr, originalTempoStr, originalTitleStr))
       setCaretPos(0)
+      setSaveError('')
+      setNotices([])
     }
-  }, [editTextVisible, currentMeasures, currentKeyStr, originalTimeStr, originalTempoStr, originalTitleStr])
+  }, [
+    editTextVisible, isFull, partSource, partNames, partEdits, hiddenParts, currentFile, transposeKey,
+    currentMeasures, currentKeyStr, originalTimeStr, originalTempoStr, originalTitleStr,
+  ])
 
   // Observe preview pane width so renderer can adapt
   useEffect(() => {
@@ -212,6 +271,25 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
   useEffect(() => {
     if (!editTextVisible) return
     const timer = setTimeout(() => {
+      if (isFull) {
+        if (shownPartsRef.current.length === 0) return
+        try {
+          const parsed = parseFullScoreDetailed(text, shownPartsRef.current)
+          const score = buildFullScore(parsed.parts)
+          const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+          const { svg } = renderFullScoreSVG(score, previewWidth - 40, measuresPerLine, isDark)
+          fullCursorMapRef.current = buildFullScoreCursorMap(parsed, score)
+          setPreviewSvg(svg)
+          lastGoodSvg.current = svg
+          setSaveError('')
+          setNotices(parsed.notices)
+        } catch (err) {
+          // Keep the last good preview and show the refusal message; never throw, never lose text
+          setSaveError((err as Error).message || '格式有误')
+          setNotices([])
+        }
+        return
+      }
       try {
         const parsed = parseFromText(text, currentKeyStr, originalTimeStr, originalTempoStr, originalTitleStr)
         const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
@@ -233,11 +311,12 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
       }
     }, 180)
     return () => clearTimeout(timer)
-  }, [text, previewWidth, editTextVisible, currentKeyStr, originalTimeStr, originalTempoStr, originalTitleStr, measuresPerLine])
+  }, [text, previewWidth, editTextVisible, isFull, currentKeyStr, originalTimeStr, originalTempoStr, originalTitleStr, measuresPerLine])
 
-  // Find which note the caret currently sits in. Returns either a regular note position
-  // (measureIdx >= 0) or a rest-measure position (restMeasureIdx defined) or null.
+  // Find which note the caret currently sits in (single-part mode). Returns either a regular note
+  // position (measureIdx >= 0) or a rest-measure position (restMeasureIdx defined) or null.
   const currentNote = useMemo(() => {
+    if (isFull) return null
     const positions = positionsRef.current
     // Primary: caret is INSIDE a token's range
     for (const p of positions) {
@@ -257,13 +336,64 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
       }
     }
     return best
-  }, [caretPos, previewSvg]) // re-run when previewSvg changes (positions updated)
+  }, [caretPos, previewSvg, isFull]) // re-run when previewSvg changes (positions updated)
+
+  // Find which note or rest the caret currently sits in (full-score mode).
+  const currentFullTarget = useMemo<FullCaretTarget | null>(() => {
+    if (!isFull) return null
+    const map = fullCursorMapRef.current
+    for (const p of map.notes) {
+      if (caretPos >= p.start && caretPos <= p.end) {
+        return { kind: 'note', partIndex: p.partIndex, dataM: p.dataM, noteIdx: p.noteIdx }
+      }
+    }
+    for (const r of map.rests) {
+      if (caretPos >= r.start && caretPos <= r.end) {
+        return { kind: 'rest', partIndex: r.partIndex, restBarStart: r.restBarStart, restBarEnd: r.restBarEnd }
+      }
+    }
+    // Fallback: caret in whitespace inside a section — last note or rest in that same section
+    const sec = map.sectionBounds.find((b) => caretPos >= b.start && caretPos <= b.end)
+    if (!sec) return null
+    let bestEnd = -1
+    let best: FullCaretTarget | null = null
+    for (const p of map.notes) {
+      if (p.partIndex === sec.partIndex && p.end <= caretPos && p.end > bestEnd) {
+        bestEnd = p.end
+        best = { kind: 'note', partIndex: p.partIndex, dataM: p.dataM, noteIdx: p.noteIdx }
+      }
+    }
+    for (const r of map.rests) {
+      if (r.partIndex === sec.partIndex && r.end <= caretPos && r.end > bestEnd) {
+        bestEnd = r.end
+        best = { kind: 'rest', partIndex: r.partIndex, restBarStart: r.restBarStart, restBarEnd: r.restBarEnd }
+      }
+    }
+    return best
+  }, [caretPos, previewSvg, isFull])
 
   // Apply highlight class to corresponding SVG element
   useEffect(() => {
     if (!previewRef.current) return
     previewRef.current.querySelectorAll('.jn-note-current').forEach(el => el.classList.remove('jn-note-current'))
     previewRef.current.querySelectorAll('.jn-rest-current').forEach(el => el.classList.remove('jn-rest-current'))
+    if (isFull) {
+      if (!currentFullTarget) return
+      if (currentFullTarget.kind === 'note') {
+        const el = previewRef.current.querySelector(
+          `[data-p="${currentFullTarget.partIndex}"][data-m="${currentFullTarget.dataM}"][data-n="${currentFullTarget.noteIdx}"]`,
+        )
+        el?.classList.add('jn-note-current')
+      } else {
+        for (let b = currentFullTarget.restBarStart; b <= currentFullTarget.restBarEnd; b++) {
+          const g = previewRef.current.querySelector(
+            `[data-p="${currentFullTarget.partIndex}"][data-rest-m="${b}"]`,
+          )
+          g?.classList.add('jn-rest-current')
+        }
+      }
+      return
+    }
     if (currentNote) {
       if (currentNote.measureIdx >= 0) {
         const el = previewRef.current.querySelector(`[data-m="${currentNote.measureIdx}"][data-n="${currentNote.noteIdx}"]`)
@@ -273,7 +403,7 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
         g?.classList.add('jn-rest-current')
       }
     }
-  }, [currentNote, previewSvg])
+  }, [currentNote, currentFullTarget, previewSvg, isFull])
 
   // Track caret position globally — fires on arrow keys, clicks, selection drag
   useEffect(() => {
@@ -289,8 +419,40 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
 
   // Click in preview → jump caret in textarea
   const handlePreviewClick = useCallback((e: React.MouseEvent) => {
+    if (!textareaRef.current) return
+    if (isFull) {
+      const noteEl = (e.target as Element).closest('[data-p][data-m][data-n]') as Element | null
+      if (noteEl) {
+        const p = parseInt(noteEl.getAttribute('data-p')!, 10)
+        const m = parseInt(noteEl.getAttribute('data-m')!, 10)
+        const n = parseInt(noteEl.getAttribute('data-n')!, 10)
+        const pos = fullCursorMapRef.current.notes.find(
+          (item) => item.partIndex === p && item.dataM === m && item.noteIdx === n,
+        )
+        if (pos) {
+          textareaRef.current.focus()
+          textareaRef.current.setSelectionRange(pos.start, pos.end)
+          setCaretPos(pos.start)
+        }
+        return
+      }
+      const restEl = (e.target as Element).closest('[data-p][data-rest-m]') as Element | null
+      if (restEl) {
+        const p = parseInt(restEl.getAttribute('data-p')!, 10)
+        const restBar = parseInt(restEl.getAttribute('data-rest-m')!, 10)
+        const pos = fullCursorMapRef.current.rests.find(
+          (item) => item.partIndex === p && restBar >= item.restBarStart && restBar <= item.restBarEnd,
+        )
+        if (pos) {
+          textareaRef.current.focus()
+          textareaRef.current.setSelectionRange(pos.start, pos.end)
+          setCaretPos(pos.start)
+        }
+      }
+      return
+    }
     const target = (e.target as Element).closest('[data-m][data-n]') as Element | null
-    if (!target || !textareaRef.current) return
+    if (!target) return
     const m = parseInt(target.getAttribute('data-m')!)
     const n = parseInt(target.getAttribute('data-n')!)
     const pos = positionsRef.current.find(p => p.measureIdx === m && p.noteIdx === n && p.measureIdx >= 0)
@@ -299,21 +461,33 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
       textareaRef.current.setSelectionRange(pos.start, pos.end)
       setCaretPos(pos.start)
     }
-  }, [])
+  }, [isFull])
 
-  // The message belongs to the text it was raised for
-  useEffect(() => { setSaveError('') }, [text, editTextVisible])
+  // In single-part mode, the message belongs to the text it was raised for; in full-score mode,
+  // the live preview manages saveError so invalid-text refusals don't flicker on every keystroke.
+  useEffect(() => {
+    if (!isFull) setSaveError('')
+  }, [text, editTextVisible, isFull])
 
-  // One path for the 保存 button and ⌘↵. Saving text with no measures replaced the score
-  // with nothing and there was no way back, so it is refused here, before onSave
+  // One path for the 保存 button and ⌘↵. Refusals stop saving and display in saveError.
   const handleSave = useCallback(() => {
+    if (isFull) {
+      try {
+        parseFullScore(text, shownPartsRef.current)
+      } catch (err) {
+        setSaveError((err as Error).message || '无法保存')
+        return
+      }
+      onSave(text)
+      return
+    }
     const parsed = parseFromText(text, currentKeyStr, originalTimeStr, originalTempoStr, originalTitleStr)
     if (parsed.measures.length === 0) {
       setSaveError('没有可以渲染的小节，未保存')
       return
     }
     onSave(text)
-  }, [text, currentKeyStr, originalTimeStr, originalTempoStr, originalTitleStr, onSave])
+  }, [text, isFull, currentKeyStr, originalTimeStr, originalTempoStr, originalTitleStr, onSave])
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -345,6 +519,7 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
       <style>{`
         .jn-note-current { fill: var(--color-accent) !important; font-weight: 700; }
         .jn-rest-current .jn-rest-rect { stroke: var(--color-accent); stroke-width: 1.2; stroke-dasharray: 3 2; opacity: 0.7; }
+        .edit-preview .jn-rest-rect { pointer-events: all; }
         .edit-preview svg { max-width: 100%; height: auto; display: block; }
       `}</style>
 
@@ -353,22 +528,22 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '0 20px',
+        padding: isMobile ? '0 14px' : '0 20px',
         height: '48px',
         borderBottom: '1px solid var(--color-border)',
         flexShrink: 0,
       }}>
-        <div style={{ fontSize: '12px', fontWeight: 500, color: 'var(--color-muted)', letterSpacing: '0.02em' }}>
+        <div style={{ fontSize: '12px', fontWeight: 500, color: 'var(--color-muted)', letterSpacing: '0.02em', whiteSpace: 'nowrap' }}>
           简谱 · Jianpu Notation
         </div>
 
-        {saveError && (
+        {!isMobile && saveError && (
           <div role="alert" style={{ flex: 1, minWidth: 0, margin: '0 12px', fontSize: '12px', color: 'var(--color-accent)', textAlign: 'right' }}>
             {saveError}
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}>
           <button
             onClick={() => setShowGuide(v => !v)}
             style={{
@@ -415,6 +590,23 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
         </div>
       </div>
 
+      {isMobile && saveError && (
+        <div
+          role="alert"
+          style={{
+            padding: '6px 14px',
+            borderBottom: '1px solid var(--color-border)',
+            background: 'var(--color-surface)',
+            fontSize: '12px',
+            color: 'var(--color-accent)',
+            lineHeight: '1.4',
+            flexShrink: 0,
+          }}
+        >
+          {saveError}
+        </div>
+      )}
+
       {/* Body: main column (text top / preview bottom) + optional right drawer */}
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
         {/* Main column */}
@@ -444,6 +636,29 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
             }}
             spellCheck={false}
           />
+
+          {/* Non-blocking notices (e.g. bar-length differences in full score) */}
+          {isFull && notices.length > 0 && (
+            <div
+              role="status"
+              style={{
+                padding: isMobile ? '6px 18px' : '8px 32px',
+                borderTop: '1px solid var(--color-border)',
+                background: 'var(--color-surface-2)',
+                fontSize: '12px',
+                color: 'var(--color-muted)',
+                lineHeight: '1.5',
+                flexShrink: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px',
+              }}
+            >
+              {notices.map((msg) => (
+                <div key={msg}>{msg}</div>
+              ))}
+            </div>
+          )}
 
           {/* Divider */}
           <div style={{

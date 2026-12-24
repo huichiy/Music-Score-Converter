@@ -4,6 +4,12 @@
 
 import { FAMILY_LABEL, familyOf, scoreOrder, buildFullScore, transposeFullScore, collectParts, keepEdit } from '../src/lib/fullScore'
 import type { Family, FullPart, FullRow, FullScore } from '../src/lib/fullScore'
+import {
+  sectionNames, serializeFullScore, parseFullScore,
+  prepareFullScoreParts, applyFullScoreTextEdit,
+  parseFullScoreDetailed, buildFullScoreCursorMap,
+} from '../src/lib/fullScoreText'
+import type { TextSection } from '../src/lib/fullScoreText'
 import { useScoreStore } from '../src/store/scoreStore'
 import type { PartSource } from '../src/lib/scoreFile'
 import { computeOrigIdxMap, parseFromText } from '../src/lib/editor'
@@ -1651,6 +1657,339 @@ async function runAsyncExportTests() {
   )
   assertEq('failure on page 2 returns null and stops before page 3', [failed, called], [null, [0, 1]])
 }
+
+// ── Task 7: Full score as text ───────────────────────────────
+
+describe('sectionNames: unique and safe names', () => {
+  const mk = (ns: string[]) => ns.map((name, index) => ({ index, name }))
+  assertEq('plain names stay', sectionNames(mk(['笛子', '笙', '二胡'])), [
+    { name: '笛子', index: 0 },
+    { name: '笙', index: 1 },
+    { name: '二胡', index: 2 },
+  ] as TextSection[])
+  assertEq('four odd names: empty, all-digits, [, ]',
+    sectionNames(mk(['', '4', '笛[高', '胡]低'])).map((s) => s.name),
+    ['声部 1', '声部 4', '笛（高', '胡）低'])
+  assertEq('name with both brackets and whitespace',
+    sectionNames(mk(['  笛子 [G调]\n高  '])).map((s) => s.name),
+    ['笛子 （G调） 高'])
+  assertEq('two and three parts of one name',
+    sectionNames(mk(['二胡', '二胡', '二胡'])).map((s) => s.name),
+    ['二胡', '二胡 (2)', '二胡 (3)'])
+  assertEq('empty names numbered by place, avoiding collision',
+    sectionNames(mk(['声部 2', '', ''])).map((s) => s.name),
+    ['声部 2', '声部 2 (2)', '声部 3'])
+  assertEq('digits collision with existing 声部 4',
+    sectionNames(mk(['声部 4', '4'])).map((s) => s.name),
+    ['声部 4', '声部 4 (2)'])
+})
+
+describe('serializeFullScore & parseFullScore on tests/full_score.xml', () => {
+  const beforeSnap = fileParts.map((p) => snapshot(p.part.measures))
+  const t1 = serializeFullScore(fileParts)
+  assertEq('input parts not mutated', fileParts.map((p) => snapshot(p.part.measures)), beforeSnap)
+
+  // Shared header once at top, parts in score order
+  const lines = t1.split('\n')
+  assertEq('starts with Title line', lines[0], 'Title: 茉莉花')
+  assertEq('second line has Key / Time / Tempo', lines[1], 'Key: D   Time: 4/4   Tempo: 72')
+  const sectionHeaders = lines.filter((l) => /^\[[^\d\]]+\]$/.test(l))
+  assertEq('sections in score order', sectionHeaders, ['[笛子]', '[笙]', '[琵琶]', '[鼓]', '[二胡]', '[大提琴]', '[中胡]'])
+  assertEq('Key: appears only once (header)', lines.filter((l) => /^Key:/i.test(l)).length, 1)
+
+  // Written before union of marks: 鼓 had no repeat in XML so it stays without |: and :|
+  const drumSection = t1.slice(t1.indexOf('[鼓]'), t1.indexOf('[二胡]'))
+  assertEq('鼓 has no |: before union of marks', drumSection.includes('|:'), false)
+  assertEq('鼓 has [2] rest block for bars 1-2', drumSection.includes('[2]'), true)
+
+  // Round-trip settles: text → parts → text
+  const p1 = parseFullScore(t1, fileParts)
+  assertEq('no notices for fixture', p1.notices, [])
+  assertEq('title and tempo preserved', [p1.title, p1.tempo], ['茉莉花', '72'])
+  assertEq('sectionStart matches each [name] offset in text',
+    p1.sectionStart.map((off) => t1.slice(off, t1.indexOf('\n', off))),
+    ['[笛子]', '[笙]', '[琵琶]', '[鼓]', '[二胡]', '[大提琴]', '[中胡]'])
+  const t2 = serializeFullScore(p1.parts)
+  assertEq('fixture text → parts → text settles on first pass', t2, t1)
+  const p2 = parseFullScore(t2, p1.parts)
+  assertEq('saving twice adds no _lineBreak anywhere',
+    p2.parts.every((fpItem) => fpItem.part.measures.every((m) => !(m as MeasureArray)._lineBreak)),
+    true)
+
+  // Deleting a repeat in only one part: comes back via buildFullScore union
+  const noDiziRepeat = t1.replace('[笛子]\n|:', '[笛子]\n|')
+  const pNoRep = parseFullScore(noDiziRepeat, fileParts)
+  const rebuilt = buildFullScore(pNoRep.parts)
+  assertEq('repeat deleted in 笛子 only comes back through union',
+    rebuilt.rows.every((r) => r.measures[0]._repeatStart === true),
+    true)
+})
+
+describe('parseFullScore: validation messages & edge cases', () => {
+  const twoParts = [
+    fp(0, '笛子', part([full(), full(), full(), full(), full(), full(), full(), full()], { keyStr: 'D', titleStr: '测试', tempoStr: '80' })),
+    fp(1, '二胡', part([full(), full(), full(), full(), full(), full(), full(), full()], { keyStr: 'D', titleStr: '测试', tempoStr: '80' })),
+  ]
+  const baseText = serializeFullScore(twoParts)
+
+  const catchMsg = (fn: () => unknown): string => {
+    try { fn(); return '' } catch (e) { return (e as Error).message }
+  }
+
+  // Exact spec message for bar count mismatch
+  const sevenErhu = `Key: D   Time: 4/4\n\n[笛子]\n| 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 ||\n\n[二胡]\n| 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 ||`
+  assertEq('exact bar count mismatch message',
+    catchMsg(() => parseFullScore(sevenErhu, twoParts)),
+    '[二胡] 有 7 小节，[笛子] 有 8 小节。每个声部的小节数要一样')
+
+  // Top part shorter in a 3-part score blames the top part against majority
+  const threeParts = [...twoParts, fp(2, '琵琶', part([full(), full(), full(), full(), full(), full(), full(), full()], { keyStr: 'D' }))]
+  const shortTop = `Key: D   Time: 4/4\n\n[笛子]\n| 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 ||\n\n[琵琶]\n| [8] ||\n\n[二胡]\n| [8] ||`
+  assertEq('bar count blames differing top part against majority',
+    catchMsg(() => parseFullScore(shortTop, threeParts)),
+    '[笛子] 有 7 小节，[琵琶] 有 8 小节。每个声部的小节数要一样')
+
+  // [4] counts as 4 bars, and [4] alone on a line is a rest block, not a section line
+  const withRestBlock = `Key: D   Time: 4/4\n\n[笛子]\n| 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 ||\n\n[二胡]\n[4]\n| 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 ||`
+  const pRestBlock = parseFullScore(withRestBlock, twoParts)
+  assertEq('[4] alone on a line stays a rest block and counts as 4 bars (4+4=8)',
+    [pRestBlock.parts[1].part.measures.length, (pRestBlock.parts[1].part.measures[0] as unknown as { _multiRest: number })._multiRest],
+    [5, 4])
+
+  // Missing, repeated, unknown section lines
+  const missingMsg = catchMsg(() => parseFullScore('Key: D   Time: 4/4\n\n[笛子]\n| 1 2 3 4 ||', twoParts))
+  assertEq('missing [二胡] refused naming it', missingMsg.includes('[二胡]'), true)
+
+  const repeatedMsg = catchMsg(() => parseFullScore(baseText + '\n\n[笛子]\n| 1 2 3 4 ||', twoParts))
+  assertEq('repeated [笛子] refused naming it', repeatedMsg.includes('[笛子]'), true)
+
+  const unknownMsg = catchMsg(() => parseFullScore(baseText + '\n\n[唢呐]\n| 1 2 3 4 ||', twoParts))
+  assertEq('unknown [唢呐] refused naming it', unknownMsg.includes('[唢呐]'), true)
+
+  // Text before first section line that is not a header line is refused
+  const strayBefore = catchMsg(() => parseFullScore('Key: D   Time: 4/4\n| 1 2 3 4 |\n\n[笛子]\n| 1 2 3 4 ||\n\n[二胡]\n| 1 2 3 4 ||', twoParts))
+  assertEq('stray text before first section line refused', strayBefore.length > 0, true)
+
+  // Section with no notes is refused
+  const emptySec = catchMsg(() => parseFullScore('Key: D   Time: 4/4\n\n[笛子]\n| 1 2 3 4 ||\n\n[二胡]\n   \n', twoParts))
+  assertEq('empty section refused naming [二胡]', emptySec.includes('[二胡]'), true)
+  const bothEmpty = catchMsg(() => parseFullScore('Key: D   Time: 4/4\n\n[笛子]\n\n[二胡]\n', twoParts))
+  assertEq('both sections empty refused', bothEmpty.includes('[笛子]'), true)
+
+  // Section line on a line of its own only; spaces around it, full-width 【】 and ［］, Windows \r\n
+  const fullWidth = 'Key: D   Time: 4/4\r\n\r\n  【笛子】  \r\n| 1 2 3 4 | 5 6 7 1 ||\r\n\r\n  ［二胡］\r\n| 1 2 3 4 | 5 6 7 1 ||\r\n'
+  const pFW = parseFullScore(fullWidth, twoParts)
+  assertEq('full-width brackets and Windows CRLF parse cleanly',
+    [pFW.parts.length, pFW.parts[0].part.measures.length, pFW.parts[1].part.measures.length],
+    [2, 2, 2])
+  assertEq('sectionStart offsets point exactly to section lines in CRLF text',
+    pFW.sectionStart.map((o) => fullWidth.slice(o, fullWidth.indexOf('\r\n', o)).trim()),
+    ['【笛子】', '［二胡］'])
+
+  // [二胡] inline with notes is NOT a section line (so [二胡] is reported missing)
+  const inlineSec = catchMsg(() => parseFullScore('Key: D   Time: 4/4\n\n[笛子]\n| 1 2 3 4 | [二胡] | 5 6 7 1 ||', twoParts))
+  assertEq('inline [二胡] is not a section line -> missing [二胡]', inlineSec.includes('[二胡]'), true)
+
+  // Bar-length mismatch notice: exact spec wording, does not throw, capped at 3 + 还有 N 处
+  const oneNoticeText = 'Key: D   Time: 4/4\n\n[笛子]\n| 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 ||\n\n[二胡]\n| 1 2 3 4 | 1 2 3 4 | 1 2 3 | 1 2 3 4 ||'
+  const pOneNotice = parseFullScore(oneNoticeText, twoParts)
+  assertEq('exact bar-length mismatch notice wording',
+    pOneNotice.notices,
+    ['[二胡] 第 3 小节是 3 拍，其他声部是 4 拍'])
+
+  const fiveNoticesText = 'Key: D   Time: 4/4\n\n[笛子]\n| 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 | 1 2 3 4 ||\n\n[二胡]\n| 1 2 3 | 1 2 3 | 1 2 3 | 1 2 3 | 1 2 3 ||'
+  const pFiveNotices = parseFullScore(fiveNoticesText, twoParts)
+  assertEq('notice list capped at first 3 + 还有 N 处',
+    pFiveNotices.notices,
+    [
+      '[二胡] 第 1 小节是 3 拍，其他声部是 4 拍',
+      '[二胡] 第 2 小节是 3 拍，其他声部是 4 拍',
+      '[二胡] 第 3 小节是 3 拍，其他声部是 4 拍',
+      '还有 2 处',
+    ])
+
+  // Blank line between sections is NOT a _lineBreak; blank line inside a section IS a _lineBreak
+  const withBreakText = 'Key: D   Time: 4/4\n\n[笛子]\n| 1 2 3 4 | 5 6 7 1 |\n\n| 1 2 3 4 | 5 6 7 1 ||\n\n\n[二胡]\n| 1 2 3 4 | 5 6 7 1 |\n| 1 2 3 4 | 5 6 7 1 ||\n'
+  const pBrk = parseFullScore(withBreakText, twoParts)
+  assertEq('blank line inside 笛子 sets _lineBreak on bar 2 only',
+    pBrk.parts[0].part.measures.map((m) => !!(m as MeasureArray)._lineBreak),
+    [false, false, true, false])
+  assertEq('blank lines between sections set no _lineBreak on 二胡',
+    pBrk.parts[1].part.measures.map((m) => !!(m as MeasureArray)._lineBreak),
+    [false, false, false, false])
+  const reBrk = serializeFullScore(pBrk.parts)
+  const pBrk2 = parseFullScore(reBrk, pBrk.parts)
+  assertEq('saving twice keeps exact same _lineBreak flags',
+    pBrk2.parts.map((x) => x.part.measures.map((m) => !!(m as MeasureArray)._lineBreak)),
+    [[false, false, true, false], [false, false, false, false]])
+})
+
+describe('odd names, duplicate names, own key, transposing parts, and transposed score', () => {
+  // Odd names + duplicate names full round-trip
+  const oddParts = [
+    fp(0, '', part([full(), full()], { keyStr: 'C' })),
+    fp(1, '4', part([full(), full()], { keyStr: 'C' })),
+    fp(2, '笛[高]', part([full(), full()], { keyStr: 'C' })),
+    fp(3, '二胡', part([full(), full()], { keyStr: 'C' })),
+    fp(4, '二胡', part([full(), full()], { keyStr: 'C' })),
+  ]
+  const oddText = serializeFullScore(oddParts)
+  const oddParsed = parseFullScore(oddText, oddParts)
+  assertEq('odd & duplicate names round-trip settles', serializeFullScore(oddParsed.parts), oddText)
+  assertEq('original part names preserved after parse',
+    oddParsed.parts.map((p) => p.name),
+    ['笛[高]', '二胡', '二胡', '', '4'])
+
+  // A part in its own key (1=Bb right under section line, including starting with [4] rest block)
+  const ownKeyParts = [
+    fp(0, '笛子', part([full(), full(), full(), full(), full()], { keyStr: 'C' })),
+    fp(1, '笙', part([full(), full(), full(), full(), full()], { keyStr: 'C' })),
+    fp(2, '单簧管', part([{ _multiRest: 4 }, full()], { keyStr: 'Bb' })),
+  ]
+  const ownText = serializeFullScore(ownKeyParts)
+  assertEq('part in own key writes 1=Bb right under its section line',
+    ownText.includes('[单簧管]\n1=Bb\n'),
+    true)
+  const ownParsed = parseFullScore(ownText, ownKeyParts)
+  assertEq('part in own key keeps keyStr Bb and [4] intact',
+    [ownParsed.parts[2].part.keyStr, (ownParsed.parts[2].part.measures[0] as unknown as { _multiRest: number })._multiRest],
+    ['Bb', 4])
+  assertEq('part in own key settles', serializeFullScore(ownParsed.parts), ownText)
+
+  // Transposing instrument (B♭ clarinet written C, transposeSemis -2 -> concert Bb)
+  const clarTrans = xmlPart('Clarinet', 0, BB)
+  const fluteTrans = xmlPart('Flute', 0)
+  const trParts = [fp(0, 'Flute', fluteTrans), fp(1, 'Clarinet', clarTrans)]
+  const trText = serializeFullScore(trParts)
+  assertEq('transposing B♭ clarinet shows concert key 1=Bb in text', trText.includes('[Clarinet]\n1=Bb\n'), true)
+  const trParsed = parseFullScore(trText, trParts)
+  assertEq('transposing clarinet keeps written key C and transposeSemis -2',
+    [trParsed.parts[1].part.keyStr, trParsed.parts[1].part.transposeSemis],
+    ['C', -2])
+  assertEq('transposing clarinet settles', serializeFullScore(trParsed.parts), trText)
+
+  // Transposed score: edit in G (from D), keepEdit lands edit in D, transposition stays G, unchanged parts untouched
+  const shownInG = prepareFullScoreParts(fileParts, 'G')
+  const gText = serializeFullScore(shownInG)
+  assertEq('transposed text shows Key: G', gText.includes('Key: G   Time: 4/4'), true)
+  // Change first note of [笛子] from 7, to 6,
+  const diziStart = gText.indexOf('[笛子]')
+  const editedGText = gText.slice(0, diziStart) + gText.slice(diziStart).replace('7,[tr]', '6,[tr]')
+  const applied = applyFullScoreTextEdit(editedGText, gText, fileParts, shownInG, 'G')
+  assertEq('transposition stays G when key line unchanged', applied.transposeKey, 'G')
+  assertEq('only 笛子 (index 1) was edited; other 6 parts untouched',
+    Object.keys(applied.changedEdits).map(Number),
+    [1])
+  assertEq('edited 笛子 landed back in D with transposed note (6, in G = E4 = 2 in D)',
+    [applied.changedEdits[1].keyStr, applied.changedEdits[1].measures[0][0].degree],
+    ['D', 2])
+
+  // Manual Key: change while transposed -> stays as written and clears transposeKey
+  const manualKeyText = gText.replace('Key: G', 'Key: F')
+  const appliedManual = applyFullScoreTextEdit(manualKeyText, gText, fileParts, shownInG, 'G')
+  assertEq('manual Key: change clears transposeKey', appliedManual.transposeKey, '')
+  assertEq('all parts get F as written',
+    Object.values(appliedManual.changedEdits).every((p) => p.keyStr === 'F'),
+    true)
+})
+
+describe('caret ↔ preview mapping in full score (by bar, notes & rests)', () => {
+  const t1 = serializeFullScore(fileParts)
+  const detailed = parseFullScoreDetailed(t1, fileParts)
+  const score = buildFullScore(detailed.parts)
+  const map = buildFullScoreCursorMap(detailed, score)
+
+  // 鼓 (partIndex 2): bars 0-1 are [2] in text, bar 2 is X X X X.
+  // In built score, bar 0 has _repeatStart (from union), so bar 2 gets data-m="0", NOT data-m="2"!
+  const drumRow = score.rows.find((r) => r.name === '鼓')!
+  const drumBuiltOrig = computeOrigIdxMap(drumRow.measures)
+  assertEq('鼓 bar 2 built data-m is 0 (bars 0-1 are whole rests)', drumBuiltOrig.get(2), 0)
+
+  const drumXPos = map.notes.find((p) => p.partIndex === drumRow.index && p.dataM === 0 && p.noteIdx === 0)
+  assertEq('drum bar 2 first X mapped to data-p=2, data-m=0, data-n=0', !!drumXPos, true)
+  assertEq('its text slice is X', t1.slice(drumXPos!.start, drumXPos!.end), 'X')
+
+  // [2] rest block in 鼓 maps to rest bars 0..1
+  const drumRestPos = map.rests.find((p) => p.partIndex === drumRow.index && p.restBarStart === 0 && p.restBarEnd === 1)
+  assertEq('drum [2] mapped to rest bars 0..1', !!drumRestPos, true)
+  assertEq('its text slice is [2]', t1.slice(drumRestPos!.start, drumRestPos!.end), '[2]')
+})
+
+describe('200 random multi-part scores: text → parts → text settles', () => {
+  // Self-contained seeded generator (does not import from scratch/)
+  let s = 20261224
+  const rnd = () => {
+    s = (s + 0x6d2b79f5) >>> 0
+    let t = s
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const pick = <T>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)]
+  const PART_POOL = ['笛子', '笙', '琵琶', '鼓', '二胡', '中胡', '大提琴', '钢琴', '二胡', '4', '', '笛[高]']
+  const KEY_POOL = ['C', 'G', 'D', 'F', 'Bb', 'Eb', 'A']
+  const TIME_POOL = ['4/4', '3/4', '2/4', '6/8']
+  const BAR_SNIPPETS: Record<string, string[]> = {
+    '4/4': ['1 2 3 4', '1/ 2/ 3/ 4/ 5 -', '( 1 2 3 ) 4', '5[tr] 6/ 5/ 3 -', '0---', 'X X X X', '1[2] #4 b7 1\'', '~3 1/ 2/ 3/ 4 5 6'],
+    '3/4': ['1 2 3', '1/ 2/ 3 4', '5. 6/ 5', '0---', 'X X X', '( 1 2 ) 3[>]'],
+    '2/4': ['1 2', '1/ 2/ 3/ 4/', '5 -', '0---', 'X/ X/ X'],
+    '6/8': ['1/ 2/ 3/ 4/ 5/ 6/', '1. 2.', '0---', '5/ 6/ 5/ 3.'],
+  }
+
+  let settled = 0
+  let firstFailure = ''
+  for (let i = 0; i < 200; i++) {
+    const timeStr = pick(TIME_POOL)
+    const tempoStr = rnd() < 0.6 ? String(60 + Math.floor(rnd() * 80)) : ''
+    const titleStr = rnd() < 0.5 ? `曲目 ${i + 1}` : ''
+    const mainKey = pick(KEY_POOL)
+    const numParts = 2 + Math.floor(rnd() * 4)
+    const numBars = 2 + Math.floor(rnd() * 7)
+    const parts: FullPart[] = []
+    for (let p = 0; p < numParts; p++) {
+      const name = pick(PART_POOL)
+      const partKey = rnd() < 0.2 ? pick(KEY_POOL) : mainKey
+      const bars: string[] = []
+      let b = 0
+      while (b < numBars) {
+        if (b + 2 <= numBars && rnd() < 0.15) {
+          const run = 2 + Math.floor(rnd() * Math.min(3, numBars - b - 1))
+          bars.push(`[${run}]`)
+          b += run
+          continue
+        }
+        let snippet = pick(BAR_SNIPPETS[timeStr])
+        if (b === 0 && rnd() < 0.25) snippet = `|: ${snippet}`
+        if (b > 0 && rnd() < 0.12) snippet = `&mf ${snippet}`
+        if (b > 0 && rnd() < 0.1) snippet = `1=${pick(KEY_POOL)} ${snippet}`
+        if (b > 0 && b < numBars - 1 && rnd() < 0.12) snippet = `\n\n| ${snippet}`
+        bars.push(snippet)
+        b++
+      }
+      const body = '| ' + bars.join(' | ') + ' ||'
+      const parsed = parseFromText(`Title: ${titleStr}\nKey: ${partKey}   Time: ${timeStr}${tempoStr ? '   Tempo: ' + tempoStr : ''}\n${body}`)
+      parts.push(fp(p, name, {
+        measures: parsed.measures as MeasureArray[],
+        keyStr: parsed.keyStr,
+        timeStr: parsed.timeStr,
+        titleStr: parsed.titleStr,
+        tempoStr: parsed.tempoStr,
+      }))
+    }
+
+    const t1 = serializeFullScore(parts)
+    const r1 = parseFullScore(t1, parts)
+    const t2 = serializeFullScore(r1.parts)
+    const r2 = parseFullScore(t2, r1.parts)
+    const t3 = serializeFullScore(r2.parts)
+    if (t2 === t3) {
+      settled++
+    } else if (!firstFailure) {
+      firstFailure = `score #${i}: t2 !== t3`
+    }
+  }
+  assertEq(`200 random multi-part scores settle (${firstFailure || 'all ok'})`, settled, 200)
+})
 
 runAsyncExportTests().then(() => {
   console.log(`\nResults: ${pass} passed, ${fail} failed`)

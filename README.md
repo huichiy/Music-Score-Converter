@@ -67,7 +67,7 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **Image OCR — Staff to Jianpu** | Upload a Western staff notation image — AI converts it to editable, renderable Jianpu text (Beta) |
 | **BYOK Multi-Provider OCR** | Default OCR runs Gemini 3.6 Flash via a Cloudflare Worker proxy (key stays on the Worker, never in the JS bundle). Power users can paste their own key for Gemini, Claude, OpenAI, Groq, or any OpenAI-compatible endpoint — keys live in browser `localStorage` only |
 | **SVG Score Rendering** | Output is a fully scalable SVG with correct measure layout, barlines, line wrapping, and multi-measure rest brackets |
-| **Full Score (总谱)** | For multi-part MusicXML / MIDI files, switch between **单声部** and **总谱** in the sidebar: tick the parts you want, ordered by instrument family (吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他) with brackets on multi-part families and beat-aligned columns across every row; supports ensemble playback, transposition, measures per line, and dark mode |
+| **Full Score (总谱)** | For multi-part MusicXML / MIDI files, switch between **单声部** and **总谱** in the sidebar: tick the parts you want, ordered by instrument family (吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他) with brackets on multi-part families and beat-aligned columns across every row; supports ensemble playback, full-score text editing (`[笛子]` sections with live aligned preview and bidirectional cursor sync), transposition, measures per line, and dark mode |
 | **Multiple Export Formats** | `.PNG` and `.JPEG` via Canvas renderer; a long full score splits between whole systems into A4-proportioned pages and downloads as a `.zip` (`<title>_1.png`, …) |
 | **Try with Sample File** | One-click demo with a built-in sample score — no file upload needed to try the tool |
 | **Two Themes** | A warm light theme and a dark theme; the SVG output re-renders on theme switch |
@@ -146,6 +146,7 @@ Music-Score-Converter/
 │   │   ├── exportPages.ts        — A4 page breaks, filename sanitizing and SVG slicing for full-score export
 │   │   ├── fullScore.ts          — Full-score data model (family order, shared marks, concert keys)
 │   │   ├── fullScoreSvg.ts       — Full-score SVG assembler (names, brackets, systems)
+│   │   ├── fullScoreText.ts      — Full-score Route B text serialize / parse, bar validation and cursor mapping
 │   │   ├── parser.ts             — MusicXML parser + pitch conversion + transposition
 │   │   ├── layoutPrefs.ts        — Measures-per-line options + remembered choice
 │   │   ├── ornaments.ts          — The 笛子 ornaments: text spellings, order, names, which notes take which
@@ -320,7 +321,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - [x] Held notes stay one note after 应用, across barlines too; direction tags (`&segno`, `&ds` …) anywhere in a bar, several on one bar too (`||&tocoda&ds`); Segno / Coda drawn as signs
 - [x] 笛子 ornaments — typed, edited, drawn and imported from MusicXML; 颤音 / 叠音 / 打音 / 波音 sound in playback
 - [x] Text editor: a blank line starts a new line on the page, `||` draws a double barline, `-.` `-/` hold a note for any length
-- [x] Full score (总谱) — beat-aligned multi-part score view with family brackets, ensemble playback, and multi-page A4 `.zip` export (PNG / JPEG)
+- [x] Full score (总谱) — beat-aligned multi-part score view with family brackets, ensemble playback, full-score text editor (`[part]` sections), and multi-page A4 `.zip` export (PNG / JPEG)
 - [ ] Multi-voice rendering — duet parts side by side
 
 ---
@@ -384,7 +385,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **图片识别 — 五线谱转简谱** | 上传五线谱图片，AI 转换成可编辑、可渲染的简谱文本（Beta）|
 | **BYOK 多模型 OCR** | 默认走 Cloudflare Worker 代理 Gemini 3.6 Flash（key 在 Worker 里，不进 bundle）。进阶用户可在「OCR 设置」里粘自己的 key，切换 Gemini / Claude / OpenAI / Groq / 任意 OpenAI 兼容端点。Key 只存浏览器 localStorage |
 | **SVG 乐谱渲染** | 输出可缩放 SVG，自动换行、多小节休止括号 |
-| **总谱（多声部）** | 多声部 MusicXML / MIDI 文件可在侧边栏切换「单声部 / 总谱」：勾选要看的声部，按吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他排好、同族两件及以上自动加括弧、同拍音符上下对齐；支持合奏播放、转调、每行小节数和深色主题 |
+| **总谱（多声部）** | 多声部 MusicXML / MIDI 文件可在侧边栏切换「单声部 / 总谱」：勾选要看的声部，按吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他排好、同族两件及以上自动加括弧、同拍音符上下对齐；支持合奏播放、总谱文本编辑（`[笛子]` 分声部、实时预览与光标双向同步）、转调、每行小节数和深色主题 |
 | **多格式导出** | `.PNG` 与 `.JPEG`（Canvas 渲染）；超过一页 A4 的总谱会自动在整行之间分页，打包成 `<曲名>.zip`（含 `<曲名>_1.png` / `.jpg` 等） |
 | **内置示例试用** | 一键加载示例乐谱 |
 | **双色主题** | 浅色与深色主题，切换时 SVG 实时重新渲染 |
@@ -530,7 +531,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 - [x] 按住的长音应用后仍只发一次声（跨小节也一样）；方向标签（`&segno` `&ds` 等）可写在小节里任何位置，一个小节可以有几个（`||&tocoda&ds`）；Segno / Coda 画成符号
 - [x] 笛子装饰音——文本、弹窗、谱面、MusicXML 导入；颤音 / 叠音 / 打音 / 波音 播放出声
 - [x] 文本编辑器：空一行 = 谱面换行，`||` 画双线，`-.` `-/` 让长音按住任意长度
-- [x] 总谱（多声部）—— 拍点对齐排版、乐器族括弧、合奏播放，以及按整行 A4 分页的 `.zip` 导出（PNG / JPEG）
+- [x] 总谱（多声部）—— 拍点对齐排版、乐器族括弧、合奏播放、总谱文本编辑（`[声部名]` 分段），以及按整行 A4 分页的 `.zip` 导出（PNG / JPEG）
 - [ ] 多声部并排渲染
 
 ---

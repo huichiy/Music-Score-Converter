@@ -251,7 +251,6 @@ export default function App() {
 
   // ── Edit Mode B: text editor ─────────────────────────────────
   const handleEditModeB = useCallback(() => {
-    if (useScoreStore.getState().scoreView === 'full') return
     // The full-screen editor covers the transport bar, so opening it must not leave audio playing
     if (!store.editTextVisible) pausePlayback()
     store.setEditTextVisible(!store.editTextVisible)

@@ -70,14 +70,13 @@ export default function Toolbar({ onEditModeA, onEditModeB, onReset }: ToolbarPr
         </button>
         <button
           onClick={onEditModeB}
-          disabled={isFull}
           className={btnBase}
           style={{
-            background: !isFull && editTextVisible ? 'var(--color-accent)' : 'var(--color-surface-2)',
-            color: !isFull && editTextVisible ? '#fff' : 'var(--color-muted)',
+            background: editTextVisible ? 'var(--color-accent)' : 'var(--color-surface-2)',
+            color: editTextVisible ? '#fff' : 'var(--color-muted)',
             border: '1px solid var(--color-border)',
           }}
-          title={isFull ? '总谱文本编辑即将支持' : '文本编辑模式'}
+          title="文本编辑模式"
         >
           ≡ 文本
         </button>
