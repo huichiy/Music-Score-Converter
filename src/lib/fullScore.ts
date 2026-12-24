@@ -29,23 +29,26 @@ const FAMILY_ORDER: Family[] = ['wind', 'plucked', 'percussion', 'strings', 'voi
 // (梆笛 is a flute, 梆子 a block).
 const KEYWORDS: Record<Exclude<Family, 'other'>, string[]> = {
   wind: [
-    '笛', '箫', '笙', '唢呐', '管子', '巴乌', '葫芦丝', '埙', '吹管',
+    '笛', '箫', '笙', '唢呐', '管子', '喉管', '巴乌', '葫芦丝', '埙', '吹管',
     '小号', '圆号', '长号', '大号', '簧管', '大管', '巴松', '萨克斯',
     'flute', 'piccolo', 'oboe', 'bassoon', 'clarinet', 'sax', 'trumpet', 'trombone', 'horn', 'tuba', 'cornet',
-    'recorder', 'fife', 'bagpipe', 'dizi', 'xiao', 'sheng', 'suona', 'guanzi', 'bawu', 'hulusi',
+    'recorder', 'fife', 'bagpipe', 'cor anglais',
+    'dizi', 'qudi', 'bangdi', 'xindi', 'dongxiao', 'sheng', 'suona', 'guanzi', 'houguan', 'bawu', 'hulusi',
   ],
   plucked: [
     '琵琶', '柳琴', '月琴', '扬琴', '阮', '筝', '三弦', '箜篌', '竖琴', '古琴', '秦琴', '吉他', '弹拨',
-    'guitar', 'harp', 'pipa', 'guzheng', 'yangqin', 'ruan', 'liuqin', 'sanxian', 'mandolin', 'banjo', 'zither', 'koto',
+    'guitar', 'harp', 'pipa', 'guzheng', 'yangqin', 'ruan', 'liuqin', 'yueqin', 'guqin', 'qinqin', 'sanxian', 'konghou', 'mandolin', 'banjo', 'zither', 'koto',
   ],
   percussion: [
-    '鼓', '锣', '镲', '钹', '木鱼', '碰铃', '铃', '梆子', '三角铁', '打击',
+    '鼓', '锣', '镲', '钹', '木鱼', '碰铃', '铃', '梆子', '编钟', '三角铁', '打击',
     'drum', 'timpani', 'percussion', 'cymbal', 'gong', 'triangle', 'snare', 'tambourine', 'castanet',
-    'xylophone', 'marimba', 'vibraphone', 'glockenspiel', 'chime', 'bell',
+    'xylophone', 'marimba', 'vibraphone', 'glockenspiel', 'chime', 'bell', 'woodblock', 'wood block',
+    'dagu', 'xiaogu', 'paigu', 'tanggu', 'bangu', 'daluo', 'xiaoluo', 'yunluo', 'muyu', 'bianzhong',
   ],
   strings: [
     '胡', '提琴', '马头琴', '弦乐', '拉弦',
     'violin', 'viola', 'cello', 'double bass', 'contrabass', 'fiddle', 'strings',
+    'erhu', 'gaohu', 'zhonghu', 'dahu', 'gehu', 'banhu', 'jinghu',
   ],
   voice: [
     '女高音', '男高音', '女中音', '男低音', '合唱', '人声', '独唱', '声乐',
@@ -53,13 +56,19 @@ const KEYWORDS: Record<Exclude<Family, 'other'>, string[]> = {
   ],
 }
 
+// Pinyin names too short to look for inside a word (Xiaoruan is a 阮, not a 箫): only as a word of their own
+const WORDS: Partial<Record<Family, string[]>> = {
+  wind: ['xiao', 'guan', 'xun'], plucked: ['zheng', 'qin'], percussion: ['luo', 'bo'],
+}
+
 /** The family of a part by its name; 其他 when the name says nothing (钢琴, `Part 3`, empty). */
 export function familyOf(partName: string): Family {
   const name = partName.trim().toLowerCase().replace(/\s+/g, ' ')
   if (!name) return 'other'
+  const words = name.split(/[^a-z]+/)
   for (const family of FAMILY_ORDER) {
     if (family === 'other') break
-    if (KEYWORDS[family].some((kw) => name.includes(kw))) return family
+    if (KEYWORDS[family].some((kw) => name.includes(kw)) || WORDS[family]?.some((w) => words.includes(w))) return family
   }
   return 'other'
 }

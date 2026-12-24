@@ -1052,6 +1052,16 @@ describe('full-score text: parts of unequal length, odd names, a key typed while
   assertEq('one key in two spellings is not a change of key', [e.transposeKey, Object.keys(e.changedEdits).length], ['B', 1])
 })
 
+describe('familyOf: pinyin names, as MIDI and MuseScore files have them', () => {
+  const by: [Family, string[]][] = [
+    ['wind', ['Bangdi', 'Qudi', 'Xiao', 'Dongxiao', 'Guan', 'Xun', '喉管']],
+    ['plucked', ['Xiaoruan', 'Zheng', 'Guqin', 'Yueqin', 'Konghou']],
+    ['percussion', ['Paigu', 'Luo', 'Bo', 'Xiaoluo', '编钟']],
+    ['strings', ['Erhu', 'Erhu 2', 'Gaohu', 'Zhonghu', 'Bass Gehu', 'Banhu']],
+  ]
+  for (const [family, names] of by) assertEq(names.join(' '), names.map(familyOf), names.map(() => family))
+})
+
 describe('keepEdit: an edit made while transposed', () => {
   const own = part(quarters(1, 4, 5, 7).map((_, i) => full(i === 2 ? { _key: 'A' } : {})), { keyStr: 'D', transposeSemis: -2 })
   const shown = { ...own, measures: transposeNoteObjects(own.measures, 'D', 'G') as MeasureArray[], keyStr: 'G' }
