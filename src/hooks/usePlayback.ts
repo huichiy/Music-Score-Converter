@@ -1,27 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useScoreStore } from '@/store/scoreStore'
-import { buildPlaybackEvents, expandRepeats, nearestNoteStart, totalBeatsOf } from '@/lib/playback'
+import {
+  activeSpanAt, buildFullPlayback, buildPlaybackEvents, buildRowTimelines,
+  expandRepeats, nearestNoteStart, totalBeatsOf,
+} from '@/lib/playback'
 import { createPlayer, type Player } from '@/lib/tonePlayer'
 
 const DEFAULT_BPM = 90
 
-function clearHighlight(root: HTMLElement | null) {
-  if (!root) return
-  root.querySelectorAll('.jn-note-playing').forEach((el) => el.classList.remove('jn-note-playing'))
-}
-
-function paintHighlight(root: HTMLElement | null, measureIdx: number, noteIdx: number) {
-  if (!root) return
-  clearHighlight(root)
-  const note = root.querySelector(`[data-m="${measureIdx}"][data-n="${noteIdx}"]`)
-  note?.classList.add('jn-note-playing')
-}
+const noteKey = (partIdx: number | undefined, measureIdx: number, noteIdx: number) =>
+  partIdx !== undefined ? `${partIdx}:${measureIdx}:${noteIdx}` : `${measureIdx}:${noteIdx}`
 
 export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
   const currentMeasures = useScoreStore((s) => s.currentMeasures)
   const currentKeyStr = useScoreStore((s) => s.currentKeyStr)
   const originalTimeStr = useScoreStore((s) => s.originalTimeStr)
   const originalTempoStr = useScoreStore((s) => s.originalTempoStr)
+  const scoreView = useScoreStore((s) => s.scoreView)
+  const fullScore = useScoreStore((s) => s.fullScore)
 
   const [status, setStatus] = useState<'idle' | 'playing' | 'paused'>('idle')
   const [positionBeats, setPositionBeats] = useState(0)
@@ -41,21 +37,89 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
   const startingRunRef = useRef(-1)
   const unmountedRef = useRef(false)
 
+  // Cached SVG note lookup + per-row rAF cursors + currently lit DOM elements so the
+  // rAF loop stays O(rows) per frame even on a 30-part × 200-bar full score.
+  const indexedSvgRef = useRef<Element | null>(null)
+  const noteMapRef = useRef<Map<string, Element>>(new Map())
+  const litElsRef = useRef<Map<number, { key: string; el: Element }>>(new Map())
+  const cursorsRef = useRef<number[]>([])
+
   // Supersede whatever play() is mid-await; it returns at its next run check.
   const cancelRun = useCallback(() => { runRef.current++ }, [])
 
-  const events = useMemo(() => {
-    if (!currentMeasures || currentMeasures.length === 0) return []
-    return buildPlaybackEvents(expandRepeats(currentMeasures), currentMeasures, currentKeyStr, originalTimeStr)
-  }, [currentMeasures, currentKeyStr, originalTimeStr])
+  // The tempo the score writes, if any: a trill's speed follows it. The slider is not part of it
+  const tempo = parseInt(scoreView === 'full' ? (fullScore?.tempoStr ?? '') : originalTempoStr) || undefined
 
+  const events = useMemo(() => {
+    if (scoreView === 'full') {
+      return fullScore ? buildFullPlayback(fullScore) : []
+    }
+    if (!currentMeasures || currentMeasures.length === 0) return []
+    return buildPlaybackEvents(expandRepeats(currentMeasures), currentMeasures, currentKeyStr, originalTimeStr, tempo)
+  }, [scoreView, fullScore, currentMeasures, currentKeyStr, originalTimeStr, tempo])
+
+  const timelines = useMemo(() => buildRowTimelines(events), [events])
   const totalBeats = useMemo(() => totalBeatsOf(events), [events])
-  const bpm = parseInt(originalTempoStr) || DEFAULT_BPM
+  const bpm = tempo ?? DEFAULT_BPM
+  const rowCount = scoreView === 'full' ? (fullScore?.rows.length ?? 0) : 1
 
   const setPos = useCallback((beat: number) => {
     positionRef.current = beat
     setPositionBeats(beat)
   }, [])
+
+  const clearHighlight = useCallback((root: HTMLElement | null) => {
+    litElsRef.current.forEach(({ el }) => el.classList.remove('jn-note-playing'))
+    litElsRef.current.clear()
+    if (!root) return
+    root.querySelectorAll('.jn-note-playing').forEach((el) => el.classList.remove('jn-note-playing'))
+  }, [])
+
+  const syncHighlight = useCallback((root: HTMLElement | null, pos: number) => {
+    if (!root) return
+    const svg = root.firstElementChild
+    if (svg !== indexedSvgRef.current) {
+      indexedSvgRef.current = svg
+      const map = new Map<string, Element>()
+      if (svg) {
+        svg.querySelectorAll('[data-m]').forEach((el) => {
+          const m = el.getAttribute('data-m')
+          const n = el.getAttribute('data-n')
+          const p = el.getAttribute('data-p')
+          if (m === null || n === null) return
+          const key = p !== null ? `${p}:${m}:${n}` : `${m}:${n}`
+          if (!map.has(key)) map.set(key, el)
+        })
+      }
+      noteMapRef.current = map
+      litElsRef.current.clear()
+    }
+    if (cursorsRef.current.length !== timelines.length) {
+      cursorsRef.current = timelines.map(() => -1)
+    }
+    for (let r = 0; r < timelines.length; r++) {
+      const tl = timelines[r]
+      const { cursor, span: sounding } = activeSpanAt(tl.spans, cursorsRef.current[r], pos)
+      // A single part keeps its last note lit through a rest, so the eye has a place on the page;
+      // in a full score the other rows give it one, and a silent row goes dark
+      const span = tl.partIdx === undefined ? (tl.spans[cursor] ?? null) : sounding
+      cursorsRef.current[r] = cursor
+      const nextKey = span ? noteKey(tl.partIdx, span.measureIdx, span.noteIdx) : ''
+      const prev = litElsRef.current.get(r)
+      if (prev?.key === nextKey) continue
+      if (prev) {
+        prev.el.classList.remove('jn-note-playing')
+        litElsRef.current.delete(r)
+      }
+      if (nextKey) {
+        const el = noteMapRef.current.get(nextKey)
+        if (el) {
+          el.classList.add('jn-note-playing')
+          litElsRef.current.set(r, { key: nextKey, el })
+        }
+      }
+    }
+  }, [timelines])
 
   const stopLoop = useCallback(() => {
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
@@ -67,10 +131,11 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
     cancelRun()
     stopLoop()
     playerRef.current?.stop(letRing)
+    cursorsRef.current = []
     setStatus('idle')
     setPos(0)
     clearHighlight(scoreRef.current)
-  }, [cancelRun, stopLoop, setPos, scoreRef])
+  }, [cancelRun, stopLoop, setPos, clearHighlight, scoreRef])
 
   // Not `halt` itself: PlaybackBar uses it as an onClick, which would pass the
   // click event in as `letRing`.
@@ -86,18 +151,12 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
       setPos(pos)
       if (pos >= totalBeats) { halt(true); return }   // auto-stop and reset at the end
 
-      // Latest event that has already started is the one sounding now
-      let cur = -1
-      for (let i = 0; i < events.length; i++) {
-        if (events[i].startBeat <= pos + 1e-6) cur = i
-        else break
-      }
-      if (cur >= 0) paintHighlight(scoreRef.current, events[cur].measureIdx, events[cur].noteIdx)
+      syncHighlight(scoreRef.current, pos)
 
       rafRef.current = requestAnimationFrame(tick)
     }
     rafRef.current = requestAnimationFrame(tick)
-  }, [halt, stopLoop, setPos, totalBeats, events, scoreRef])
+  }, [halt, stopLoop, setPos, totalBeats, syncHighlight, scoreRef])
 
   const ensurePlayer = useCallback((): Promise<Player> => {
     if (playerRef.current) return Promise.resolve(playerRef.current)
@@ -143,7 +202,7 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
     try {
       const player = await ensurePlayer()
       if (run !== runRef.current) return   // stopped or score changed while Tone loaded
-      await player.load(events, bpm)
+      await player.load(events, bpm, rowCount)
       if (run !== runRef.current) return
       player.setRate(rateRef.current)
       const startAt = fromBeat ?? (positionRef.current < totalBeats ? positionRef.current : 0)
@@ -159,9 +218,9 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
     } finally {
       if (startingRunRef.current === run) startingRunRef.current = -1
     }
-  }, [events, bpm, totalBeats, startLoop, status, ensurePlayer, setPos])
+  }, [events, bpm, rowCount, totalBeats, startLoop, status, ensurePlayer, setPos])
 
-  // Re-loading the score, resetting, or unmounting must silence any running audio
+  // Re-loading the score, resetting, switching view, unticking parts, or transposing must silence any running audio
   useEffect(() => {
     stop()
   }, [events, stop])
@@ -196,11 +255,12 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
     setPos(clamped)
     playerRef.current?.seekBeat(clamped)
     if (status === 'playing') startLoop()
-  }, [status, startLoop, totalBeats, setPos])
+    else if (status === 'paused') syncHighlight(scoreRef.current, clamped)
+  }, [status, startLoop, syncHighlight, totalBeats, setPos, scoreRef])
 
-  const seekToNote = useCallback(async (measureIdx: number, noteIdx: number) => {
+  const seekToNote = useCallback(async (measureIdx: number, noteIdx: number, partIdx?: number) => {
     // A note inside a repeat sounds more than once: take the pass we're closest to
-    const start = nearestNoteStart(events, measureIdx, noteIdx, positionRef.current)
+    const start = nearestNoteStart(events, measureIdx, noteIdx, positionRef.current, partIdx)
     if (start === null) return
     if (status === 'playing') {
       seekBeat(start)

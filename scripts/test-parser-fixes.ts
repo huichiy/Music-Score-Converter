@@ -68,7 +68,7 @@ function measureOf(notes: NoteObject[], extra: Partial<MeasureArray> = {}): Meas
   const arr = notes.slice() as unknown as MeasureArray
   arr._repeatStart = false
   arr._repeatEnd = false
-  arr._direction = ''
+  arr._directions = []
   arr._dynamic = ''
   arr._wedge = null
   return Object.assign(arr, extra)

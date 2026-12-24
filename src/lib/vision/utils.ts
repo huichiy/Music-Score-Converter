@@ -1,5 +1,6 @@
 // Shared helpers used by every adapter.
 
+import { keepTrailingTag } from '../editor'
 import { HEADER_LINE_RE, parseHeaderLine, type HeaderFields } from '../textHeader'
 
 /** Convert a File/Blob to a base64 string (no data: prefix). */
@@ -214,7 +215,7 @@ const FULL_WIDTH_DIGIT_RE = /[０-９]/g
  */
 export function normalizeOcrText(raw: string): string {
   const s = raw.replace(/```[a-zA-Z]*\n?/g, '')
-  return s.split('\n').map((line) => {
+  const lines = s.split('\n').map((line) => {
     if (TITLE_LINE_RE.test(line)) {
       return line.replace(/^(\s*Title\s*)：/i, '$1:').replace(FULL_WIDTH_DIGIT_RE, toHalfWidth).trimEnd()
     }
@@ -226,7 +227,11 @@ export function normalizeOcrText(raw: string): string {
       .replace(/[—–−]/g, '-')
       .replace(/_/g, '/')
       .trimEnd()
-  }).join('\n').trim()
+  })
+  // A blank line in the body would start a new line on the page: that is the reader's to decide, not
+  // the model's. Those before the first line of notes stay
+  const body = lines.findIndex((line) => line !== '' && !HEADER_LINE_RE.test(line))
+  return lines.filter((line, i) => line !== '' || body < 0 || i < body).join('\n').trim()
 }
 
 /** Split Route B text into header lines + body, mirroring parseFromText (up to 4 header lines at the top, blank lines not counted). */
@@ -259,6 +264,8 @@ function readHeaderFields(lines: string[]): HeaderFields {
 // A bar ends / starts with one of | || |: :| ||&tag (the tokens editor.ts tokenizes).
 const ENDS_WITH_BARLINE_RE = /(?:\|\|?|\|:|:\|)(?:&[^\s|]*)?$/
 const STARTS_WITH_BARLINE_RE = /^(?:\|\|?|\|:|:\|)/
+// The plain barlines a text ends with: `|`, `||`, and the last stroke of `:||`
+const CLOSING_BARLINES_RE = /\|[\s|]*$/
 
 /**
  * Accumulate OCR results: each 框选 crop is a separate request, but the result
@@ -270,7 +277,11 @@ const STARTS_WITH_BARLINE_RE = /^(?:\|\|?|\|:|:\|)/
  *
  * A crop that ends mid-bar (the model left off the closing barline) followed by
  * one that starts without an opening barline would fuse into ONE bar — line
- * breaks mean nothing to the parser — so a ` |` closes the first.
+ * breaks mean nothing to the parser — so a ` |` closes the first. A direction tag
+ * after the last barline of `prev` is rewritten onto a barline (`keepTrailingTag`).
+ *
+ * The model ends every picture with `||`. Between two pictures that is no section end and would be
+ * drawn as a double line, so `prev`'s closing `||` becomes `|`; `:|` and `||&fine` keep their meaning.
  */
 export function mergeOcrResults(prev: string | null | undefined, next: string): string {
   if (!prev || !prev.trim()) return next
@@ -287,9 +298,10 @@ export function mergeOcrResults(prev: string | null | undefined, next: string): 
     .map(f => `${f[0].toUpperCase()}${f.slice(1)}: ${extra[f]}`)
   if (missing.length > 0) header.push(missing.join('   '))
 
-  const joined = a.body && !ENDS_WITH_BARLINE_RE.test(a.body) && !STARTS_WITH_BARLINE_RE.test(b.body)
-    ? `${a.body} |`
-    : a.body
+  const before = keepTrailingTag(a.body).replace(CLOSING_BARLINES_RE, '|')
+  const joined = before && !ENDS_WITH_BARLINE_RE.test(before) && !STARTS_WITH_BARLINE_RE.test(b.body)
+    ? `${before} |`
+    : before
   const body = [joined, b.body].filter(Boolean).join('\n')
   return [...header, body].join('\n')
 }

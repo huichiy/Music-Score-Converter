@@ -11,7 +11,7 @@ export const JIANPU_OCR_PROMPT = `你是简谱专家。仔细分析这张简谱�
 - 如果图片不是简谱（例如是五线谱），只回复：[错误：图片不是简谱，请切换到"五线谱→简谱"模式]
 - 看不清的内容跳过，不要编造音符
 - 必须从第一小节完整转录到最后一小节，禁止省略、跳过小节或用文字总结——谱子再长也要全部输出
-- 演奏技巧记号（T、又、颤音波浪线、指法数字等）直接忽略，但**不要**跳过它们所修饰的音符
+- 指法数字和下面“笛子装饰音”里没有列出的演奏技巧记号直接忽略，但**不要**跳过它们所修饰的音符
 - 谱首的弱起占位（如 (X X X X)）忽略
 - 八度点逐个音判断：数字**上方**的点＝高八度（写 1'），**下方**的点＝低八度（写 1,）；同一组音里高低八度经常混在一起，不要整组照抄
 
@@ -48,6 +48,7 @@ Key 行只写调名字母（C、G、Bb、F#），不要写成 1=Bb、♭B 或 B�
 - 跳转记号：Fine / D.C. / D.S. / Segno / To Coda / Coda 写在所在小节的结束小节线上：||&fine ||&dc ||&ds ||&segno ||&tocoda ||&coda（反复结束的小节线写 :|&tocoda）。D.S. al Coda 的谱要写出 To Coda 和 Coda 两处，如 | 1 2 3 4 ||&tocoda | 5 6 7 1 ||&ds | 1 2 3 4 ||&coda
 - 表情：1[>] 重音，1[.] 顿音，1[$] 延长号
 - 倚音：1[2]（2 是装饰音）
+- 笛子装饰音，写在音和它的时值后面：tr 颤音 1[tr]，又 叠音 1[又]，丁 或 扌 打音 1[打]，＊ 花舌 1[*]，吐音 T / K / TK 写 1[T] 1[K] 1[TK]，换气 ∨ 写在它前面那个音上 1[v]；一个音可以连写几个，如 1/[tr][v]。看不清的装饰音不要写
 
 完整示例（3 小节）：
 Title: 小星星
@@ -62,7 +63,7 @@ Strict rules:
 - If the image is not Western staff notation, reply only with: [Error: Image is not staff notation. Please switch to 简谱识别 mode.]
 - Skip anything you cannot read clearly; never invent notes.
 - Transcribe the ENTIRE score, from the first measure to the last measure. Never omit measures or summarize — output everything no matter how long.
-- Ignore playing-technique and ornament marks (trills, fingerings, etc.) but never skip the notes they decorate.
+- Ignore fingerings and any playing-technique mark not listed under dizi ornaments below, but never skip the notes they decorate.
 
 Header lines (from the first line):
 Title: name              ← only if a title is visible
@@ -97,6 +98,7 @@ Write these only when present in the image:
 - Jump signs: Fine / D.C. / D.S. / Segno / To Coda / Coda go on the closing barline of the measure that carries them: ||&fine ||&dc ||&ds ||&segno ||&tocoda ||&coda (on a repeat end, :|&tocoda). A D.S. al Coda page needs both the To Coda and the Coda, e.g. | 1 2 3 4 ||&tocoda | 5 6 7 1 ||&ds | 1 2 3 4 ||&coda
 - Articulations: 1[>] accent, 1[.] staccato, 1[$] fermata
 - Grace notes: 1[2]
+- Dizi (Chinese flute) ornaments, written after the note and its duration: tr (trill) = 1[tr], 又 = 1[又], 丁 or 扌 = 1[打], ＊ (flutter tongue) = 1[*], tonguing T / K / TK = 1[T] 1[K] 1[TK], a breath mark (∨ or a comma above the staff) = 1[v] on the note before it; one note can take several, e.g. 1/[tr][v]. Leave out an ornament you cannot read
 
 Complete example (3 measures):
 Title: Example

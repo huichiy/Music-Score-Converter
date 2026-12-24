@@ -1,5 +1,6 @@
 import { useRef, useState, useCallback, useEffect } from 'react'
 import { useScoreStore } from '@/store/scoreStore'
+import { keepEdit } from '@/lib/fullScore'
 import { useFileHandler } from '@/hooks/useFileHandler'
 import Sidebar from '@/components/Sidebar'
 import LandingPage from '@/components/LandingPage'
@@ -30,7 +31,10 @@ export default function App() {
   const [dragOver, setDragOver] = useState(false)
 
   const store = useScoreStore()
-  const { convert, cancelLoads, transpose, loadSample, changePartAndRender, rerenderWithStore, loadFromText } = useFileHandler(mainContentRef)
+  const {
+    convert, cancelLoads, transpose, loadSample, changePartAndRender,
+    switchScoreView, togglePartHidden, rerenderWithStore, loadFromText,
+  } = useFileHandler(mainContentRef)
   const playback = usePlayback(scoreOutputRef)
   // pause() does nothing unless something is playing or a first start is still loading
   const pausePlayback = playback.pause
@@ -157,6 +161,17 @@ export default function App() {
     }
   }, [changePartAndRender, store])
 
+  // ── Full score view & part checkboxes ─────────────────────────
+  const handleScoreViewChange = useCallback((view: 'part' | 'full') => {
+    const svg = switchScoreView(view)
+    if (svg) setSvgHtml(svg)
+  }, [switchScoreView])
+
+  const handleTogglePartHidden = useCallback((index: number, hidden: boolean) => {
+    const svg = togglePartHidden(index, hidden)
+    if (svg) setSvgHtml(svg)
+  }, [togglePartHidden])
+
   // ── Transpose ─────────────────────────────────────────────────
   const handleTranspose = useCallback((key: string) => {
     const svg = transpose(key)
@@ -180,8 +195,8 @@ export default function App() {
   // into currentMeasures (whole rests and [N] blocks shift the two apart), so it
   // is mapped back here and in handleNoteConfirm. popupNote.m keeps the data-m.
   const handleNoteClick = useCallback((m: number, n: number) => {
-    const { currentMeasures } = useScoreStore.getState()
-    if (!currentMeasures) return
+    const { currentMeasures, scoreView } = useScoreStore.getState()
+    if (scoreView === 'full' || !currentMeasures) return
     const measure = currentMeasures[measureIdxFromOrigIdx(currentMeasures, m)]
     if (!Array.isArray(measure)) return
     const note = (measure as MeasureArray)[n]
@@ -190,24 +205,43 @@ export default function App() {
   }, [store])
 
   const handleEditModeAToggle = useCallback(() => {
+    if (useScoreStore.getState().scoreView === 'full') return
     store.setEditModeA(!store.editModeA)
     store.setPopupNote(null)
   }, [store])
 
   const handleNoteConfirm = useCallback((m: number, n: number, updated: Partial<NoteObject>) => {
-    const { currentMeasures, currentKeyStr, originalTimeStr, originalTitleStr, originalTempoStr } = useScoreStore.getState()
+    const {
+      currentMeasures, currentKeyStr, originalTimeStr, originalTitleStr, originalTempoStr,
+      originalKeyStr, originalTransposeSemis, partSource, partNames, selectedPartIdx,
+    } = useScoreStore.getState()
     if (!currentMeasures) return
 
     const measureIdx = measureIdxFromOrigIdx(currentMeasures, m)
     if (measureIdx < 0) return
-    const newMeasures = withNoteEdited(currentMeasures, measureIdx, n, updated)
+    const newMeasures = withNoteEdited(currentMeasures, measureIdx, n, updated, currentKeyStr)
 
     store.setCurrent(newMeasures, currentKeyStr)
     // The edit now IS the score: rebase the "original" on it. Otherwise a score
     // edited while transposed would show 原调 for a score that is in another key,
     // and the next transpose (which starts from originalMeasures) would throw the edit away.
-    store.setOriginal(newMeasures, currentKeyStr, originalTimeStr, originalTitleStr, originalTempoStr)
-    store.setTransposeKey('')
+    // With several parts the transposition is every part's: the edit goes back to the part's own key instead
+    if (partSource && partNames.length > 1) {
+      const { part, transposed } = keepEdit({
+        measures: newMeasures as MeasureArray[],
+        keyStr: currentKeyStr,
+        timeStr: originalTimeStr,
+        titleStr: originalTitleStr,
+        tempoStr: originalTempoStr,
+        ...(originalTransposeSemis ? { transposeSemis: originalTransposeSemis } : {}),
+      }, originalKeyStr, currentKeyStr)
+      store.setPartEdit(selectedPartIdx, part)
+      store.setOriginal(part.measures, part.keyStr, originalTimeStr, originalTitleStr, originalTempoStr)
+      if (!transposed) store.setTransposeKey('')
+    } else {
+      store.setOriginal(newMeasures, currentKeyStr, originalTimeStr, originalTitleStr, originalTempoStr)
+      store.setTransposeKey('')
+    }
     store.setPopupNote(null)
     // edit mode stays ON — user closes it manually
 
@@ -270,6 +304,8 @@ export default function App() {
         <Sidebar
           onFile={handleFile}
           onPartChange={handlePartChange}
+          onScoreViewChange={handleScoreViewChange}
+          onTogglePartHidden={handleTogglePartHidden}
           onTranspose={handleTranspose}
           onOcrScore={handleOcrScore}
           loadFromText={loadFromText}

@@ -1,6 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useScoreStore } from '@/store/scoreStore'
-import type { NoteObject } from '@/types/score'
+import type { NoteObject, Ornament } from '@/types/score'
+import { offeredOrnaments } from '@/lib/editor'
+import { ORNAMENTS, withOrnament } from '@/lib/ornaments'
 import { useBackdropClose } from '@/hooks/useBackdropClose'
 
 interface EditNotePopupProps {
@@ -10,42 +12,42 @@ interface EditNotePopupProps {
 
 const DEGREES = [1, 2, 3, 4, 5, 6, 7]
 
-export default function EditNotePopup({ onConfirm, onClose }: EditNotePopupProps) {
+// The card starts from its note's values, so each note gets a card of its own (the key): kept
+// between notes, it showed the last note's values for one frame
+export default function EditNotePopup(props: EditNotePopupProps) {
   const popupNote = useScoreStore((s) => s.popupNote)
+  return popupNote && <NoteCard key={`${popupNote.m}-${popupNote.n}`} popupNote={popupNote} {...props} />
+}
+
+function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popupNote: { m: number; n: number; note: NoteObject } }) {
   // Close only when the press began on the backdrop: dragging inside the card (a select,
   // a text selection) and releasing outside used to dismiss it
   const backdrop = useBackdropClose(onClose)
 
-  const [degree, setDegree] = useState(1)
-  const [octave, setOctave] = useState(0)
-  const [type, setType] = useState<NoteObject['type']>('quarter')
-  const [dot, setDot] = useState(false)
-  const [accidental, setAccidental] = useState<'#' | 'b' | ''>('')
-  const [isRest, setIsRest] = useState(false)
+  const n = popupNote.note
+  // A rest has degree 0, which isn't a pitch: seed 1 so un-ticking 休止符 yields a real note
+  const [degree, setDegree] = useState(n.rest ? 1 : n.degree)
+  const [octave, setOctave] = useState(n.octave)
+  const [type, setType] = useState(n.type)
+  const [dot, setDot] = useState(n.dot)
+  const [accidental, setAccidental] = useState(n.accidental)
+  const [isRest, setIsRest] = useState(n.rest)
+  const [ornaments, setOrnaments] = useState<Ornament[]>(n.ornaments ?? [])
 
-  useEffect(() => {
-    if (!popupNote) return
-    const n = popupNote.note
-    // A rest has degree 0, which isn't a pitch: seed 1 so un-ticking 休止符 yields a real note
-    setDegree(n.rest ? 1 : n.degree)
-    setOctave(n.octave)
-    setType(n.type)
-    setDot(n.dot)
-    setAccidental(n.accidental)
-    setIsRest(n.rest)
-  }, [popupNote])
-
-  if (!popupNote) return null
+  const updated: Partial<NoteObject> = {
+    degree: isRest ? 0 : degree,
+    octave,
+    type,
+    dot,
+    accidental: isRest ? '' : accidental,
+    rest: isRest,
+  }
+  // Follows the edits: a rest takes only the breath, a held note none. A choice that is not
+  // offered now stays ticked unseen (un-tick 休止符 and it is back) but is not sent
+  const offered = offeredOrnaments(n, updated)
 
   const handleConfirm = () => {
-    onConfirm(popupNote.m, popupNote.n, {
-      degree: isRest ? 0 : degree,
-      octave,
-      type,
-      dot,
-      accidental: isRest ? '' : accidental,
-      rest: isRest,
-    })
+    onConfirm(popupNote.m, popupNote.n, { ...updated, ornaments: ornaments.filter((o) => offered.includes(o)) })
   }
 
   const overlayStyle: React.CSSProperties = {
@@ -62,8 +64,10 @@ export default function EditNotePopup({ onConfirm, onClose }: EditNotePopupProps
     background: 'var(--color-surface)',
     border: '1px solid var(--color-border)',
     borderRadius: '16px',
-    padding: '24px',
+    padding: '24px 24px 0',
     width: '320px',
+    maxHeight: 'calc(100% - 32px)',
+    overflowY: 'auto',
     display: 'flex',
     flexDirection: 'column',
     gap: '16px',
@@ -213,8 +217,38 @@ export default function EditNotePopup({ onConfirm, onClose }: EditNotePopupProps
           附点
         </label>
 
-        {/* Actions */}
-        <div style={{ display: 'flex', gap: '8px' }}>
+        {/* 装饰音 */}
+        {offered.length > 0 && (
+          <div>
+            <span style={labelStyle}>装饰音</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+              {ORNAMENTS.filter((o) => offered.includes(o.id)).map(({ id, name }) => {
+                const on = ornaments.includes(id)
+                return (
+                  <button
+                    key={id}
+                    aria-pressed={on}
+                    onClick={() => setOrnaments(on ? ornaments.filter((o) => o !== id) : withOrnament(ornaments, id))}
+                    style={{
+                      padding: '4px 8px',
+                      borderRadius: '6px',
+                      border: `1px solid ${on ? 'var(--color-accent)' : 'var(--color-border)'}`,
+                      background: on ? 'var(--color-accent)' : 'var(--color-surface-2)',
+                      color: on ? '#fff' : 'var(--color-foreground)',
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {name}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Actions: stuck to the card's bottom, so a short screen never hides them */}
+        <div style={{ display: 'flex', gap: '8px', position: 'sticky', bottom: 0, background: 'var(--color-surface)', padding: '8px 0 24px', marginTop: '-8px' }}>
           <button
             onClick={handleConfirm}
             style={{

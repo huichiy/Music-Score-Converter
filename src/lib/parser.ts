@@ -1,7 +1,8 @@
-import type { NoteObject, MeasureArray, Measure, ChordNote, GraceNote, Articulation } from '@/types/score'
+import type { NoteObject, MeasureArray, Measure, ChordNote, GraceNote, Articulation, Ornament } from '@/types/score'
 import type { Midi } from '@tonejs/midi'
-import { classifyDirection } from './directions'
+import { addDirections, classifyDirection } from './directions'
 import { durationBeats } from './duration'
+import { allowedOrnaments, ornamentOfText, withOrnament } from './ornaments'
 import { barBeatsOf } from './meter'
 import { isGenericPartName } from './partMatch'
 
@@ -93,6 +94,23 @@ export function semitoneToJianpu(noteSemi: number, keyStr: string): ChordNote {
   const octave = Math.round((noteSemi - (tonicSemi + scaleDegrees[degreeIdx] + accVal)) / 12)
   const accidental: '#' | 'b' | '' = accVal > 0 ? '#' : accVal < 0 ? 'b' : ''
   return { degree: degreeIdx + 1, octave, accidental }
+}
+
+/** One written pitch (no X, no rest) in another key */
+function spellInKey(p: ChordNote, fromKeyStr: string, toKeyStr: string): ChordNote {
+  return semitoneToJianpu(jianpuToSemitone(p.degree, p.octave, p.accidental, fromKeyStr), toKeyStr)
+}
+
+/**
+ * The same sounding pitch, chord notes included, written in another key: what transposition does, and
+ * what a note held over a key change is written as. A rest and an X have no pitch and come back as they are
+ */
+export function pitchInKey(note: NoteObject, fromKeyStr: string, toKeyStr: string): NoteObject {
+  if (note.rest || note.degree === 0 || fromKeyStr === toKeyStr) return note
+  const move = (p: ChordNote) => spellInKey(p, fromKeyStr, toKeyStr)
+  const result: NoteObject = { ...note, ...move(note) }
+  if (note.chordNotes) result.chordNotes = note.chordNotes.map(move)
+  return result
 }
 
 // Note values a NoteObject can express (type + one dot), longest first
@@ -218,6 +236,7 @@ interface PendingNote {
   tuplet: number | undefined
   articulation: Articulation | undefined
   grace: GraceNote | null
+  ornaments: Ornament[]
   slurEvents: SlurEvent[]
   marks: TupletMarks          // <tuplet> start / stop on any member
 }
@@ -342,6 +361,29 @@ function readSlurEvents(noteEl: Element): SlurEvent[] {
   return events
 }
 
+// 笛子装饰音: the <notations> children that are one. <ornaments> holds the trill and the
+// mordents, <technical> the tonguing and the harmonic, <articulations> the rest
+const ORNAMENT_TAGS: Record<string, Ornament> = {
+  'trill-mark': 'trill', mordent: 'mordent', 'inverted-mordent': 'mordent',
+  'double-tongue': 'tongueTK', harmonic: 'harmonic',
+  'breath-mark': 'breath', scoop: 'slideUp', plop: 'slideDown',
+}
+// MusicXML has no element for these, so a score prints them as words (exactly these)
+const ORNAMENT_WORDS = ['又', '丁', '扌', '飞']
+
+function readOrnaments(noteEl: Element): Ornament[] {
+  return ['ornaments', 'technical', 'articulations'].flatMap(box =>
+    Array.from(noteEl.getElementsByTagName(box)).flatMap(el =>
+      Array.from(el.children).flatMap(child => ORNAMENT_TAGS[child.tagName] ?? [])))
+}
+
+function addOrnaments(note: NoteObject, found: Ornament[]) {
+  note.ornaments = found.reduce<Ornament[] | undefined>((list, o) => withOrnament(list, o), note.ornaments)
+  const kept = allowedOrnaments(note)
+  if (kept) note.ornaments = kept
+  else delete note.ornaments
+}
+
 // `fallbackKeyStr`: the key for a part that has no key signature of its own. It must be the
 // one the header shows, or the degrees count from a different 1 than the label says
 export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): MeasureArray[] {
@@ -371,6 +413,8 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
   let wedgeType: 'cresc' | 'dim' | null = null
   // Active volta (跳房子) number, carried across measures until an ending closes it
   let activeVolta: number | null = null
+  // The note last struck: the ornaments on a note tied from it are its own
+  let struck: NoteObject | null = null
   // Grace note waiting for its host: attaches to the NEXT pitched note,
   // surviving measure boundaries (a grace at measure end decorates the next
   // measure's first note)
@@ -464,6 +508,8 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
 
     let repeatStart = false
     let repeatEnd = false
+    let doubleBar = false
+    let doubleBefore = false
     let endingStart: number | null = null
     let endingCloses = false
     const barlineNodes = measures[i].getElementsByTagName('barline')
@@ -473,6 +519,13 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
         const dir = repeatNode.getAttribute('direction')
         if (dir === 'forward') repeatStart = true
         if (dir === 'backward') repeatEnd = true
+      }
+      const style = barlineNodes[b].getElementsByTagName('bar-style')[0]?.textContent?.trim()
+      if (style === 'light-light') {
+        // Written on this bar's left it is the line that ends the bar before
+        const location = barlineNodes[b].getAttribute('location') ?? 'right'
+        if (location === 'right') doubleBar = true
+        else if (location === 'left') doubleBefore = true
       }
       const endingNode = barlineNodes[b].getElementsByTagName('ending')[0]
       if (endingNode) {
@@ -495,6 +548,8 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
     let maxPos = 0
     let keptEnd = 0
     let pending = null as PendingNote | null
+    // Ornament words written in this bar, waiting for its next note that isn't a rest
+    let waiting: Ornament[] = []
     const tupletMarks = new Map<NoteObject, TupletMarks>()
     // A typeless rest that is the only note of the measure is a bar rest
     const keptHere = kids.filter(k => k.tagName === 'note' && !isCue(k) && staffOf(k) === keepStaff && voiceOf(k) === keepVoice
@@ -505,6 +560,7 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
     const pushRests = (beats: number) => {
       for (const v of splitDuration(beats)) measureNotes.push(restNote(v.type, v.dot))
       tieFrom = null
+      struck = null
     }
 
     // Write the chord / note collected so far: highest pitch is the melody, the rest
@@ -571,6 +627,10 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
       applySlurs(note, p.slurEvents)
       if (p.marks.start > 0 || p.marks.stop > 0) tupletMarks.set(note, p.marks)
       if (p.articulation) note.articulation = p.articulation
+      // A tie continuation carries none: what is written on it belongs to the struck note
+      const host = note.tie ? struck : note
+      if (host && p.ornaments.length > 0) addOrnaments(host, p.ornaments)
+      if (!note.tie) struck = note.rest ? null : note
 
       tieFrom = main && main.tieStart ? { note, semi: main.semi, arc: tieArc } : null
       measureNotes.push(note)
@@ -580,6 +640,7 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
         delete piece.chordNotes
         delete piece.graceNote
         delete piece.articulation
+        delete piece.ornaments
         if (p.tuplet) piece.tuplet = p.tuplet
         measureNotes.push(piece)
       })
@@ -591,6 +652,18 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
         const moved = (durationOf(el) ?? 0) / currentDivisions
         pos = Math.max(0, pos + (el.tagName === 'forward' ? moved : -moved))
         maxPos = Math.max(maxPos, pos)
+        continue
+      }
+      if (el.tagName === 'direction') {
+        // Another staff's or voice's word is not for this line
+        const own = (tag: string) => Array.from(el.children).find(c => c.tagName === tag)?.textContent?.trim()
+        const staff = own('staff')
+        const voice = own('voice')
+        if ((staff && (parseInt(staff) || 1) !== parseInt(keepStaff)) || (voice && keepVoice && voice !== keepVoice)) continue
+        for (const w of Array.from(el.getElementsByTagName('words'))) {
+          const text = w.textContent!.trim()
+          if (ORNAMENT_WORDS.includes(text)) waiting.push(ornamentOfText(text)!)
+        }
         continue
       }
       if (el.tagName !== 'note') continue
@@ -618,6 +691,7 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
         if (pending && !pending.rest) {
           const member = readMember(el, keyStr)
           if (member) pending.members.push(member)
+          pending.ornaments.push(...readOrnaments(el))
           pending.slurEvents.push(...readSlurEvents(el))
           const m = readTupletMarks(el)
           pending.marks = { start: pending.marks.start + m.start, stop: pending.marks.stop + m.stop }
@@ -720,9 +794,11 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
         tuplet,
         articulation,
         grace,
+        ornaments: [...(isRest ? [] : waiting), ...readOrnaments(el)],
         slurEvents: readSlurEvents(el),
         marks: readTupletMarks(el),
       }
+      if (!isRest) waiting = []
     }
     flush()
     // The kept voice stops short of what another voice (or a <forward>) reached. Never past
@@ -734,6 +810,9 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
 
     measureNotes._repeatStart = repeatStart
     measureNotes._repeatEnd = repeatEnd
+    if (doubleBar && !repeatEnd) measureNotes._doubleBar = true
+    const before = jianpuMeasures[jianpuMeasures.length - 1]
+    if (doubleBefore && before && !before._repeatEnd) before._doubleBar = true
 
     // Volta: a start opens the ending; the measure carrying stop/discontinue is
     // still part of it, so assign first and clear the cursor afterwards.
@@ -748,39 +827,98 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
       return !staff || (parseInt(staff) || 1) === parseInt(keepStaff)
     })
 
-    let directionText = ''
+    const isTo = (text: string) => text.toLowerCase() === 'to'
+    const wordsOf = (d: Element) => Array.from(d.getElementsByTagName('words'), w => w.textContent!.trim()).filter(Boolean)
+    const given = (sound: Element, name: string) => {
+      const v = sound.getAttribute(name)?.trim()
+      return !!v && v !== 'no'
+    }
+
+    const has = (d: Element, tag: string) => d.getElementsByTagName(tag).length > 0
+    const soundsOf = (d: Element) => Array.from(d.getElementsByTagName('sound'))
+    // A <coda/> sign is To Coda, not the Coda itself, when its own <direction> says so:
+    // the word "To", or a <sound tocoda>
+    const isToCoda = (d: Element) => has(d, 'coda') && (wordsOf(d).some(isTo) || soundsOf(d).some(sound => given(sound, 'tocoda')))
+    const saidBy = (sound: Element) => [
+      sound.getAttribute('dacapo') === 'yes' && 'D.C.', given(sound, 'dalsegno') && 'D.S.', given(sound, 'fine') && 'Fine',
+      given(sound, 'segno') && 'Segno', given(sound, 'tocoda') && 'To Coda', given(sound, 'coda') && 'Coda',
+    ].filter((t): t is string => !!t)
+
+    // Whether a note of the bar is written before this element
+    const afterNote = (el: Element) => {
+      let child = el
+      while (child.parentNode !== measures[i]) child = child.parentNode as Element
+      for (let prev = child.previousElementSibling; prev; prev = prev.previousElementSibling) if (prev.tagName === 'note') return true
+      return false
+    }
+
+    // Every direction of the bar is read. One <direction> says its printed words, else its sign,
+    // else its <sound>: a sign or words and their own <sound> are one direction, not two
+    const found: { text: string; after: boolean; bareSign?: 'segno' | 'coda' }[] = [] // bareSign: no <sound> says what the sign is
+    let freeText = '' // "al Coda": holds a keyword but is no kind; kept only when nothing else is
+    let lastWord = '' // "D.C. al" + "Fine" (or + 𝄌) is one direction printed in two pieces
+    const bare: Element[] = [] // <sound>s with no words or sign of their own
+    const measureSounds = Array.from(measures[i].getElementsByTagName('sound')).filter(sound => (sound.parentNode as Element | null)?.tagName !== 'direction')
+    const soundedSegno = [...directionNodes.flatMap(soundsOf), ...measureSounds].some(sound => given(sound, 'segno'))
     const knownKeywords = ['d.c.', 'd.s.', 'fine', 'coda', 'segno', 'al fine', 'al coda']
-    for (let d = 0; d < directionNodes.length && !directionText; d++) {
-      const wordsNodes = directionNodes[d].getElementsByTagName('words')
-      for (let w = 0; w < wordsNodes.length; w++) {
-        const text = wordsNodes[w].textContent!.trim()
-        if (knownKeywords.some(kw => text.toLowerCase().includes(kw)) || classifyDirection(text) !== null) {
-          directionText = text
-          break
+    const completesLast = () => /\bal$/i.test(lastWord)
+    const complete = (text: string) => {
+      const last = found[found.length - 1]
+      if (last && last.text === lastWord) last.text += ` ${text}`
+    }
+    for (const d of directionNodes) {
+      const texts = wordsOf(d)
+      const after = afterNote(d)
+      let spoken = false
+      for (let w = 0; w < texts.length; w++) {
+        // "To" and "Coda" / "𝄌" in two <words> are one text, or the second reads as the Coda
+        const joined = w > 0 && isTo(texts[w - 1]) ? `To ${texts[w]}` : ''
+        const text = classifyDirection(joined) === 'tocoda' ? joined : texts[w]
+        const known = classifyDirection(text) !== null
+        const completes = completesLast()
+        if (known && completes) complete(text)
+        lastWord = text
+        if (known) {
+          spoken = true
+          if (!completes) found.push({ text, after })
+        } else if (knownKeywords.some(kw => text.toLowerCase().includes(kw))) {
+          freeText ||= text
         }
       }
+      if (completesLast() && has(d, 'coda')) {
+        complete('Coda')
+        lastWord = ''
+        continue
+      }
+      if (spoken) continue
+      if (has(d, 'segno')) {
+        // Like To Coda below: the sign's own <sound dalsegno> makes it the D.S.
+        if (!soundedSegno && soundsOf(d).some(sound => given(sound, 'dalsegno'))) found.push({ text: 'D.S.', after })
+        else found.push({ text: 'Segno', after, bareSign: soundedSegno ? undefined : 'segno' })
+      }
+      if (isToCoda(d)) found.push({ text: 'To Coda', after })
+      else if (has(d, 'coda')) found.push({ text: 'Coda', after, bareSign: soundsOf(d).some(sound => given(sound, 'coda')) ? undefined : 'coda' })
+      if (!has(d, 'segno') && !has(d, 'coda')) bare.push(...soundsOf(d))
     }
-    if (!directionText) {
-      // No printed words: the sign itself (a D.S. needs its Segno to jump to), then <sound>
-      if (directionNodes.some(d => d.getElementsByTagName('segno').length > 0)) directionText = 'Segno'
-      else if (directionNodes.some(d => d.getElementsByTagName('coda').length > 0)) directionText = 'Coda'
-      else {
-        const given = (sound: Element, name: string) => {
-          const v = sound.getAttribute(name)?.trim()
-          return !!v && v !== 'no'
-        }
-        for (const sound of Array.from(measures[i].getElementsByTagName('sound'))) {
-          const owner = sound.parentNode as Element | null
-          if (owner?.tagName === 'direction' && !directionNodes.includes(owner)) continue
-          if (sound.getAttribute('dacapo') === 'yes') directionText = 'D.C.'
-          else if (given(sound, 'dalsegno')) directionText = 'D.S.'
-          else if (given(sound, 'fine')) directionText = 'Fine'
-          else if (given(sound, 'segno')) directionText = 'Segno'
-          if (directionText) break
-        }
+    // A <sound> with nothing printed, in its own <direction> or straight under <measure>, adds only
+    // a kind the bar has not got: it often repeats a printed one. Beside a <coda/> it says nothing
+    // about the coda: the sign beats it
+    const signedCoda = directionNodes.some(d => has(d, 'coda'))
+    for (const sound of [...bare, ...measureSounds]) {
+      for (const text of saidBy(sound)) {
+        const kind = classifyDirection(text)
+        if (signedCoda && (kind === 'coda' || kind === 'tocoda')) continue
+        if (!found.some(f => classifyDirection(f.text) === kind)) found.push({ text, after: afterNote(sound) })
       }
     }
-    measureNotes._direction = directionText
+    // A bare sign beside words that name it is part of those words, not a Segno / Coda starting here as
+    // well (playback would jump to it): <coda/> beside "To Coda" or "D.S. al Coda", <segno/> beside
+    // "D.S.". Only a <segno/> before the first note with its D.S. after one is the bar's own Segno
+    const namesCoda = (t: string) => classifyDirection(t) === 'tocoda' || /\bal\s*(coda\b|𝄌)/iu.test(t)
+    const directions = found.filter(sign => !found.some(f =>
+      sign.bareSign === 'coda' ? namesCoda(f.text)
+        : sign.bareSign === 'segno' && classifyDirection(f.text) === 'ds' && (sign.after || !f.after)))
+    measureNotes._directions = addDirections([], directions.length > 0 ? directions.map(f => f.text) : [freeText])
 
     let dynamicText = ''
     for (let d = 0; d < directionNodes.length && !dynamicText; d++) {
@@ -817,11 +955,15 @@ export function parseXMLToNoteObjects(xmlDoc: Document, fallbackKeyStr = 'C'): M
       if (leftover) continue
       measureNotes.push(restNote('whole'))
       tieFrom = null   // a tie cannot reach over a silent bar
+      struck = null
     }
     // 弱起: an incomplete first measure (MusicXML marks it implicit or numbers it 0)
     if (jianpuMeasures.length === 0 && (measures[i].getAttribute('implicit') === 'yes' || measures[i].getAttribute('number') === '0')) measureNotes._pickup = true
     jianpuMeasures.push(measureNotes)
   }
+
+  // The last bar ends with the final barline
+  delete jianpuMeasures[jianpuMeasures.length - 1]?._doubleBar
 
   // A slur that never closed would trail an arc across the rest of the piece
   for (const arc of arcs) if (!arc.stopped && !arc.dead) arc.note.slurStart = false
@@ -1071,7 +1213,7 @@ export function midiToJianpu(midi: Midi, trackIndex?: number): {
 
 // The key a mid-piece key change lands on when the whole piece moves by `semitones`;
 // spelled like the transpose selector's list, or as the chosen target when it is that key
-function shiftKey(keyStr: string, semitones: number, target: string): string {
+export function shiftKey(keyStr: string, semitones: number, target: string): string {
   const pc = mod(tonicSemiOf(keyStr) + semitones, 12)
   return mod(tonicSemiOf(target), 12) === pc ? target : PREFERRED_KEYS[pc]
 }
@@ -1085,19 +1227,11 @@ export function transposeNoteObjects(
 
   const interval = mod(tonicSemiOf(toKeyStr) - tonicSemiOf(fromKeyStr), 12)
 
-  function reexpress(degree: number, octave: number, accidental: string, fromKey: string, toKey: string) {
-    return semitoneToJianpu(jianpuToSemitone(degree, octave, accidental, fromKey), toKey)
-  }
-
   function transposeNote(note: NoteObject, fromKey: string, toKey: string): NoteObject {
     if (note.rest || note.degree === 0) return { ...note }
-    const { degree, octave, accidental } = reexpress(note.degree, note.octave, note.accidental, fromKey, toKey)
-    const result = { ...note, degree, octave, accidental }
-    if (note.chordNotes) {
-      result.chordNotes = note.chordNotes.map(cn => reexpress(cn.degree, cn.octave, cn.accidental, fromKey, toKey))
-    }
+    const result = pitchInKey(note, fromKey, toKey)
     if (note.graceNote) {
-      result.graceNote = reexpress(note.graceNote.degree, note.graceNote.octave, note.graceNote.accidental, fromKey, toKey)
+      result.graceNote = spellInKey(note.graceNote, fromKey, toKey)
     }
     return result
   }

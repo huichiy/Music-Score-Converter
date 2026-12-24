@@ -4,7 +4,7 @@
 
 **Blocked by:** `.scratch/roundtrip-invariant/issues/01` (the round-trip property test guards this change to the text reader)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Decisions:
 - An `&` token whose word `classifyDirection` (`directions.ts`, the one classifier) recognises sets that bar's `_direction` instead of `_dynamic`, wherever it sits in the bar. The words are fine, dc, ds, segno, coda and tocoda.
@@ -13,10 +13,14 @@ Decisions:
 - A bar can hold one direction (`_direction` is a single field). First find out what `||&tag` does today when a bar gets two, make the in-bar form do the same, and document it.
 - No new syntax, so the OCR prompts do not change. Their contract tests must still pass.
 
-- [ ] Editor test: `| &segno 1 2 3 4 |`, `| 1 2 &segno 3 4 |` and `| 1 2 3 4 &segno |` all put Segno on that bar, the same as `| 1 2 3 4 ||&segno |`
-- [ ] The same for `&coda`, `&tocoda`, `&ds`, `&dc` and `&fine`, and none of them sets `_dynamic`
-- [ ] `&mf`, `&ff`, `&sfz` and an unknown `&xyz` are still dynamics
-- [ ] Playback test: a D.S. al Coda typed with in-bar tags plays the same measure order as the `||&` form
-- [ ] The round-trip property test still passes
-- [ ] `docs/JIANPU_FORMAT.md` (the direction table) and `docs/agents/parsers.md` (Route B parser rules) describe both forms
-- [ ] `npm run test` and `npm run build` pass
+- [x] Editor test: `| &segno 1 2 3 4 |`, `| 1 2 &segno 3 4 |` and `| 1 2 3 4 &segno |` all put Segno on that bar, the same as `| 1 2 3 4 ||&segno |`
+- [x] The same for `&coda`, `&tocoda`, `&ds`, `&dc` and `&fine`, and none of them sets `_dynamic`
+- [x] `&mf`, `&ff`, `&sfz` and an unknown `&xyz` are still dynamics
+- [x] Playback test: a D.S. al Coda typed with in-bar tags plays the same measure order as the `||&` form
+- [x] The round-trip property test still passes
+- [x] `docs/JIANPU_FORMAT.md` (the direction table) and `docs/agents/parsers.md` (Route B parser rules) describe both forms
+- [x] `npm run test` and `npm run build` pass
+
+## Comments
+
+2026-12-23: done. The tag words come from `DIRECTION_OF_TAG` in `editor.ts`, not `classifyDirection` (it reads printed words and does not know `tocoda`). Two directions on one bar: the last one written wins, as `||&a ||&b` already did. Also fixed: `||&constructor` stored a function as the direction.

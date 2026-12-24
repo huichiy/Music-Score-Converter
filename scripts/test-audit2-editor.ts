@@ -8,12 +8,16 @@ import {
 } from '../src/lib/editor'
 import { renderJianpuSVG } from '../src/lib/renderer'
 import { DOMParser } from 'linkedom'
-import { transposeNoteObjects, parseXMLToNoteObjects } from '../src/lib/parser'
+import { transposeNoteObjects, parseXMLToNoteObjects, splitDuration } from '../src/lib/parser'
 import { parseABC } from '../src/lib/abcParser'
 import { buildPlaybackEvents, expandRepeats } from '../src/lib/playback'
 import { noteBeats } from '../src/lib/duration'
+import { scoreArcs } from '../src/lib/slurs'
 import { isUnpitched } from '../src/types/score'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
+
+// A bar's directions as one string, so expectations stay short ('' = none)
+const dirText = (m: unknown) => ((m as { _directions?: string[] })._directions ?? []).join('+')
 
 let pass = 0
 let fail = 0
@@ -47,7 +51,7 @@ const measure = (notes: NoteObject[], meta: Partial<MeasureArray> = {}): Measure
   const arr = notes.slice() as unknown as MeasureArray
   arr._repeatStart = false
   arr._repeatEnd = false
-  arr._direction = ''
+  arr._directions = []
   arr._dynamic = ''
   arr._wedge = null
   return Object.assign(arr, meta)
@@ -63,7 +67,7 @@ function shape(measures: Measure[]): string[] {
     if (!isMeasure(m)) return `[${(m as { _multiRest: number })._multiRest}]`
     const notes = m.map(n => n.rest ? '0' : isUnpitched(n) ? 'X' : String(n.degree)).join('')
     const marks = [
-      m._repeatStart && '|:', m._repeatEnd && ':|', m._direction && `&${m._direction}`,
+      m._repeatStart && '|:', m._repeatEnd && ':|', dirText(m) && `&${dirText(m)}`,
       m._dynamic && `&${m._dynamic}`, m._wedge && m._wedge, m._volta !== undefined && `{${m._volta}}`,
       m._timeSig && `@${m._timeSig}`, m._key && `1=${m._key}`, m._pickup && 'pickup',
     ].filter(Boolean).join(' ')
@@ -142,7 +146,7 @@ describe('4. markings around [N] survive', () => {
   assertEq('a rest block with no closing mark stays a block', shape(ms('| [4] | 1 2 3 4 :|')), ['[4]', '1234 :|'])
   assertEq('a closing mark on an empty measure goes on the previous measure', shape(ms('| 1 2 3 4 | :|')), ['1234 :|'])
   assertEq('…also a direction', shape(ms('| 1 2 3 4 | ||&dc')), ['1234 &D.C.'])
-  assertEq('…but a bar after a rest block has nothing to close', shape(ms('| [4] | :| 1 |')), ['[4]', '1'])
+  assertEq('…also a rest block behind a plain barline', shape(ms('| [4] | :| 1 |')), ['[3]', '0 :|', '1'])
   assertEq('a plain barline keeps doing nothing', shape(ms('| 1 2 3 4 | | 5 |')), ['1234', '5'])
   for (const t of ['|: [4] | 1 2 3 4 :|', '| {1} [2] :| {2} 1 2 3 4 ||', '| [4] :| 1 2 3 4 |', '| &f [3] | 1 2 3 4 ||&fine']) {
     assertEq(`positions agree with the measure array: ${t}`, positionsAgree(t), true)
@@ -240,7 +244,7 @@ describe('8. unpitched notes are X', () => {
 })
 
 describe('9. directions go through classifyDirection', () => {
-  const tag = (d: string) => bodyOf([bar({ _direction: d }), bar()])
+  const tag = (d: string) => bodyOf([bar({ _directions: [d] }), bar()])
   assertEq('Da Capo al Fine', tag('Da Capo al Fine'), '| 1 2 3 4 ||&dc | 1 2 3 4 ||')
   assertEq('D.C al Fine', tag('D.C al Fine'), '| 1 2 3 4 ||&dc | 1 2 3 4 ||')
   assertEq('D.S. al Coda', tag('D.S. al Coda'), '| 1 2 3 4 ||&ds | 1 2 3 4 ||')
@@ -251,18 +255,18 @@ describe('9. directions go through classifyDirection', () => {
   assertEq('To Coda', tag('To Coda'), '| 1 2 3 4 ||&tocoda | 1 2 3 4 ||')
   assertEq('To Coda', tag('to coda'), '| 1 2 3 4 ||&tocoda | 1 2 3 4 ||')
   assertEq('free text has no syntax', tag('rit.'), '| 1 2 3 4 | 1 2 3 4 ||')
-  assertEq('||&segno parses to Segno', (ms('| 1 2 3 4 ||&segno')[0] as MeasureArray)._direction, 'Segno')
-  assertEq('||&fine, ||&dc, ||&ds still parse', ['fine', 'dc', 'ds'].map(t => (ms(`| 1 ||&${t}`)[0] as MeasureArray)._direction), ['Fine', 'D.C.', 'D.S.'])
-  assertEq('||&coda / ||&tocoda parse to Coda / To Coda', ['coda', 'tocoda'].map(t => (ms(`| 1 ||&${t}`)[0] as MeasureArray)._direction), ['Coda', 'To Coda'])
-  assertEq('an unknown tag is just a double bar', (ms('| 1 ||&xyz')[0] as MeasureArray)._direction, '')
+  assertEq('||&segno parses to Segno', dirText(ms('| 1 2 3 4 ||&segno')[0] as MeasureArray), 'Segno')
+  assertEq('||&fine, ||&dc, ||&ds still parse', ['fine', 'dc', 'ds'].map(t => dirText(ms(`| 1 ||&${t}`)[0] as MeasureArray)), ['Fine', 'D.C.', 'D.S.'])
+  assertEq('||&coda / ||&tocoda parse to Coda / To Coda', ['coda', 'tocoda'].map(t => dirText(ms(`| 1 ||&${t}`)[0] as MeasureArray)), ['Coda', 'To Coda'])
+  assertEq('an unknown tag is just a double bar', dirText(ms('| 1 ||&xyz')[0] as MeasureArray), '')
 })
 
 describe('10. repeat end + direction on one measure', () => {
   for (const [dir, tag] of [['Fine', 'fine'], ['D.C.', 'dc'], ['D.S.', 'ds'], ['Segno', 'segno'], ['Coda', 'coda'], ['To Coda', 'tocoda']] as const) {
-    const text = bodyOf([bar({ _repeatEnd: true, _direction: dir }), bar()])
+    const text = bodyOf([bar({ _repeatEnd: true, _directions: [dir] }), bar()])
     assertEq(`write :|&${tag}`, text, `| 1 2 3 4 :|&${tag} | 1 2 3 4 ||`)
     const back = ms(text)[0] as MeasureArray
-    assertEq(`read :|&${tag}`, [back._repeatEnd, back._direction], [true, dir])
+    assertEq(`read :|&${tag}`, [back._repeatEnd, dirText(back)], [true, dir])
   }
   assertEq('a plain :| is still a plain :|', shape(ms('| 1 2 3 4 :| 2 |')), ['1234 :|', '2'])
   assertEq(':|&fine then more music', shape(ms('| 1 2 3 4 :|&fine | 2 |')), ['1234 :| &Fine', '2'])
@@ -333,9 +337,9 @@ describe('Review: only known tags belong to a closing barline', () => {
   const rep = p('|: 1 2 3 4 :|&mf 5 6 7 1 ||')
   assertEq(':|&mf is a repeat end, and mf belongs to the next bar', [rep[0]._repeatEnd, rep[0]._dynamic, rep[1]._dynamic], [true, '', 'mf'])
   const dbl = p('| 1 2 3 4 ||&ff 5 6 7 1 ||')
-  assertEq('||&ff likewise', [dbl[0]._direction, dbl[1]._dynamic], ['', 'ff'])
+  assertEq('||&ff likewise', [dirText(dbl[0]), dbl[1]._dynamic], ['', 'ff'])
   const glued = p('| 1 2 3 4 ||&fine| 5 6 7 1 :|&dc| 1 ||')
-  assertEq('a tag glued to the next barline is still read', [glued[0]._direction, glued[1]._direction, glued[1]._repeatEnd], ['Fine', 'D.C.', true])
+  assertEq('a tag glued to the next barline is still read', [dirText(glued[0]), dirText(glued[1]), glued[1]._repeatEnd], ['Fine', 'D.C.', true])
 })
 
 describe('Review: a block of no length takes no data-m', () => {
@@ -374,7 +378,7 @@ describe('Review: a marking with no notes after it yet waits for its bar', () =>
 
   // What waiting must not change
   assertEq('1 2 3 4 | :| still repeats the bar before it', shape(ms('1 2 3 4 | :|')), ['1234 :|'])
-  assertEq('a plain barline after a rest block has nothing to close', shape(ms('| [4] | :| 1 |')), ['[4]', '1'])
+  assertEq('a :| after a plain barline still repeats the rest block', shape(ms('| [4] | :| 1 |')), ['[3]', '0 :|', '1'])
   assertEq('| | stays a single barline', shape(ms('| 1 2 3 4 | | 5 |')), ['1234', '5'])
   assertEq('a marking does not leak into the bar after the next', shape(ms('| 1 2 3 4 | {1} | 5 6 7 1 | 2 3 4 5 |')), ['1234', '5671 {1}', '2345'])
   for (const t of ['|:\n| 1 2 3 4 :|', '{1} | 1 2 3 4 |', '&f [4] | 1 2 3 4 |', '< [2] | 1 !']) {
@@ -510,7 +514,7 @@ describe('Coda / To Coda: a D.S. al Coda piece survives 应用', () => {
     <measure number="4"><direction><direction-type><coda/></direction-type></direction>${pn('F')}</measure>
   </part></score-partwise>`
   const fromXml = parseXMLToNoteObjects(new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document)
-  const dirs = (m: Measure[]) => (m as MeasureArray[]).map(x => x._direction)
+  const dirs = (m: Measure[]) => (m as MeasureArray[]).map(x => dirText(x))
   const back = parseFromText(serializeToText(fromXml, 'C', '4/4', '', ''), 'C', '4/4', '', '')
   assertEq('MusicXML: Segno, To Coda, D.S. and Coda come back on their measures', dirs(back.measures), ['Segno', 'To Coda', 'D.S.', 'Coda'])
   assertEq('…and playback goes the same way round: 0 1 2 0 1 3', expandRepeats(back.measures).map(e => e.measureIdx), [0, 1, 2, 0, 1, 3])
@@ -648,8 +652,8 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   assertEq('(1 1 1) stays a slur: three notes are never a tie', slur('| ( 1 1 1 ) 4 |'), '1( 1 1) 4')
   assertEq('(1 1) becomes a tie (it used to be two notes)', slur('| ( 1 1 ) 3 4 |'), '1 1T 3 4')
   assertEq('…which plays once, for two beats', timeline(ms('| ( 1 1 ) 3 4 |')), [[0, 2], [2, 1], [3, 1]])
-  assertEq('…and is written 1 -, a whole beat is a dash', bodyOf(ms('| ( 1 1 ) 3 4 |')), '| 1 - 3 4 ||')
-  assertEq('a rest in the arc: a slur', slur('| ( 1 0 ) 3 4 |'), '1( 0) 3 4')
+  assertEq('…and is written 1-, a whole beat is a dash', bodyOf(ms('| ( 1 1 ) 3 4 |')), '| 1- 3 4 ||')
+  assertEq('a rest between two notes keeps them apart: no tie', slur('| ( 1 0 1 ) 4 |'), '1( 0 1) 4')
   assertEq('same degree, other octave: a slur', slur("| ( 1 1' ) 3 4 |"), '1( 1) 3 4')
   assertEq('same degree, other accidental: a slur', slur('| ( 4 #4 ) 3 4 |'), '4( 4) 3 4')
   assertEq('same chord: a tie', slur('| ( 5:3 5:3 ) 3 4 |'), '5 5T 3 4')
@@ -678,17 +682,16 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   const slurOnPair = ms('| 1 2 3 4/ ( ( 5/ | 5/ ) ) 1 2 3 ||')
   assertEq('a slur and a tie on the same two notes: both arcs read back', flags(slurOnPair), ['1 2 3 4 5(', '5T) 1 2 3'])
   assertEq('…and survive serialize → parse', notesOf(rt(slurOnPair)), notesOf(slurOnPair))
-  // A slur that ends on the tied-from note cannot be nested with the tie's arc: the tie is written
-  // and that slur is dropped from the text (the known limit); every bar keeps its length
+  // A slur that ends on the tied-from note cannot be nested with the tie's arc: the continuation is
+  // written as `-/` and the slur stays
   const endsOnFrom = [
     measure([note({ degree: 1, slurStart: true }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 5, type: 'eighth', slurStop: true })]),
     measure([note({ degree: 5, type: 'eighth', tie: true }), note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4, type: 'eighth' })]),
   ]
-  assertEq('a slur ending on the tied-from note: the tie wins, the bars keep their length', barLens(rt(endsOnFrom)), [3.5, 4])
+  assertEq('a slur ending on the tied-from note: the bars keep their length', barLens(rt(endsOnFrom)), [3.5, 4])
   assertEq('…the continuation is still a tie', (rt(endsOnFrom)[1] as MeasureArray)[0].tie, true)
-  assertEq('…the slur is the known loss: not written, so not read back', flags(rt(endsOnFrom)), ['1 2 3 5', '5T 1 2 3 4'])
+  assertEq('…and the slur is kept', [flags(rt(endsOnFrom)), bodyOf(endsOnFrom)], [['1( 2 3 5)', '5T 1 2 3 4'], '| ( 1 2 3 5/ ) | -/ 1 2 3 4/ ||'])
   assertEq('…and playback does not change', timeline(rt(endsOnFrom)), timeline(endsOnFrom))
-  assertEq('a rest inside the arc counts: ( 0 1 1 ) is three notes, a slur', slur('| ( 0 1 1 ) 4 |'), '0 1( 1) 4')
 
   // A continuation of 1.5 beats: dashes would round it to two beats, so it is the digit in an arc too
   const dottedTie = [
@@ -761,15 +764,14 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   ])]
   assertEq('a tied triplet half keeps the bar\'s length', realLens(rt(tripletTie)), [4])
   assertEq('…and plays the 5 once, for two beats', timeline(rt(tripletTie)), timeline(tripletTie))
-  // 32nd fractions no value spells even with dashes (0.625 beats): the bar and every start stay exact,
-  // the 32nd is struck again (the documented loss)
+  // 32nd fractions no value spells even with dashes (0.625 beats): the 32nd is a `-///` of its own
   const thirtySecond = [
     measure([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4, type: 'eighth' }), note({ degree: 5, type: 'eighth' })]),
     measure([t5({ type: 'eighth' }), t5({ type: '32nd' }), note({ degree: 1, type: '32nd' }), note({ degree: 2, type: '16th' }), note({ degree: 3 }), note({ degree: 4 }), note({ degree: 5 })]),
   ]
   assertEq('a 5/ 5/// chain keeps every bar\'s length', barLens(rt(thirtySecond)), [4, 4])
-  assertEq('…every note starts on time; the 32nd is struck again', timeline(rt(thirtySecond)),
-    [[0, 1], [1, 1], [2, 1], [3, 0.5], [3.5, 1], [4.5, 0.125], [4.625, 0.125], [4.75, 0.25], [5, 1], [6, 1], [7, 1]])
+  assertEq('…every note starts on time and the 5 sounds once', timeline(rt(thirtySecond)),
+    [[0, 1], [1, 1], [2, 1], [3, 0.5], [3.5, 1.125], [4.625, 0.125], [4.75, 0.25], [5, 1], [6, 1], [7, 1]])
   // A short tie with no digit to continue (after a rest): its own length, not a one-beat dash
   const afterRest = [measure([note({ degree: 0, rest: true }), t5({ type: 'eighth' }), note({ degree: 1, type: 'eighth' }), note({ degree: 2 }), note({ degree: 3 })])]
   assertEq('a short tie after a rest keeps the bar\'s length', barLens(rt(afterRest)), [4])
@@ -795,6 +797,443 @@ describe('Short ties: (5/ | 5/) is a tie shorter than one beat', () => {
   // On the page: a digit and an arc
   const svg = renderJianpuSVG(typed, 'C', '4/4', 'T', 1200, '', false)
   assertEq('typed (5/ | 5/) draws a tie arc', /class="jn-tie"/.test(svg), true)
+})
+
+describe('Tie chains adding up to x.75 beats stay one note', () => {
+  const tied = (p: Partial<NoteObject>) => note({ degree: 5, tie: true, ...p })
+  const five = () => note({ degree: 5 })
+  const press = (m: Measure[]) => parseFromText(serializeToText(m, 'C', '4/4', '', ''), 'C', '4/4', '', '').measures
+  const sounds = (m: Measure[]) => buildPlaybackEvents(expandRepeats(m), m, 'C', '4/4').map(e => [e.startBeat, e.durBeats, e.midi])
+  const lens = (m: Measure[]) => m.map(x => (x as MeasureArray).reduce((s, n) => s + noteBeats(n), 0))
+  const eighth = tied({ type: 'eighth' })
+  const sixteenth = tied({ type: '16th' })
+  const cases: Array<[string, NoteObject[], number]> = [
+    ['5 ⌒ 5/ ⌒ 5//', [five(), eighth, sixteenth], 1.75],
+    ['5 ⌒ 5 ⌒ 5/ ⌒ 5//', [five(), tied({}), eighth, sixteenth], 2.75],
+    ['5 ⌒ 5// ⌒ 5///', [five(), sixteenth, tied({ type: '32nd' })], 1.375],
+  ]
+  for (const [name, chain, beats] of cases) {
+    // The rest of the 4/4 bar, ending on a 32nd where the chain does
+    const left = 4 - beats
+    const filler = splitDuration(left).map(v => note({ degree: 1, ...v }))
+    const model = [measure([...chain, ...filler])]
+    let back: Measure[] = model
+    for (let i = 1; i <= 3; i++) {
+      back = press(back)
+      assertEq(`${name}: one attack of ${beats} beats (应用 #${i})`, sounds(back)[0], sounds(model)[0])
+      assertEq(`${name}: …same sound and bar length (应用 #${i})`, [sounds(back), lens(back)], [sounds(model), lens(model)])
+    }
+  }
+
+  // A double stop held through a link that names no chord: the chord is still the first note's
+  const chord = [{ degree: 3, octave: 0, accidental: '' as const }]
+  const rest = () => splitDuration(2.25).map(v => note({ degree: 1, ...v }))
+  const stop = (later: NoteObject['chordNotes']) =>
+    [measure([note({ degree: 5, chordNotes: chord }), eighth, tied({ type: '16th', chordNotes: later }), ...rest()])]
+  const held = stop(chord)
+  assertEq('5:3 ⌒ 5/ ⌒ 5:3// is written as one continuation', bodyOf(held), '| ( 5:3 5:3./ ) 1- 1// ||')
+  let back: Measure[] = held
+  for (let i = 1; i <= 3; i++) {
+    back = press(back)
+    assertEq(`5:3 ⌒ 5/ ⌒ 5:3//: one attack, same bar length (应用 #${i})`, [sounds(back), lens(back)], [sounds(held), lens(held)])
+  }
+  assertEq('…the page draws both links as digits under tie arcs', scoreArcs(held).ties.size, 2)
+  const across = [
+    measure([note({ degree: 1, type: 'half', dot: true }), note({ degree: 5, type: 'eighth', chordNotes: chord }), eighth]),
+    measure([tied({ type: 'eighth', chordNotes: chord }), note({ degree: 1, type: 'half', dot: true }), note({ degree: 1, type: 'eighth' })]),
+  ]
+  assertEq('…across a barline too', [scoreArcs(across).ties.size, scoreArcs(across).textTies.size], [2, 2])
+  const other = stop([{ degree: 1, octave: 0, accidental: '' }])
+  assertEq('a link naming another chord is not joined', [scoreArcs(other).ties.size, bodyOf(other)], [1, '| ( 5:3 5:3/ ) 5:1// 1- 1// ||'])
+})
+
+describe('A dash a note cannot hold is its own piece (roundtrip-invariant/04, 05)', () => {
+  const five = (p: Partial<NoteObject> = {}) => note({ degree: 5, ...p })
+  const press = (m: Measure[]) => parseFromText(serializeToText(m, 'C', '4/4', '', ''), 'C', '4/4', '', '').measures
+  const sounds = (m: Measure[]) => buildPlaybackEvents(expandRepeats(m), m, 'C', '4/4').map(e => [+e.startBeat.toFixed(6), +e.durBeats.toFixed(6), e.midi])
+  const lens = (m: Measure[]) => m.map(x => +(x as MeasureArray).reduce((s, n) => s + noteBeats(n), 0).toFixed(6))
+  // [start, length] of the events only, rounded like `sounds`
+  const times = (m: Measure[]) => sounds(m).map(e => [e[0], e[1]])
+  const r = (x: number) => +x.toFixed(6)
+
+  const model = (name: string, m: Measure[], text: string | null) => {
+    if (text !== null) assertEq(`${name}: text`, bodyOf(m), text)
+    let back = m
+    for (let i = 1; i <= 3; i++) {
+      back = press(back)
+      assertEq(`${name}: same sound and bar length (应用 #${i})`, [sounds(back), lens(back)], [sounds(m), lens(m)])
+    }
+  }
+  const tail = () => [note({ degree: 1, type: 'half' })]
+  model('~3:1 5/ ⌒ quarter', [measure([five({ type: 'eighth', tuplet: 3, tupletLen: 1 }), five({ tie: true }), ...tail()])], '| ~3:1 5/ - 1- ||')
+  model('~3:1 5 ⌒ quarter', [measure([five({ tuplet: 3, tupletLen: 1 }), five({ tie: true }), ...tail()])], '| ~3:1 5 - 1- ||')
+  const d32 = () => five({ type: '32nd', dot: true })
+  const next = () => [note({ degree: 1 }), note({ degree: 2 })]
+  model('5./// ⌒ quarter', [measure([d32(), five({ tie: true }), ...next()])], '| 5./// - 1 2 ||')
+  model('5/ ⌒ 5./// ⌒ quarter', [measure([five({ type: 'eighth' }), five({ type: '32nd', dot: true, tie: true }), five({ tie: true }), ...next()])], '| ( 5/ 5./// ) - 1 2 ||')
+  assertEq('5./// ⌒ quarter: the next note starts at 1.1875', times(press([measure([d32(), five({ tie: true }), ...next()])]))[1][0], 1.1875)
+
+  const typed = (name: string, text: string, len: number, events: number[][]) => {
+    const m = ms(text)
+    assertEq(`${text}: ${name}: bar length`, lens(m), [r(len)])
+    assertEq(`${text}: ${name}: attacks`, times(m), events.map(e => e.map(r)))
+    assertEq(`${text}: …and after 应用`, [sounds(press(m)), lens(press(m))], [sounds(m), lens(m)])
+    // Cursor sync: every note has its own position, and a dash piece's is its dash
+    const p = parse(text)
+    const notes = p.measures.flatMap(x => isMeasure(x) ? x.slice() : [])
+    assertEq(`${text}: one position per note, ties on their dashes`,
+      [p.positions.length, ...p.positions.filter((_, i) => notes[i].tie).map(x => /-$/.test(text.slice(x.start, x.end)))],
+      [notes.length, ...notes.filter(n => n.tie).map(() => true)])
+  }
+  const t = 1 / 3
+  typed('3 sounds 1/3 + 1', '| ~3 1/ 2/ 3/ - 5 5 |', 4, [[0, t], [t, t], [2 * t, t + 1], [2, 1], [3, 1]])
+  typed('3 sounds 1/3 + 2', '| ~3 1/ 2/ 3/ -- 5 |', 4, [[0, t], [t, t], [2 * t, t + 2], [3, 1]])
+  typed('a rest goes on as a rest', '| ~3 1/ 2/ 0/ - 5 5 |', 4, [[0, t], [t, t], [2, 1], [3, 1]])
+  typed('three X hits', '| ~3 X/ X/ X/ - 5 5 |', 4, [[0, t], [t, t], [2 * t, t + 1], [2, 1], [3, 1]])
+  assertEq('…all three are X', sounds(ms('| ~3 X/ X/ X/ - 5 5 |')).filter(e => e[2] === null).length, 3)
+  typed('a dotted 32nd rest', '| 0./// - 5 |', 2.1875, [[1.1875, 1]])
+  assertEq('the new piece is a tie without a tuplet, on the dash', (() => {
+    const text = '| ~3 1/ 2/ 3/ - |'
+    const p = parse(text)
+    const n = (p.measures[0] as MeasureArray)[3]
+    const pos = p.positions[3]
+    return [n.degree, n.tie, n.tuplet ?? null, text.slice(pos.start, pos.end)]
+  })(), [3, true, null, '-'])
+  assertEq('inside an unfinished group the dash joins', (ms('| ~3:2 1 - 2 |')[0] as MeasureArray).map(n => [n.degree, n.type, n.tuplet]), [[1, 'half', 3], [2, 'quarter', 3]])
+  // A tuplet whole note with a tail of ties: a further dash lands on the tail, not on the tuplet note
+  typed('a long note in a finished group', '| ~3:1 1---- - |', 4 * 2 / 3 + 2, [[0, 4 * 2 / 3 + 2]])
+  // The next group's marker is already written: the group before it is over, and a dash takes no slot
+  typed('a dash after the next marker', '| ~3 1/ 2/ 3/ ~3 - 4/ 5/ 6/ |', 3, [[0, t], [t, t], [2 * t, t + 1], [2, t], [2 + t, t], [2 + 2 * t, t]])
+  typed('a slur closing on the dash', '| ( ~3 1/ 2/ 3/ - ) 5 |', 3, [[0, t], [t, t], [2 * t, t + 1], [2, 1]])
+  assertEq('…stays one slur', scoreArcs(ms('| ( ~3 1/ 2/ 3/ - ) 5 |')).slurs.size, 1)
+  // A tie draws no marks and the text writes none for it, so a mark there would be lost on 应用
+  for (const [text, out] of [
+    ['| ~3 1/ 2/ 3/ -[>] 5 |', '| ~3 1/ 2/ 3/[>] - 5 ||'],
+    ['| ~3 1/ 2/ 3/ -[2] 5 |', '| ~3 1/ 2/ 3/[2] - 5 ||'],
+    ['| 5./// -[>] 1 |', '| 5.///[>] - 1 ||'],
+    ['| 1----[>] 2 |', '| 1---[>] - 2 ||'],
+  ]) assertEq(`${text}: a mark after the dash belongs to the held note`, bodyOf(ms(text)), out)
+  // …also when the dash opens a bar and the held note is in an earlier one
+  for (const [text, out] of [
+    ['| 1--- | -[>] 5 |', '| 1---[>] | - 5 ||'],
+    ['| 1--- | -[2] 5 |', '| 1---[2] | - 5 ||'],
+    ['| 1---[.] | -[>] 5 |', '| 1---[>] | - 5 ||'],
+    ['| 1--- | ---- | -[>] 5 |', '| 1---[>] | ---- | - 5 ||'],
+  ]) assertEq(`${text}: a mark on a bar-start dash belongs to the held note`, bodyOf(ms(text)), out)
+  // Nothing to continue (start of the text, after a rest or a [N] block): no throw, and no
+  // mark lands on an earlier note
+  for (const text of ['-[>] 1', '| 5 0 0 0 | -[>] 1 |', '| 5 | [4] | -[>] 1 |', '| 5 | 0 | -[>] 1 |', '| 5 0 | -[>] 1 |']) {
+    const marked = ms(text).flatMap(m => Array.isArray(m) ? m : []).filter(n => n.articulation && !n.tie)
+    assertEq(`${text}: no earlier note is marked`, marked.length, 0)
+  }
+})
+
+describe('A tie chain across a barline stays one note (roundtrip-invariant/03)', () => {
+  const five = (p: Partial<NoteObject> = {}) => note({ degree: 5, ...p })
+  const tie = (p: Partial<NoteObject> = {}) => five({ tie: true, ...p })
+  const e = (p: Partial<NoteObject> = {}) => tie({ type: 'eighth', ...p })
+  const one = (p: Partial<NoteObject> = {}) => note({ degree: 1, ...p })
+  const press = (m: Measure[]) => parseFromText(serializeToText(m, 'C', '4/4', '', ''), 'C', '4/4', '', '').measures
+  const sounds = (m: Measure[]) => buildPlaybackEvents(expandRepeats(m), m, 'C', '4/4').map(x => [+x.startBeat.toFixed(6), +x.durBeats.toFixed(6), x.midi])
+  const lens = (m: Measure[]) => m.map(x => +(x as MeasureArray).reduce((s, n) => s + noteBeats(n), 0).toFixed(6))
+  // Three presses: the same sound and bar lengths each time
+  const held = (name: string, m: Measure[], text: string) => {
+    assertEq(`${name}: text`, bodyOf(m), text)
+    let back = m
+    for (let i = 1; i <= 3; i++) {
+      back = press(back)
+      assertEq(`${name}: same sound and bar length (应用 #${i})`, [sounds(back), lens(back)], [sounds(m), lens(m)])
+    }
+    return back
+  }
+  const bar2 = () => [e(), one({ type: 'eighth', dot: true }), one({ type: 'half' }), one({ type: '16th' })]
+
+  const first = [measure([five({ type: 'half', dot: true }), e()]), measure(bar2())]
+  held('5-- ⌒ 5/ | ⌒ 5/', first, '| ( 5/ --- | 5/ ) 1./ 1- 1// ||')
+  assertEq('…one attack of 4 beats', sounds(press(first))[0].slice(0, 2), [0, 4])
+
+  const second = [measure([five({ type: 'eighth' }), e()]), measure([tie(), e(), one()])]
+  held('5/ ⌒ 5/ | ⌒ 5 ⌒ 5/', second, '| ( 5 | 5. ) 1 ||')
+  assertEq('…one attack of 2.5 beats', sounds(press(second))[0].slice(0, 2), [0, 2.5])
+
+  const dashBar = [measure([five({ type: 'eighth' }), e()]), measure([tie({ type: 'whole' })]), measure([e(), one()])]
+  held('a middle bar of dashes only', dashBar, '| ( 5 | ---- | 5/ ) 1 ||')
+
+  // Links that fill their part of a later bar with whole beats are dashes and need no digit, so the
+  // arc is free for the bar that does
+  const dottedQ = (p: Partial<NoteObject> = {}) => tie({ dot: true, ...p })
+  held('a middle bar of two dotted quarters (6/8)', [
+    measure([one({ dot: true }), five({ dot: true })]), measure([dottedQ(), dottedQ()]), measure([dottedQ(), one({ dot: true })]),
+  ], '| 1. ( 5. | --- | 5. ) 1. ||')
+  held('short links in three bars, the middle one whole', [
+    measure([five({ type: 'eighth' }), e()]), measure([e(), e()]), measure([e(), one()]),
+  ], '| ( 5 | - | 5/ ) 1 ||')
+  held('a middle bar of five beats', [
+    measure([five({ type: 'eighth' })]), measure([dottedQ(), dottedQ(), tie({ type: 'half' })]), measure([e(), one()]),
+  ], '| ( 5/ | ---- - | 5/ ) 1 ||')
+  // With no other bar to take the arc it stays here: `( 5 | - 5 )` would read as a tie, not a slur
+  const bowed = [measure([five({ slurStart: true })]), measure([e(), e(), five({ slurStop: true })])]
+  assertEq('a slur past a bar of whole beats: text', bodyOf(bowed), '| ( ( 5 | 5 ) 5 ) ||')
+  assertEq('…two attacks', sounds(press(bowed)).map(x => x[0]), [0, 2])
+  // A slur that ends inside a bar of dashes: on its last link kept, before it left out like any
+  // slur that ends between a tie's notes; the text has no lone bracket
+  const slurTo = (a: Partial<NoteObject>, b: Partial<NoteObject>) => [
+    measure([one({ slurStart: true }), five({ type: 'eighth' }), e()]), measure([e(a), e(b), one()]),
+  ]
+  held('a slur to the last link of a bar of dashes', slurTo({}, { slurStop: true }), '| ( 1 ( 5/ 5/ ) | - ) 1 ||')
+  held('a slur to its first link', slurTo({ slurStop: true }, {}), '| 1 ( 5/ 5/ ) | - 1 ||')
+
+  // A held note no value spells together with its links, when the links are whole beats: the
+  // reader keeps the dash as a piece of its own
+  held('a dotted 32nd held for a beat', [
+    measure([five({ type: '32nd', dot: true }), e(), e()]), measure([e(), one()]),
+  ], '| ( 5./// - | 5/ ) 1 ||')
+  held('the same total inside one bar', [
+    measure([five(), e(), e(), tie({ type: '32nd', dot: true }), one()]),
+  ], '| ( 5 5./// ) - 1 ||')
+  const triplet = (p: Partial<NoteObject>) => note({ type: 'eighth', tuplet: 3, ...p })
+  held('the last note of a triplet held for a beat', [
+    measure([triplet({ degree: 1 }), triplet({ degree: 2 }), triplet({ degree: 5 }), e(), e()]), measure([e(), one()]),
+  ], '| ~3 1/ 2/ ( 5/ - | 5/ ) 1 ||')
+
+  const chord = [{ degree: 3, octave: 0, accidental: '' as const }]
+  const marked = [
+    measure([one(), one(), five({ type: 'half', dot: false, chordNotes: chord, articulation: 'accent' }), e()]),
+    measure([e(), one()]),
+  ]
+  const back = held('a double stop with a mark', [measure([five({ type: 'half', dot: true, chordNotes: chord, articulation: 'accent' }), e()]), measure([e(), one()])], '| ( 5:3/[>] --- | 5:3/ ) 1 ||')
+  assertEq('…the mark is kept on the held note', (back[0] as MeasureArray)[0].articulation, 'accent')
+  assertEq('…both voices are held for 4 beats', sounds(back).filter(x => x[0] === 0).map(x => x[1]), [4, 4])
+  held('…after other notes in its bar', marked, '| 1 1 ( 5:3/[>] -- | 5:3/ ) 1 ||')
+
+  // A slur that ends just before the chain, one that starts right after it, and one through it
+  const slurred = [
+    measure([one({ slurStart: true }), note({ degree: 2, slurStop: true }), five({ type: 'eighth' }), e()]),
+    measure([e(), note({ degree: 3, type: 'eighth', slurStart: true }), note({ degree: 4, slurStop: true })]),
+  ]
+  held('slurs beside the chain', slurred, '| ( 1 2 ) ( 5 | 5/ ) ( 3/ 4 ) ||')
+  assertEq('…both are kept', scoreArcs(press(slurred)).slurs.size, 2)
+  const through = [
+    measure([one({ slurStart: true }), five({ type: 'eighth' }), e()]),
+    measure([e(), note({ degree: 3, type: 'eighth', slurStop: true })]),
+  ]
+  held('a slur through the chain', through, '| ( 1 ( 5 | 5/ ) 3/ ) ||')
+  // The held note would carry the tie's arc, which the slur's end does not nest with: `-/` instead
+  held('a slur ending on the held note', [
+    measure([one({ slurStart: true }), five({ type: 'eighth', slurStop: true }), e()]),
+    measure([e(), one()]),
+  ], '| ( 1 5/ ) -/ | -/ 1 ||')
+
+  // What the text cannot say still keeps every bar's length
+  const exact = (name: string, m: Measure[]) => {
+    const back = press(m)
+    const starts = sounds(back).map(x => x[0])
+    assertEq(`${name}: bar lengths and every start stay`, [lens(back), sounds(m).every(x => starts.includes(x[0]))], [lens(m), true])
+  }
+  exact('two later bars with digits', [measure([five({ type: 'quarter', dot: true })]), measure([tie({ dot: true })]), measure([tie({ dot: true }), one()])])
+  exact('a triplet note held for 1.5 beats', [measure([triplet({ degree: 1 }), triplet({ degree: 2 }), triplet({ degree: 5 }), e(), tie()]), measure([e(), one()])])
+  exact('a 0.625-beat held part', [measure([one(), five({ type: '32nd' }), e()]), measure([e(), one()])])
+})
+
+describe('Direction tags work anywhere in a bar', () => {
+  const tags = { fine: 'Fine', dc: 'D.C.', ds: 'D.S.', segno: 'Segno', coda: 'Coda', tocoda: 'To Coda' }
+  for (const [tag, dir] of Object.entries(tags)) {
+    const want = shape(ms(`| 1 2 3 4 ||&${tag}`))
+    assertEq(`&${tag} on the barline`, want, [`1234 &${dir}`])
+    for (const t of [`| &${tag} 1 2 3 4 |`, `| 1 2 &${tag} 3 4 |`, `| 1 2 3 4 &${tag} |`]) {
+      assertEq(t, shape(ms(t)), want)
+    }
+  }
+  assertEq('other words stay dynamics', ['mf', 'ff', 'sfz', 'xyz', 'Segno', 'constructor'].map(w => {
+    const m = ms(`| &${w} 1 2 3 4 |`)[0] as MeasureArray
+    return [m._dynamic, dirText(m)]
+  }), [['mf', ''], ['ff', ''], ['sfz', ''], ['xyz', ''], ['Segno', ''], ['constructor', '']])
+  assertEq('||&constructor is a double bar and a dynamic', shape(ms('| 1 ||&constructor 2 |')), ['1 pickup', '2 &constructor'])
+  assertEq('a dynamic and a direction on one bar', shape(ms('| &mf &segno 1 2 3 4 |')), ['1234 &Segno &mf'])
+  assertEq(':|&mf is still the next bar\'s dynamic', shape(ms('| 1 :|&mf 2 |')), ['1 :| pickup', '2 &mf'])
+  assertEq('a tag in the bar and one on its barline: both', shape(ms('| 1 &segno 2 ||&ds |')), ['12 &Segno+D.S.'])
+  assertEq('…also two inside the bar', shape(ms('| &fine 1 &dc 2 |')), ['12 &Fine+D.C.'])
+  assertEq('after the last barline', shape(ms('| 1 2 3 4 | &fine')), ['1234 &Fine'])
+  assertEq('…with a closing barline behind it', shape(ms('| 1 2 3 4 | &fine ||')), ['1234 &Fine'])
+  assertEq('before a repeat end with no notes', shape(ms('| 1 2 3 4 | &fine :|')), ['1234 :| &Fine'])
+  assertEq('at the start of a line it waits for its notes', shape(ms('| 1 | &segno\n| 2 |')), ['1 pickup', '2 &Segno'])
+  // Between two bars: glued to the barline it is the bar before, after a space or newline after a plain
+  // `|` the bar after (after a bare `||` or a `:|` an end sign is the bar before: test-line-breaks.ts)
+  assertEq('glued to the barline: the bar before', shape(ms('| 1 2 3 4 ||&ds 5 6 7 1 |')), ['1234 &D.S.', '5671'])
+  assertEq('after `||` and a space: the bar before', shape(ms('| 1 2 3 4 || &ds 5 6 7 1 |')), ['1234 &D.S.', '5671'])
+  for (const t of ['| 1 2 3 4 |\n&ds\n5 6 7 1 |', '| 1 2 3 4 |\n&ds\n| 5 6 7 1 |']) {
+    assertEq(`${JSON.stringify(t)}: the bar after`, shape(ms(t)), ['1234', '5671 &D.S.'])
+  }
+  assertEq('after a repeat end and a space: the bar before', shape(ms('| 1 2 3 4 :| &ds 5 6 7 1 |')), ['1234 :| &D.S.', '5671'])
+  assertEq('after [N] and a barline: the bar after', shape(ms('| [4] | &segno 5 6 7 1 |')), ['[4]', '5671 &Segno'])
+  assertEq('before [N]: the first bar', shape(ms('| &segno [4] |')), ['0 &Segno', '[3]'])
+  assertEq('…with a volta, still only the first', shape(ms('| {1} &segno [2] |')), ['0 &Segno {1}', '0 {1}'])
+  assertEq('after [N]: the last bar', shape(ms('| [4] &ds |')), ['[3]', '0 &D.S.'])
+  assertEq('after [N] with no barline', shape(ms('| [4] &ds')), ['[3]', '0 &D.S.'])
+  assertEq('after [N], two tags', shape(ms('| [4] &fine &ds | 1 |')), ['[3]', '0 &Fine+D.S.', '1'])
+  assertEq('after [N] and a barline, at the end of the text', shape(ms('| [4] | &fine')), ['[3]', '0 &Fine'])
+  assertEq('positions around a split block', positionsAgree('| 1 | [4] &ds | 2 3 |'), true)
+  // No bar before the closing mark (start of the text): the tag waits for the first notes
+  assertEq('a tag then :| before any note', shape(ms('&fine :| 1 2 3 4 |')), ['1234 &Fine'])
+  assertEq('…then ||&tag: both', shape(ms('&ds ||&fine 1 2 3 4 |')), ['1234 &D.S.+Fine'])
+  assertEq('||&tag before any note', shape(ms('||&segno 1 2 3 4 |')), ['1234 &Segno'])
+  assertEq(':|&tag before any note', shape(ms(':|&segno 1 2 3 4 |')), ['1234 &Segno'])
+  assertEq('…the repeat start written with it stays', shape(ms('|: &segno :| 1 2 3 4 |')), ['1234 |: &Segno'])
+  const typed = ms('| &segno 1 2 3 4 |')
+  assertEq('written back on the barline', bodyOf(typed).includes('||&segno'), true)
+})
+
+// ── A mark inside a tie's arc (followups-2026-12 02) ──────────────────────
+describe('a mark written inside a tie arc goes on the held note', () => {
+  const marks = (text: string) => (ms(text) as MeasureArray[]).flatMap(m => m.map(n => [n.tie ? '-' : String(n.degree), n.articulation || '', n.graceNote?.degree ?? 0]))
+  assertEq('( 5 | 5[>] ): the accent is on the first 5', marks('( 5 | 5[>] )'), [['5', 'accent', 0], ['-', '', 0]])
+  assertEq('( 5 5/[>] ): a short tie', marks('( 5 5/[>] )'), [['5', 'accent', 0], ['-', '', 0]])
+  assertEq('( 5 | 5[2] ): a grace note', marks('( 5 | 5[2] )'), [['5', '', 2], ['-', '', 0]])
+  assertEq('the second note is a long one: ( 5 5----[>] )', marks('( 5 5----[>] )')[0], ['5', 'accent', 0])
+  assertEq('a mark on both notes: the later one wins', marks('( 5[.] | 5[>][3] )'), [['5', 'accent', 3], ['-', '', 0]])
+  assertEq('…of each kind: the first note keeps the kind the second lacks', marks('( 5[2] 5[>] )'), [['5', 'accent', 2], ['-', '', 0]])
+  assertEq('a slur keeps its mark where it was written', marks('( 5 | 6[>] )'), [['5', '', 0], ['6', 'accent', 0]])
+  assertEq('after 应用 the accent is still written', bodyOf(ms('( 5 | 5[>] )')).includes('[>]'), true)
+})
+
+// ── A rest at an arc's edge (followups-2026-12 05) ────────────────────────
+describe('a rest at an arc edge is not part of the arc', () => {
+  const sound = (t: string) => { const p = parse(t); return buildPlaybackEvents(expandRepeats(p.measures), p.measures, p.keyStr, p.timeStr).map(e => [e.startBeat, e.durBeats, e.midi]) }
+  const again = (t: string) => { const p = parse(t); return serializeToText(p.measures, p.keyStr, p.timeStr, '', '') }
+  const flags = (measures: Measure[]) => measures.map(m => (m as MeasureArray).map(n => `${n.degree}${n.slurStart ? '(' : ''}${n.slurStop ? ')' : ''}`).join(' '))
+  // [as typed, the same music with the rest written outside the arc]
+  const cases: Array<[string, string]> = [
+    ['( 0 5 5 ) 1', '0 ( 5 5 ) 1'],
+    ['( 5 5 0 ) 1', '( 5 5 ) 0 1'],
+    ['( 0 5 5 0 )', '0 ( 5 5 ) 0'],
+    ['( 0 0 5 5 )', '0 0 ( 5 5 )'],
+    ['( 0 5 6 ) 1', '0 ( 5 6 ) 1'],
+    ['( 5 0 5 ) 1', '5 0 5 1'],
+    ['( 0 5 ) 1 2 3', '0 5 1 2 3'],
+    ['( 0 | 5 5 ) 1 2', '0 | ( 5 5 ) 1 2'],
+    ['( 5 | 5 0 ) 1 2', '( 5 | 5 ) 0 1 2'],
+    ['1 2 3 ( 0 5 | 5 0 ) 1 2 3', '1 2 3 0 ( 5 | 5 ) 0 1 2 3'],
+    ['( 5 6 | 0 ) 1 2 3', '( 5 6 ) | 0 1 2 3'],
+  ]
+  for (const [typed, outside] of cases) {
+    assertEq(`${typed}: sounds like ${outside}`, sound(typed), sound(outside))
+    assertEq(`${typed}: sounds the same after 应用`, sound(again(typed)), sound(typed))
+    assertEq(`${typed}: and after a second`, sound(again(again(typed))), sound(typed))
+  }
+  assertEq('( 0 5 5 ) is one long 5', sound('( 0 5 5 ) 1'), [[1, 2, 67], [3, 1, 60]])
+  assertEq('( 5 6 0 ): the slur ends on the 6', flags(ms('| ( 5 6 0 ) 1 |'))[0], '5( 6) 0 1')
+  assertEq('( 0 5 6 ): the slur starts on the 5', flags(ms('| ( 0 5 6 ) 1 |'))[0], '0 5( 6) 1')
+})
+
+// ── Several directions on one bar (followups-2026-12 03) ──────────────────
+describe('several directions on one bar', () => {
+  const dirs = (t: string) => shape(ms(t))
+  const want = ['1234 &To Coda+D.S.']
+  for (const t of ['| 1 2 3 4 &tocoda &ds |', '| 1 2 3 4 ||&tocoda&ds', '| 1 2 3 4 ||&tocoda&ds |', '| &tocoda 1 2 &ds 3 4 |',
+    '| 1 2 3 4 &tocoda ||&ds', '| 1 2 3 4 | &tocoda&ds', '| 1 2 3 4 | &tocoda &ds']) {
+    assertEq(t, dirs(t), want)
+  }
+  assertEq('on a repeat end', dirs('|: 1 2 3 4 :|&tocoda&ds'), ['1234 |: :| &To Coda+D.S.'])
+  assertEq('a repeated kind keeps the last', dirs('| 1 2 3 4 ||&fine&ds&fine'), ['1234 &D.S.+Fine'])
+  assertEq('…glued to the barline, an end sign across a space too', dirs('| 1 2 3 4 ||&tocoda &ds 5 6 7 1 |'), ['1234 &To Coda+D.S.', '5671'])
+  assertEq('a dynamic after the glued tags is the next bar\'s', dirs('| 1 2 3 4 ||&tocoda&ds&mf 5 6 7 1 |'), ['1234 &To Coda+D.S.', '5671 &mf'])
+  assertEq('before [N]: on the first rest', dirs('&segno &fine [4] 1 |'), ['0 &Segno+Fine', '[3]', '1'])
+  assertEq('after [N]: on the last rest', dirs('| [4] ||&tocoda&ds'), ['[3]', '0 &To Coda+D.S.'])
+  assertEq('…spaced too', dirs('| [4] &tocoda &ds |'), ['[3]', '0 &To Coda+D.S.'])
+
+  const two = [bar({ _directions: ['To Coda', 'D.S.'] }), bar()]
+  assertEq('written glued, in order', bodyOf(two), '| 1 2 3 4 ||&tocoda&ds | 1 2 3 4 ||')
+  assertEq('…with a repeat end', bodyOf([bar({ _repeatEnd: true, _directions: ['D.S.', 'Fine'] })]), '| 1 2 3 4 :|&ds&fine |')
+  assertEq('…free text has no tag', bodyOf([bar({ _directions: ['rit.', 'Fine'] }), bar()]), '| 1 2 3 4 ||&fine | 1 2 3 4 ||')
+  const once = bodyOf(two)
+  assertEq('应用 twice: the text has settled', bodyOf(ms(bodyOf(ms(once)))), once)
+
+  const typed = ms('| 1 2 3 4 ||&tocoda&ds | 1 2 3 4 |')
+  assertEq('transposing keeps both', shape(transposeNoteObjects(typed, 'C', 'G'))[0].split(' &')[1], 'To Coda+D.S.')
+  assertEq('the note popup keeps both', shape(withNoteEdited(typed, 0, 0, { degree: 5 }))[0], '5234 &To Coda+D.S.')
+  assertEq('a marked rest is not collapsed into [N]', bodyOf(ms('| 0--- ||&segno&fine | 0--- | 1 2 3 4 |')), '| 0--- ||&segno&fine | 0--- | 1 2 3 4 ||')
+})
+
+describe('a repeat end after a [N] block and a plain or double barline (followups-2026-12 06)', () => {
+  const want = shape(ms('| 1111 | [4] :|'))
+  assertEq('[4] :| (the reading to match)', want, ['1111', '[3]', '0 :|'])
+  for (const text of ['| 1111 | [4] | :|', '| 1111 | [4] || :|', '| 1111 | [4]\n|\n:|', '| 1111 | [4] | | :|', '| 1111 | [4] | &f :|']) {
+    assertEq(`${JSON.stringify(text)}: the same`, shape(ms(text)), want)
+  }
+  assertEq('[2] || :| 5: the block is split, the next bar goes on', shape(ms('| [2] || :| 5 |')), ['0', '0 :|', '5'])
+  assertEq('[4] | alone keeps the block', shape(ms('| 1111 | [4] |')), ['1111', '[4]'])
+})
+
+describe('a [N] block with signs before it on its line (followups-2026-12 06)', () => {
+  // With the barline written out is the reading to match
+  for (const sign of ['&mf', '<', '{1}', '1=D', '@3/4', '&segno', '&mf <', '(']) {
+    const text = `1 2 3 4\n${sign} [4]`
+    assertEq(`${JSON.stringify(text)} reads as with a barline`, ms(text), ms(`1 2 3 4\n| ${sign} [4]`))
+  }
+  assertEq('&mf [4]: a block, the mark on its first rest', shape(ms('1 2 3 4\n&mf [4]')), ['1234', '0 &mf', '[3]'])
+  assertEq('a blank line before it still starts a new line', ms('1 2 3 4\n\n&mf [4]'), ms('1 2 3 4\n\n| &mf [4]'))
+  const closed = ms('( 1 2 3 4\n) [4]')
+  assertEq('a ) first on the line still closes the notes above', closed, ms('( 1 2 3 4 )\n| [4]'))
+  assertEq('…and one followed by a mark', ms('( 1 2 3 4\n) &mf [4]'), ms('( 1 2 3 4 )\n| &mf [4]'))
+  assertEq('a note before it on the line: still a grace note', shape(ms('1 2 3 4\n&mf 5[2]')), ['12345 &mf'])
+  assertEq('signs on the same line as the notes: still a grace note', shape(ms('1 2 3 4 &mf [2]')), ['1234 &mf'])
+})
+
+describe('a dash with a length glued to what is before it (followups-2026-12 06)', () => {
+  const glued: Array<[string, string]> = [
+    ['5-/', '5 -/'], ['5-.', '5 -.'], ['5-//', '5 -//'], ['5-./', '5 -./'], ['5-///', '5 -///'],
+    ['5 -/6/', '5 -/ 6/'], ['5-/6', '5 -/ 6'], ['12-/', '1 2 -/'], ['5\'-/', '5\' -/'], ['#5,-.', '#5, -.'],
+    ['5:3-/', '5:3 -/'], ['5:3--/', '5:3- -/'], ['X-/', 'X -/'], ['0-/', '0 -/'], ['0-.5/', '0 -. 5/'],
+    ['5--/', '5- -/'], ['5 --.', '5 - -.'], ['5 ---//', '5 -- -//'], ['5 -/-/', '5 -/ -/'], ['5 -/--', '5 -/ --'],
+    ['5/-/', '5/ -/'], ['5.-/', '5. -/'], ['5--//6', '5- -// 6'], ['5[tr]-/', '5[tr] -/'], ['5-/[>]', '5 -/[>]'],
+    ['(5-/)', '( 5 -/ )'], ['~3 1/-/2/', '~3 1/ -/ 2/'],
+  ]
+  for (const [a, b] of glued) assertEq(`${JSON.stringify(a)} = ${JSON.stringify(b)}`, ms(`${a} |`), ms(`${b} |`))
+  assertEq('5-/ holds the 5 for half a beat', ms('5-/ |')[0], ms('5 -/ |')[0])
+  // Plain dashes keep their meaning
+  for (const [text, beats] of [['5-', [2]], ['5--', [3]], ['5/-', [1]], ['5.-', [1]]] as const) {
+    assertEq(`${text} as before`, (ms(`${text} |`)[0] as MeasureArray).map(n => noteBeats(n)), beats)
+  }
+  // Each piece has its own text range, for the caret
+  const spans = (text: string) => parse(text).positions.map(p => text.slice(p.start, p.end))
+  assertEq('caret ranges', spans('5-/ 3 -/6/ |'), ['5', '-/', '3', '-/', '6/'])
+  assertEq('…with plain dashes before the last', spans('5--/ |'), ['5-', '-/'])
+})
+
+describe('one save settles a held chain (followups-2026-12 06)', () => {
+  const save = (measures: Measure[]) => serializeToText(measures, 'C', '4/4', '')
+  const sounds = (m: Measure[]) => buildPlaybackEvents(expandRepeats(m), m, 'C', '4/4').map(e => [e.startBeat, e.durBeats, e.midi])
+  for (const typed of ['5. -. -', '5. -. - |', '( 5. 5. ) - |', '5 - -/ -/ |', '5/ -/ - - |', '5./// -.// - 1 |']) {
+    const score = ms(typed)
+    const first = save(score)
+    assertEq(`${typed}: saving twice gives the same text`, save(ms(first)), first)
+    assertEq('…the same page', ms(save(ms(first))), ms(first))
+    assertEq('…and the same sound', sounds(ms(first)), sounds(score))
+  }
+  assertEq('5. -. - is 5--- at once', save(ms('5. -. - |')).split('\n')[1], '| 5--- ||')
+  // An ABC `M:3+2/8` or `M:none`: the header reader has no such time, the score's own must stay
+  for (const time of ['3+2/8', 'none']) {
+    const text = serializeToText(ms('1 1/ 5 | - 2 |'), 'C', time, '')
+    assertEq(`Time: ${time} is kept`, text.split('\n')[0], `Key: C   Time: ${time}`)
+  }
+  assertEq('a two-note tie of one beat stays two notes', save(ms('( 5/ 5/ ) |')).split('\n')[1], '| ( 5/ 5/ ) ||')
+})
+
+describe('a held note that opens a second ending (followups-2026-12 06)', () => {
+  const typed = '|: 1 2 3 4 | {1} 5 5 5 6 :| {2} -/ 1/ 2 3 4 ||'
+  const score = ms(typed)
+  assertEq('no arc from the first ending, so no digit of it', scoreArcs(score).ties.size, 0)
+  assertEq('…the text keeps the dash', bodyOf(score).includes('{2} -/ 1/'), true)
+  const events = buildPlaybackEvents(expandRepeats(score), score, 'C', '4/4')
+  assertEq('…and playback holds the note before the first ending', events.filter(e => e.durBeats === 1.5).map(e => e.midi), [65])
+  assertEq('…also a {3}, and an ending 1 whose :| is a bar later', [
+    '|: 1 2 3 4 | {1} 5 5 5 6 :| {2} 5 5 5 7 :| {3} -/ 1/ 2 3 4 ||', '|: 1 2 3 4 | {1} 5 5 5 5 | 5 5 5 6 :| {2} -/ 1/ 2 3 4 ||',
+  ].map(t => scoreArcs(ms(t)).ties.size), [0, 0])
+  // Not an ending: the {2} has no {1} before it, so it follows the bar before it
+  assertEq('a plain {2} keeps its arc', scoreArcs(ms('|: 1 2 3 4 | {2} -/ 1/ 2 3 4 ||')).ties.size, 1)
+  assertEq('a hold inside one ending keeps its arc', scoreArcs(ms('|: 1 | {1} 5 5 5 6 | -/ 1/ 2 3 4 :| {2} 1 ||')).ties.size, 1)
+  const tuplet = ms('|: 1 2 3 4 | {1} 5 5 5 6 :| {2} ( 6 ~3 6 ) 2 3 1 ||')
+  assertEq('a hold only an arc can write is still written', bodyOf(ms(bodyOf(tuplet))), bodyOf(tuplet))
 })
 
 // ============================================================================

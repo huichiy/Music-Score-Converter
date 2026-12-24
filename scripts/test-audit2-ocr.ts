@@ -327,9 +327,10 @@ describe('item 3: upstream errors become friendly, status kept', async () => {
 describe('item 11: merging crops never fuses two bars', () => {
   const body = (s: string) => `Key: C   Time: 4/4\n${s}`
   eq('previous ends mid-bar → " |" inserted', mergeOcrResults(body('| 1 2 3 4 | 5 6 7 1'), body('4 3 2 1 ||')), 'Key: C   Time: 4/4\n| 1 2 3 4 | 5 6 7 1 |\n4 3 2 1 ||')
-  for (const end of ['|', '||', ':|', '||&dc', '||&fine', ':|&x']) {
+  for (const end of ['|', ':|', '||&dc', '||&fine', ':|&x']) {
     eq(`previous ends with ${end} → left alone`, mergeOcrResults(`| 1 2 3 4 ${end}`, '| 5 6 7 1 ||'), `| 1 2 3 4 ${end}\n| 5 6 7 1 ||`)
   }
+  eq('previous ends with || → a plain |', mergeOcrResults('| 1 2 3 4 ||', '| 5 6 7 1 ||'), '| 1 2 3 4 |\n| 5 6 7 1 ||')
   for (const start of ['|', '||', '|:', ':|']) {
     eq(`next starts with ${start} → left alone`, mergeOcrResults('| 1 2 3 4 | 5', `${start} 6 7 1 ||`), `| 1 2 3 4 | 5\n${start} 6 7 1 ||`)
   }
@@ -341,11 +342,11 @@ describe('item 11: merging crops never fuses two bars', () => {
 })
 
 describe('item 11: headers are read with the text editor\'s reader', () => {
-  eq('lower-case + full-width colon headers are headers', mergeOcrResults('| 1 ||', 'title： 月亮\ntime : 3/4\n| 2 ||'), 'Title: 月亮\nTime: 3/4\n| 1 ||\n| 2 ||')
-  eq('1=Bb is read as Bb', mergeOcrResults('| 1 ||', 'Key: 1=Bb\n| 2 ||'), 'Key: Bb\n| 1 ||\n| 2 ||')
-  eq('a title that mentions Tempo/Key stays a title', mergeOcrResults('| 1 ||', 'Title: Tempo: 60 Key: G study\n| 2 ||'), 'Title: Tempo: 60 Key: G study\n| 1 ||\n| 2 ||')
-  eq('a field the first crop has is not overwritten', mergeOcrResults('Key: G\n| 1 ||', 'Key: F   Tempo: 90\n| 2 ||'), 'Key: G\nTempo: 90\n| 1 ||\n| 2 ||')
-  eq('a header line can carry several fields, all read', mergeOcrResults('| 1 ||', 'Key: D   Time: 6/8   Tempo: 72\n| 2 ||'), 'Key: D   Time: 6/8   Tempo: 72\n| 1 ||\n| 2 ||')
+  eq('lower-case + full-width colon headers are headers', mergeOcrResults('| 1 ||', 'title： 月亮\ntime : 3/4\n| 2 ||'), 'Title: 月亮\nTime: 3/4\n| 1 |\n| 2 ||')
+  eq('1=Bb is read as Bb', mergeOcrResults('| 1 ||', 'Key: 1=Bb\n| 2 ||'), 'Key: Bb\n| 1 |\n| 2 ||')
+  eq('a title that mentions Tempo/Key stays a title', mergeOcrResults('| 1 ||', 'Title: Tempo: 60 Key: G study\n| 2 ||'), 'Title: Tempo: 60 Key: G study\n| 1 |\n| 2 ||')
+  eq('a field the first crop has is not overwritten', mergeOcrResults('Key: G\n| 1 ||', 'Key: F   Tempo: 90\n| 2 ||'), 'Key: G\nTempo: 90\n| 1 |\n| 2 ||')
+  eq('a header line can carry several fields, all read', mergeOcrResults('| 1 ||', 'Key: D   Time: 6/8   Tempo: 72\n| 2 ||'), 'Key: D   Time: 6/8   Tempo: 72\n| 1 |\n| 2 ||')
 })
 
 // ── 12. normalize ──────────────────────────────────────────────────────────

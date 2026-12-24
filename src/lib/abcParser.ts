@@ -379,6 +379,8 @@ export function parseABC(text: string, filename: string): {
         if (!bar.includes('|') && !bar.includes('::')) continue
         const closing = cur.length > 0 ? cur : measures[measures.length - 1]
         if ((bar.includes(':|') || bar.includes('::')) && closing) closing._repeatEnd = true
+        // `||` alone or before `|:`; `:||` is the repeat end's
+        if (bar.includes('||') && closing && !closing._repeatEnd) closing._doubleBar = true
         flush()
         // A plain | goes on inside an ending; ||  |]  :|  |: all close it, |: only by starting something else
         if (bar !== '|') closeEnding(/:\||\|\||\|\]|::|\[\|/.test(bar))
@@ -535,6 +537,8 @@ export function parseABC(text: string, filename: string): {
 
   if (cur.length > 0) measures.push(cur)
   closeEnding(false)
+  // The last bar ends with the final barline
+  delete measures[measures.length - 1]?._doubleBar
 
   // 弱起: a first measure shorter than the bar, with a tune after it. The meter is the
   // one in force at that measure (a body M: before the first note counts)

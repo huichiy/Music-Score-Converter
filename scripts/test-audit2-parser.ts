@@ -5,16 +5,22 @@
 // Uses linkedom (devDependency, tests only — never bundled) to parse inline MusicXML,
 // and @tonejs/midi to build MIDI fixtures.
 
+import { readFileSync } from 'node:fs'
 import { DOMParser } from 'linkedom'
 import midiPackage from '@tonejs/midi'
 import {
   parseXMLToNoteObjects, transposeNoteObjects, midiToJianpu, parseMetronomeTempo, pitchToJianpu,
 } from '../src/lib/parser'
 import { expandRepeats } from '../src/lib/playback'
+import { classifyDirection } from '../src/lib/directions'
+import { parseFromText, serializeToText } from '../src/lib/editor'
 import type { Measure, MeasureArray, NoteObject } from '../src/types/score'
 
 // @tonejs/midi ships a CommonJS build, which Node only exposes through the default import
 const { Midi } = midiPackage as unknown as typeof import('@tonejs/midi')
+
+// A bar's directions as one string, so expectations stay short ('' = none)
+const dirText = (m: unknown) => ((m as { _directions?: string[] })._directions ?? []).join('+')
 
 let pass = 0
 let fail = 0
@@ -290,14 +296,14 @@ describe('3. MusicXML: a measure without kept notes is a whole rest', () => {
     <attributes><time><beats>3</beats><beat-type>4</beat-type></time></attributes>
     <barline location="left"><repeat direction="forward"/><ending number="1" type="start"/></barline>
     <direction><direction-type><words>D.C. al Fine</words></direction-type></direction></measure>`))
-  assertEq('...and keeps its meter, repeat, volta and direction', [meta[1]._timeSig, meta[1]._repeatStart, meta[1]._volta, meta[1]._direction], ['3/4', true, 1, 'D.C. al Fine'])
+  assertEq('...and keeps its meter, repeat, volta and direction', [meta[1]._timeSig, meta[1]._repeatStart, meta[1]._volta, dirText(meta[1])], ['3/4', true, 1, 'D.C. al Fine'])
 
   const implicit = parseXml(body('<measure number="2" implicit="yes"/>'))
   assertEq('an empty implicit measure is still skipped', fmtAll(implicit), ["1'/w", "2'/w"])
   const implicitRepeat = parseXml(body('<measure number="2" implicit="yes"><barline location="right"><repeat direction="backward"/></barline></measure>'))
   assertEq('...unless it carries a repeat', [implicitRepeat.length, implicitRepeat[1]._repeatEnd], [3, true])
   const implicitDir = parseXml(body('<measure number="2" implicit="yes"><direction><direction-type><words>Fine</words></direction-type></direction></measure>'))
-  assertEq('...or a direction', [implicitDir.length, implicitDir[1]._direction], [3, 'Fine'])
+  assertEq('...or a direction', [implicitDir.length, dirText(implicitDir[1])], [3, 'Fine'])
   const implicitOther = parseXml(`<measure number="1">${attrs()}${noteXml('C', 5, 4, 'whole', '<staff>1</staff>')}</measure>
     <measure number="2" implicit="yes">${noteXml('C', 3, 4, 'whole', '<staff>2</staff>')}</measure>`)
   assertEq('...or notes on another staff', fmtAll(implicitOther), ["1'/w", '0/w'])
@@ -351,11 +357,11 @@ describe('5. a direction written for another staff supplies nothing', () => {
     <direction><direction-type><wedge type="crescendo"/></direction-type>${staff}</direction>
     <direction><direction-type><words>D.C. al Fine</words></direction-type>${staff}</direction>`
   const other = two(dirs('<staff>2</staff>'))
-  assertEq('staff 2 dynamic, wedge and words are ignored', [other._dynamic, other._wedge, other._direction], ['', null, ''])
+  assertEq('staff 2 dynamic, wedge and words are ignored', [other._dynamic, other._wedge, dirText(other)], ['', null, ''])
   const mine = two(dirs('<staff>1</staff>'))
-  assertEq('the kept staff\'s own are read', [mine._dynamic, mine._wedge, mine._direction], ['f', 'cresc', 'D.C. al Fine'])
+  assertEq('the kept staff\'s own are read', [mine._dynamic, mine._wedge, dirText(mine)], ['f', 'cresc', 'D.C. al Fine'])
   const none = two(dirs(''))
-  assertEq('a direction without <staff> is read', [none._dynamic, none._wedge, none._direction], ['f', 'cresc', 'D.C. al Fine'])
+  assertEq('a direction without <staff> is read', [none._dynamic, none._wedge, dirText(none)], ['f', 'cresc', 'D.C. al Fine'])
 
   const ms = parseXml(`<measure number="1">${attrs()}<direction><direction-type><wedge type="crescendo"/></direction-type><staff>1</staff></direction>
       ${noteXml('C', 5, 4, 'whole', '<staff>1</staff>')}</measure>
@@ -375,7 +381,7 @@ describe('6. <other-dynamics> keeps only its letters', () => {
 })
 
 describe('7. direction signs: words, <segno/>, <coda/>, <sound>', () => {
-  const dirOf = (inner: string) => parseXml(`<measure number="1">${attrs()}${inner}${noteXml('C', 5, 4, 'whole')}</measure>`)[0]._direction
+  const dirOf = (inner: string) => dirText(parseXml(`<measure number="1">${attrs()}${inner}${noteXml('C', 5, 4, 'whole')}</measure>`)[0])
   const words = (w: string) => `<direction><direction-type><words>${w}</words></direction-type></direction>`
   const el = (e: string) => `<direction><direction-type>${e}</direction-type></direction>`
   assertEq('"D.S" without the last dot', dirOf(words('D.S')), 'D.S')
@@ -385,8 +391,8 @@ describe('7. direction signs: words, <segno/>, <coda/>, <sound>', () => {
   assertEq('other words are not directions', dirOf(words('rit.')), '')
   assertEq('<segno/> alone', dirOf(el('<segno/>')), 'Segno')
   assertEq('<coda/> alone', dirOf(el('<coda/>')), 'Coda')
-  assertEq('<segno/> beats <coda/>', dirOf(el('<coda/>') + el('<segno/>')), 'Segno')
-  assertEq('recognised words win over a sign', dirOf(el('<segno/>') + words('D.C.')), 'D.C.')
+  assertEq('two signs, two directions', dirOf(el('<coda/>') + el('<segno/>')), 'Coda+Segno')
+  assertEq('a sign and another direction\'s words', dirOf(el('<segno/>') + words('D.C.')), 'Segno+D.C.')
   const sound = (soundAttrs: string, where: 'in' | 'out' = 'in') => where === 'in'
     ? `<direction><direction-type><words>rit.</words></direction-type><sound ${soundAttrs}/></direction>`
     : `<sound ${soundAttrs}/>`
@@ -395,12 +401,78 @@ describe('7. direction signs: words, <segno/>, <coda/>, <sound>', () => {
   assertEq('<sound fine="yes"/> → Fine', dirOf(sound('fine="yes"')), 'Fine')
   assertEq('<sound segno="s1"/> → Segno', dirOf(sound('segno="s1"')), 'Segno')
   assertEq('a <sound> straight under <measure> counts', dirOf(sound('dacapo="yes"', 'out')), 'D.C.')
-  assertEq('a sign beats a <sound>', dirOf(sound('dacapo="yes"') + el('<coda/>')), 'Coda')
+  assertEq('a <sound> and another direction\'s sign', dirOf(sound('dacapo="yes"') + el('<coda/>')), 'Coda+D.C.')
   assertEq('a <sound> with only a tempo is nothing', dirOf(sound('tempo="90"')), '')
   assertEq('dacapo="no" is nothing', dirOf(sound('dacapo="no"')), '')
   const otherStaff = parseXml(`<measure number="1">${attrs()}<direction><direction-type><words>x</words></direction-type><staff>2</staff><sound dacapo="yes"/></direction>
     ${noteXml('C', 5, 4, 'whole', '<staff>1</staff>')}<backup><duration>4</duration></backup>${noteXml('C', 3, 4, 'whole', '<staff>2</staff>')}</measure>`)[0]
-  assertEq('a <sound> inside another staff\'s direction is ignored', otherStaff._direction, '')
+  assertEq('a <sound> inside another staff\'s direction is ignored', dirText(otherStaff), '')
+})
+
+describe('7b. To Coda written as a sound, a sign or the glyph', () => {
+  const dirOf = (inner: string) => dirText(parseXml(`<measure number="1">${attrs()}${inner}${noteXml('C', 5, 4, 'whole')}</measure>`)[0])
+  const read = (inner: string) => [dirOf(inner), classifyDirection(dirOf(inner))]
+  const direction = (types: string, rest = '') => `<direction>${types ? `<direction-type>${types}</direction-type>` : ''}${rest}</direction>`
+  const words = (w: string) => `<words>${w}</words>`
+  const toSign = direction(`${words('To')}</direction-type><direction-type><coda/>`)
+
+  assertEq('<sound tocoda> alone', read('<sound tocoda="coda1"/>'), ['To Coda', 'tocoda'])
+  assertEq('<sound tocoda> in a direction', read(direction(words('rit.'), '<sound tocoda="coda1"/>')), ['To Coda', 'tocoda'])
+  assertEq('<sound coda> alone', read('<sound coda="coda1"/>'), ['Coda', 'coda'])
+  assertEq('"To" + <coda/>', read(toSign), ['To Coda', 'tocoda'])
+  assertEq('"To 𝄌" is kept as printed', read(direction(words('To 𝄌'))), ['To 𝄌', 'tocoda'])
+  assertEq('"to 𝄌" and "To𝄌" too', ['to 𝄌', 'To𝄌'].map(classifyDirection), ['tocoda', 'tocoda'])
+  assertEq('"To" and "𝄌" in two <words>', read(direction(words(' To\n') + words('𝄌'))), ['To 𝄌', 'tocoda'])
+  assertEq('"To" and "Coda" in two <words>', read(direction(`${words('To')}${words(' ')}</direction-type><direction-type>${words('Coda')}`)), ['To Coda', 'tocoda'])
+  assertEq('"To" split from other words is nothing', read(direction(words('To') + words('the end'))), ['', null])
+  assertEq('other words next to a <coda/> leave it the Coda',
+    ['Tutti', 'To the end', 'Tomorrow'].map(w => dirOf(direction(`${words(w)}</direction-type><direction-type><coda/>`))), ['Coda', 'Coda', 'Coda'])
+
+  // A <coda/> sign with its own <sound tocoda>: the sound says what the sign means
+  const ownSound = direction('<coda/>', '<sound tocoda="coda1"/>')
+  assertEq('<coda/> + <sound tocoda> in one direction', read(ownSound), ['To Coda', 'tocoda'])
+  assertEq('<coda/> + <sound coda> in one direction', read(direction('<coda/>', '<sound coda="coda1"/>')), ['Coda', 'coda'])
+  assertEq('<coda/> + tocoda="no"', dirOf(direction('<coda/>', '<sound tocoda="no"/>')), 'Coda')
+  assertEq('<coda/> in one direction, <sound tocoda> in another or straight under <measure>: the sign',
+    [dirOf(direction('<coda/>') + direction(words('rit.'), '<sound tocoda="c"/>')), dirOf(direction('<coda/>') + '<sound tocoda="c"/>')], ['Coda', 'Coda'])
+  assertEq('<coda/> + <sound tocoda> for another staff is ignored',
+    dirOf(direction('<coda/>', '<staff>2</staff><sound tocoda="c"/>')), '')
+
+  assertEq('words "To Coda" with <sound tocoda> (MuseScore)', read(direction(words('To Coda'), '<sound tocoda="coda1"/>')), ['To Coda', 'tocoda'])
+  assertEq('a lone <coda/> is still the Coda', read(direction('<coda/>')), ['Coda', 'coda'])
+  assertEq('"To" with no sign is no direction', read(direction(words('To'))), ['', null])
+  assertEq('"To" and a <coda/> in two directions: the sign alone', read(direction(words('To')) + direction('<coda/>')), ['Coda', 'coda'])
+  assertEq('a <coda/> written for another staff is ignored', read(direction(words('To')) + direction('<coda/>', '<staff>2</staff>')), ['', null])
+
+  // Mixed bars: every direction on the bar is read, in order (followups-2026-12 03)
+  assertEq('"To" + <coda/> and D.S. words: both',
+    [dirOf(toSign + direction(words('D.S.'))), dirOf(direction(words('D.S.')) + toSign)], ['To Coda+D.S.', 'D.S.+To Coda'])
+  for (const [label, form, to] of [['"To 𝄌"', direction(words('To 𝄌')), 'To 𝄌'], ['<coda/> + its <sound tocoda>', ownSound, 'To Coda']] as const) {
+    assertEq(`${label} beside printed words or a <segno/>: both`,
+      ['D.S.', 'D.C.', 'Fine'].flatMap(w => [dirOf(form + direction(words(w))), dirOf(direction(words(w)) + form)]).concat(dirOf(form + direction('<segno/>'))),
+      ['D.S.', 'D.C.', 'Fine'].flatMap(w => [`${to}+${w}`, `${w}+${to}`]).concat(`${to}+Segno`))
+  }
+  assertEq('a <coda/> drawn beside "D.S. al Coda" is the sign those words name', dirOf(direction('<coda/>') + direction(words('D.S. al Coda'))), 'D.S. al Coda')
+  assertEq('…beside a plain D.S. it is a Coda', dirOf(direction('<coda/>') + direction(words('D.S.'))), 'Coda+D.S.')
+  assertEq('<sound tocoda> and <sound dalsegno>: both', dirOf('<sound tocoda="c"/><sound dalsegno="s"/>'), 'To Coda+D.S.')
+  assertEq('tocoda="no" is nothing', dirOf('<sound tocoda="no" coda="no"/>'), '')
+
+  assertEq('the text editor writes &tocoda for "To 𝄌"',
+    serializeToText(parseXml(`<measure number="1">${attrs()}${direction(words('To 𝄌'))}${noteXml('C', 5, 4, 'whole')}</measure>`), 'C', '4/4', '', '').includes('&tocoda'), true)
+
+  // Playback: the D.S. al Coda fixture with its To Coda rewritten
+  const fixture = readFileSync(new URL('../tests/fidelity_b_ds_al_coda.xml', import.meta.url), 'utf8')
+  const printed = '<direction placement="above"><direction-type><words>To Coda</words></direction-type></direction>'
+  const measuresWith = (toCoda: string) =>
+    parseXMLToNoteObjects(new DOMParser().parseFromString(fixture.replace(printed, toCoda), 'text/xml') as unknown as Document)
+  const orderWith = (toCoda: string) => expandRepeats(measuresWith(toCoda)).map(e => e.measureIdx)
+  assertEq('the fixture still has the To Coda this rewrites', fixture.includes(printed), true)
+  for (const [label, toCoda] of [['<sound tocoda>', '<sound tocoda="coda1"/>'], ['"To" + <coda/>', toSign], ['"To 𝄌"', direction(words('To 𝄌'))], ['"𝄌 To Coda"', direction(words('𝄌 To Coda'))], ['<coda/> + its <sound tocoda>', ownSound]]) {
+    assertEq(`${label} plays like the printed words`, orderWith(toCoda), [0, 1, 2, 3, 4, 1, 2, 3, 5, 6])
+    const text = serializeToText(measuresWith(toCoda), 'C', '4/4', '', '')
+    assertEq(`${label} after 应用: one &tocoda, same order`,
+      [text.split('&tocoda').length - 1, expandRepeats(parseFromText(text).measures).map(e => e.measureIdx)], [1, [0, 1, 2, 3, 4, 1, 2, 3, 5, 6]])
+  }
 })
 
 // ============================================================================
@@ -637,6 +709,47 @@ describe('18. MusicXML three endings: `:|` on each ending, or a shared "1, 2"', 
     <measure number="4">${w('G')}</measure>`)
   assertEq('ending "1, 2" then "3": the shared ending plays twice, then the third', order(shared), [0, 1, 0, 1, 0, 2, 3])
 })
+describe('7c. several directions on one bar (followups-2026-12 03)', () => {
+  const dirs = (inner: string) => parseXml(`<measure number="1">${attrs()}${inner}${noteXml('C', 5, 4, 'whole')}</measure>`)[0]._directions
+  const direction = (types: string, rest = '') => `<direction>${types ? `<direction-type>${types}</direction-type>` : ''}${rest}</direction>`
+  const words = (w: string) => direction(`<words>${w}</words>`)
+  const segno = direction('<segno/>')
+  const coda = direction('<coda/>')
+  assertEq('two printed directions', dirs(words('To Coda') + words('D.S. al Coda')), ['To Coda', 'D.S. al Coda'])
+  assertEq('two <words> in one <direction>', dirs(direction('<words>Fine</words></direction-type><direction-type><words>D.C.</words>')), ['Fine', 'D.C.'])
+  assertEq('a sign and words', dirs(segno + words('Fine')), ['Segno', 'Fine'])
+  assertEq('two signs', dirs(coda + segno), ['Coda', 'Segno'])
+  assertEq('a repeated kind keeps the last', dirs(words('D.C.') + words('D.C. al Fine')), ['D.C. al Fine'])
+  // one direction, not two
+  assertEq('a sign and its own <sound>', dirs(direction('<segno/>', '<sound segno="s"/>')), ['Segno'])
+  assertEq('words and their own <sound>', dirs(direction('<words>D.S.</words>', '<sound dalsegno="s"/>')), ['D.S.'])
+  assertEq('words, a glyph and a <sound> in one <direction>', dirs(direction('<words>D.S. al</words></direction-type><direction-type><coda/>', '<sound dalsegno="s"/>')), ['D.S. al Coda'])
+  assertEq('a direction and the same <sound> straight under the measure', dirs(words('D.C.') + '<sound dacapo="yes"/>'), ['D.C.'])
+  assertEq('"To Coda" words and a <coda/> sign of their own are one To Coda', dirs(words('To Coda') + coda), ['To Coda'])
+  assertEq('…but a Coda with its own <sound coda> is a Coda', dirs(words('To Coda') + direction('<coda/>', '<sound coda="c"/>')), ['To Coda', 'Coda'])
+  assertEq('"D.C. al" + "Fine" in two <words> is one direction', dirs(direction('<words>D.C. al</words></direction-type><direction-type><words>Fine</words>')), ['D.C. al Fine'])
+  assertEq('…in two <direction>s too, a sign as the second piece', [dirs(words('D.C. al') + words('Fine')), dirs(words('D.S. al') + coda), dirs(words('D.S. al') + words('𝄌'))], [['D.C. al Fine'], ['D.S. al Coda'], ['D.S. al 𝄌']])
+  // a sound is read beside another direction's words
+  assertEq('words and a bare <sound tocoda>', dirs(words('D.S. al Coda') + '<sound tocoda="c"/>'), ['D.S. al Coda', 'To Coda'])
+  assertEq('two <sound>s', dirs('<sound tocoda="c"/><sound dalsegno="s"/>'), ['To Coda', 'D.S.'])
+  assertEq('free text beside a direction is dropped, as before', dirs(words('al coda') + words('D.S.')), ['D.S.'])
+  assertEq('nothing: an empty list', dirs(words('rit.')), [])
+
+  // A 𝄋 printed inside a D.S. ("D.S. 𝄋") names the bar to go to: this bar is no Segno
+  const quarter = (n: number) => noteXml('C', 5, 1, 'quarter').repeat(n)
+  const bar = (inner: string) => parseXml(`<measure number="1">${attrs()}${inner}</measure>`)[0]._directions
+  assertEq('"D.S." and a <segno/> beside it, either order', [dirs(words('D.S.') + segno), dirs(segno + words('D.S. al Coda'))], [['D.S.'], ['D.S. al Coda']])
+  assertEq('…at the end of the bar', bar(quarter(4) + words('D.S.') + segno), ['D.S.'])
+  assertEq('…on two sides of the last note', bar(quarter(3) + words('D.S.') + quarter(1) + segno), ['D.S.'])
+  assertEq('…the D.S. a bare <sound>', dirs(segno + '<sound dalsegno="s"/>'), ['D.S.'])
+  assertEq('…To Coda beside them stays', dirs(words('To Coda') + words('D.S.') + segno), ['To Coda', 'D.S.'])
+  assertEq('a <segno/> with its own <sound dalsegno> is the D.S.', dirs(direction('<segno/>', '<sound dalsegno="s"/>')), ['D.S.'])
+  assertEq('a <segno/> with a <sound segno> is a Segno, D.S. or not',
+    [dirs(direction('<segno/>', '<sound segno="s"/>') + words('D.S.')), dirs(segno + '<sound segno="s"/>' + words('D.S.'))], [['Segno', 'D.S.'], ['Segno', 'D.S.']])
+  assertEq('a <segno/> before the first note and a D.S. after it: the bar starts at the Segno and ends in the D.S.', bar(segno + quarter(4) + words('D.S.')), ['Segno', 'D.S.'])
+  assertEq('a <segno/> beside a D.C. is a Segno', dirs(segno + words('D.C.')), ['Segno', 'D.C.'])
+})
+
 
 console.log(`\n${'='.repeat(50)}`)
 console.log(`Results: ${pass} passed, ${fail} failed`)

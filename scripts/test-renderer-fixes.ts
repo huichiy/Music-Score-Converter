@@ -46,7 +46,7 @@ function measure(notes: NoteObject[], meta: Meta = {}): MeasureArray {
   const arr = notes.slice() as unknown as MeasureArray
   arr._repeatStart = false
   arr._repeatEnd = false
-  arr._direction = ''
+  arr._directions = []
   arr._dynamic = ''
   arr._wedge = null
   Object.assign(arr, meta)
@@ -104,7 +104,7 @@ describe('1. Route A: data-m is not an array index', () => {
     plain: [bar(), bar(), bar()],
     'rest in the middle': ms,
     'marked rests between notes': [bar(), wholeRest({ _dynamic: 'p' }), wholeRest({ _repeatEnd: true }), bar()],
-    'rest run then marked rest': [wholeRest(), wholeRest(), wholeRest({ _direction: 'Fine' }), bar()],
+    'rest run then marked rest': [wholeRest(), wholeRest(), wholeRest({ _directions: ['Fine'] }), bar()],
     'multi-rest block': parseFromText('| 1 2 3 4 | [3] | 1 2 3 4 | 0--- | 0--- | 1 2 3 4 |').measures,
     'key change on a rest': [bar(), wholeRest({ _key: 'D' }), wholeRest(), bar()],
   }
@@ -154,7 +154,7 @@ describe('5. Whole-rest measures keep their markings', () => {
   assertEq('plain rests still collapse', R([wholeRest(), wholeRest()]), [2])
   for (const meta of [
     { _repeatStart: true }, { _repeatEnd: true }, { _dynamic: 'p' }, { _wedge: 'dim' as const },
-    { _direction: 'Fine' }, { _key: 'D' }, { _volta: 1 }, { _timeSig: '3/4' },
+    { _directions: ['Fine'] }, { _key: 'D' }, { _volta: 1 }, { _timeSig: '3/4' },
   ] as Meta[]) {
     assertEq(`${Object.keys(meta)[0]} keeps the rest as its own measure`, R([wholeRest(meta), wholeRest()]), ['m', 'm'])
   }
@@ -315,7 +315,7 @@ describe('12. A mid-piece key change draws a 1=X label', () => {
 })
 
 describe('13. Export font has fallbacks', () => {
-  const svg = render([bar({ _dynamic: 'f', _direction: 'Fine' })])
+  const svg = render([bar({ _dynamic: 'f', _directions: ['Fine'] })])
   const fams = distinct([...svg.matchAll(/font-family="([^"]+)"/g)].map(m => m[1]).map(f => f.length))
   assertEq('one font stack everywhere', fams.length, 1)
   assertEq('no bare Inter', /font-family="Inter"/.test(svg), false)

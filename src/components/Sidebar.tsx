@@ -1,5 +1,7 @@
+import { useScoreStore } from '@/store/scoreStore'
 import FileUpload from './FileUpload'
 import PartSelector from './PartSelector'
+import FullScorePanel from './FullScorePanel'
 import TransposeSelect from './TransposeSelect'
 import MeasuresPerLineSelect from './MeasuresPerLineSelect'
 import ExportButtons from './ExportButtons'
@@ -8,6 +10,8 @@ import OcrSection from './OcrSection'
 interface SidebarProps {
   onFile: (file: File) => void
   onPartChange: (idx: number) => Promise<boolean>
+  onScoreViewChange: (view: 'part' | 'full') => void
+  onTogglePartHidden: (index: number, hidden: boolean) => void
   onTranspose: (key: string) => void
   onOcrScore: (svgHtml: string) => void
   loadFromText: (text: string, opts?: { fresh?: boolean }) => string
@@ -20,6 +24,8 @@ interface SidebarProps {
 export default function Sidebar({
   onFile,
   onPartChange,
+  onScoreViewChange,
+  onTogglePartHidden,
   onTranspose,
   onOcrScore,
   loadFromText,
@@ -28,6 +34,8 @@ export default function Sidebar({
   onThemeToggle,
   onBackToLanding,
 }: SidebarProps) {
+  const showPartSelector = useScoreStore((s) => s.showPartSelector)
+  const scoreView = useScoreStore((s) => s.scoreView)
   return (
     <aside className="app-sidebar flex flex-col overflow-y-auto scrollbar-hide">
       {/* Header */}
@@ -73,7 +81,28 @@ export default function Sidebar({
       <div className="flex flex-col gap-4 px-4 py-4 flex-1">
         {/* Input section */}
         <FileUpload onFile={onFile} />
+        {showPartSelector && (
+          <div className="flex rounded-lg overflow-hidden" style={{ border: '1px solid var(--color-border)' }}>
+            {(['part', 'full'] as const).map((view) => (
+              <button
+                key={view}
+                type="button"
+                aria-pressed={scoreView === view}
+                onClick={() => onScoreViewChange(view)}
+                className="flex-1 py-1.5 text-xs font-medium transition-colors cursor-pointer"
+                style={{
+                  background: scoreView === view ? 'var(--color-accent)' : 'var(--color-surface-2)',
+                  color: scoreView === view ? '#fff' : 'var(--color-muted)',
+                  border: 'none',
+                }}
+              >
+                {view === 'part' ? '单声部' : '总谱'}
+              </button>
+            ))}
+          </div>
+        )}
         <PartSelector onPartChange={onPartChange} />
+        <FullScorePanel onTogglePart={onTogglePartHidden} />
         <TransposeSelect onTranspose={onTranspose} />
         <MeasuresPerLineSelect />
 

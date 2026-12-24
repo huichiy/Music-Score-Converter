@@ -2,7 +2,7 @@
 // Route B header lines, tuplet factors, unpitched notes in playback.
 // Run via: npx tsx scripts/test-shared.ts
 
-import { classifyDirection } from '../src/lib/directions'
+import { classifyDirection, addDirections } from '../src/lib/directions'
 import { parseMeter, barBeatsOf } from '../src/lib/meter'
 import { HEADER_LINE_RE, cleanTitle, parseHeaderLine } from '../src/lib/textHeader'
 import { tupletFactor } from '../src/lib/duration'
@@ -42,6 +42,14 @@ function note(p: Partial<NoteObject> = {}): NoteObject {
 const measure = (notes: NoteObject[], meta: Partial<MeasureArray> = {}): MeasureArray =>
   Object.assign(notes.slice() as unknown as MeasureArray, meta)
 
+describe('addDirections: one of each kind on a bar, in reading order', () => {
+  assertEq('two kinds are both kept, as written', addDirections([], ['To Coda', 'D.S.']), ['To Coda', 'D.S.'])
+  assertEq('a repeated kind keeps the last one, where it was written', addDirections(['D.S.', 'To Coda'], ['D.S. al Coda']), ['To Coda', 'D.S. al Coda'])
+  assertEq('D.C. and D.S. are two kinds', addDirections(['D.C.'], ['D.S.']), ['D.C.', 'D.S.'])
+  assertEq('free text is no kind: kept, and not doubled', addDirections(['rit.'], ['Fine', 'rit.']), ['Fine', 'rit.'])
+  assertEq('an empty text adds nothing, and nothing given is an empty list', [addDirections(undefined, ['']), addDirections(undefined, [])], [[], []])
+})
+
 describe('classifyDirection: one reading of the printed words', () => {
   const kinds = (xs: string[]) => [...new Set(xs.map(classifyDirection))]
   assertEq('Fine', kinds(['Fine', 'FINE', ' fine ', 'Fine.']), ['fine'])
@@ -49,13 +57,16 @@ describe('classifyDirection: one reading of the printed words', () => {
   assertEq('D.S. in every spelling', kinds(['D.S.', 'D.S', 'DS', 'D. S. al Coda', 'DS al Fine', 'Dal Segno', 'dal segno al Coda']), ['ds'])
   assertEq('Segno', kinds(['Segno', 'segno', '𝄋']), ['segno'])
   assertEq('To Coda is not Coda', [classifyDirection('To Coda'), classifyDirection('Coda'), classifyDirection('𝄌')], ['tocoda', 'coda', 'coda'])
+  assertEq('a sign in front of words is decoration: the words decide',
+    ['𝄌 To Coda', '𝄌To Coda', '𝄋 D.S. al Coda', '𝄌 Coda', '𝄋 Segno'].map(classifyDirection), ['tocoda', 'tocoda', 'ds', 'coda', 'segno'])
+  assertEq('…and a sign with other words stays that sign', ['𝄌 2', '𝄋 rit.'].map(classifyDirection), ['coda', 'segno'])
   assertEq('other words are nothing', kinds(['', 'rit.', 'define', 'dolce', 'dsus', 'dcx', 'Allegro', 'finely']), [null])
   assertEq('missing text', [classifyDirection(undefined), classifyDirection(null)], [null, null])
 })
 
 describe('D.C. spellings drive playback the same way', () => {
   const order = (dir: string) => expandRepeats([
-    measure([note()]), measure([note()], { _direction: 'Fine' }), measure([note()], { _direction: dir }),
+    measure([note()]), measure([note()], { _directions: ['Fine'] }), measure([note()], { _directions: [dir] }),
   ]).map(e => e.measureIdx).join(' ')
   for (const dir of ['D.C.', 'DC al Fine', 'Da Capo', 'D. C. al Fine']) assertEq(dir, order(dir), '0 1 2 0 1')
 })
@@ -119,7 +130,7 @@ describe('scoreArcs: slurs and short-tie arcs from one pairing', () => {
   assertEq('a tie after a rest has nothing to continue', ties(bar(n(0, { rest: true }), tied(5))), [])
   assertEq('…nor at the very start', ties(bar(tied(5))), [])
   assertEq('…nor after a multi-rest block', ties(bar(e(5)), { _multiRest: 2 } as unknown as Measure, bar(tied(5))), [])
-  assertEq('an X hit has no pitch to draw again', ties(bar(e(0), tied(0))), [])
+  assertEq('an X hit is drawn again as X', ties(bar(e(0), tied(0))), ['0e-0e'])
   const slurAndTie = [bar(n(1, { slurStart: true }), e(5), tied(5, { slurStop: true }))]
   assertEq('slurs come out of the same pairing, unchanged', [...scoreArcs(slurAndTie).slurs].map(([a, b]) => `${a.degree}-${b.degree}`), ['1-5'])
   assertEq('a slur and a tie on the same notes are both kept', ties(...slurAndTie), ['5e-5e'])

@@ -27,6 +27,9 @@ import type { MeasureArray } from '../src/types/score'
 
 // ── tiny harness ───────────────────────────────────────────────────────────
 
+// A bar's directions as one string, so expectations stay short ('' = none)
+const dirText = (m: unknown) => ((m as { _directions?: string[] })._directions ?? []).join('+')
+
 let pass = 0
 let fail = 0
 
@@ -209,13 +212,39 @@ describe('mergeOcrResults accumulates crops', () => {
   eq('nothing before → the new text as is', mergeOcrResults(null, a), a)
   eq('blank before → the new text as is', mergeOcrResults('  \n ', a), a)
   eq('duplicate headers dropped, body appended on a new line', mergeOcrResults(a, b),
-    'Title: 小星星\nKey: C   Time: 4/4   Tempo: 100\n| 1 1 5 5 | 6 6 5- ||\n| 4 4 3 3 | 2 2 1- ||')
+    'Title: 小星星\nKey: C   Time: 4/4   Tempo: 100\n| 1 1 5 5 | 6 6 5- |\n| 4 4 3 3 | 2 2 1- ||')
   eq('empty new body → previous unchanged', mergeOcrResults(a, 'Key: C   Time: 4/4'), a)
   eq('a field only the new crop has is folded into the header',
     mergeOcrResults('Key: C   Time: 4/4\n| 1 2 3 4 ||', 'Title: 月亮\nTempo: 90\n| 5 6 7 1\' ||'),
-    'Title: 月亮\nKey: C   Time: 4/4\nTempo: 90\n| 1 2 3 4 ||\n| 5 6 7 1\' ||')
-  eq('headerless previous + headerless next', mergeOcrResults('| 1 2 3 4 ||', '| 5 6 7 1 ||'), '| 1 2 3 4 ||\n| 5 6 7 1 ||')
-  eq('headerless previous picks up the next crop\'s Key', mergeOcrResults('| 1 2 3 4 ||', 'Key: G   Time: 3/4\n| 5 6 7 |'), 'Key: G   Time: 3/4\n| 1 2 3 4 ||\n| 5 6 7 |')
+    'Title: 月亮\nKey: C   Time: 4/4\nTempo: 90\n| 1 2 3 4 |\n| 5 6 7 1\' ||')
+  eq('headerless previous + headerless next', mergeOcrResults('| 1 2 3 4 ||', '| 5 6 7 1 ||'), '| 1 2 3 4 |\n| 5 6 7 1 ||')
+  eq('headerless previous picks up the next crop\'s Key', mergeOcrResults('| 1 2 3 4 ||', 'Key: G   Time: 3/4\n| 5 6 7 |'), 'Key: G   Time: 3/4\n| 1 2 3 4 |\n| 5 6 7 |')
+
+  // A tag with no notes after it ends the bar before; appending must not hand it to the next crop
+  const next = '| 5 6 7 1 ||'
+  eq('a trailing tag is written on the barline', mergeOcrResults('| 1 2 3 4 | &fine', next), '| 1 2 3 4 ||&fine\n' + next)
+  eq('…on its own line, with a barline behind it', mergeOcrResults('| 1 2 3 4 |\n&ds |', next), '| 1 2 3 4 ||&ds |\n' + next)
+  for (const [t, on] of [['| 1 2 3 4 | &fine', 'Fine'], ['| 1 2 3 4 |&fine', 'Fine'], ['| 1 2 3 4 | &fine ||', 'Fine'], ['| 1 2 3 4 :| &fine', 'Fine'],
+    ['| 1 2 3 4 ||&ds &fine', 'D.S.+Fine'], ['| 1 2 3 4 | &dc &fine', 'D.C.+Fine'], ['| 1 2 3 4 |\n| &fine |', 'Fine'],
+    ['| 1 2 3 4 | &tocoda &ds', 'To Coda+D.S.'], ['| 1 2 3 4 | &tocoda&ds ||', 'To Coda+D.S.'], ['| 1 2 3 4 ||&tocoda&ds', 'To Coda+D.S.']]) {
+    const bars = parseFromText(mergeOcrResults(t, next)).measures as MeasureArray[]
+    eq(`${JSON.stringify(t)} + next crop: ${on} stays on bar 1`, bars.map(m => dirText(m)), [on, ''])
+  }
+  eq('two glued tags are left as they are', mergeOcrResults('| 1 2 3 4 ||&tocoda&ds', next), '| 1 2 3 4 ||&tocoda&ds\n' + next)
+  eq('two spaced tags are glued to their barline', mergeOcrResults('| 1 2 3 4 | &tocoda &ds', next), '| 1 2 3 4 ||&tocoda&ds\n' + next)
+  // A `[N]` block's last rest takes the tag, as it does without a next crop
+  for (const t of ['| [4] | &fine', '| [4] |\n| &fine |']) {
+    const bars = parseFromText(mergeOcrResults(t, next)).measures as (MeasureArray & { _multiRest?: number })[]
+    eq(`${JSON.stringify(t)} + next crop: Fine on the block's last bar`, bars.map(m => m._multiRest ?? dirText(m)), [3, 'Fine', ''])
+  }
+  // A dynamic beside the tag is for the notes that come next
+  for (const t of ['| 1 2 3 4 | &mf &fine', '| 1 2 3 4 | &fine &mf']) {
+    const bars = parseFromText(mergeOcrResults(t, next)).measures as MeasureArray[]
+    eq(`${JSON.stringify(t)} + next crop: Fine on bar 1, mf on bar 2`, bars.map(m => [dirText(m), m._dynamic]), [['Fine', ''], ['', 'mf']])
+  }
+  for (const t of ['| 1 2 3 4 ||&fine', '| 1 2 3 4 :|&fine |', '| 1 2 3 4 ||&fine\n&mf', '| 1 2 3 4 &fine', '| &fine 1 2 3 4', '| 1 2 3 4 | &mf', '| 1 2 3 4 |: &fine', '| 1 2 3 4 | &constructor']) {
+    eq(`${JSON.stringify(t)} stays as typed`, mergeOcrResults(t, next), `${t}\n${next}`)
+  }
 
   // The merged text is one parseable score with no stray header text in the body
   const parsed = parseFromText(mergeOcrResults(a, b))
