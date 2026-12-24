@@ -2,7 +2,7 @@
 // Pure: no store, no DOM. Reuses `serializeToText`, `parseFromText`, `scoreOrder`, `keepEdit`,
 // `parseHeaderLine`, `readKey`, `noteBeats`, `barBeatsOf`, `blockLengthOf`, `isWholeRestMeasure`.
 
-import { keepEdit, levelBars, scoreOrder } from './fullScore'
+import { keepEdit, levelBars, octaveShiftOf, scoreOrder } from './fullScore'
 import type { FullPart, FullScore } from './fullScore'
 import type { ParsedPart } from './scoreFile'
 import { computeOrigIdxMap, parseFromText, serializeToText } from './editor'
@@ -125,6 +125,47 @@ export function sectionNames(rows: { index: number; name: string }[]): TextSecti
     out.push({ name, index: rows[i].index })
   }
   return out
+}
+
+// ── Register of transposing parts ─────────────────────────────
+
+/** `octaveShiftOf` of every sounded bar */
+function registerByBar({ measures, keyStr }: ParsedPart, semis: number): number[] {
+  let key = keyStr
+  return measures.flatMap((m: Measure) => {
+    if (!Array.isArray(m)) return new Array<number>(blockLengthOf(m)).fill(octaveShiftOf(key, semis))
+    key = (m as MeasureArray)._key ?? key
+    return [octaveShiftOf(key, semis)]
+  })
+}
+
+/**
+ * A new key moves a transposing part with the others, by the same interval. Its written key follows, and
+ * from some keys to others that alone puts the part an octave off: the difference on the first bar goes
+ * into `transposeSemis`, what is left in a later key into the notes. `before` is the part as it was.
+ */
+function keepRegister(part: ParsedPart, before: ParsedPart): ParsedPart {
+  const semis = before.transposeSemis ?? 0
+  if (mod12(semis) === 0 || part.measures.length === 0) return part
+  const want = registerByBar(before, semis)
+  const wantAt = (bar: number) => want[Math.min(bar, want.length - 1)]
+  const now = registerByBar(part, semis)
+  const whole = wantAt(0) - now[0]
+  let bar = 0
+  const measures = part.measures.map((m: Measure) => {
+    const at = bar
+    bar += Array.isArray(m) ? 1 : blockLengthOf(m)
+    const octaves = Array.isArray(m) ? (wantAt(at) - now[at] - whole) / 12 : 0
+    if (octaves === 0) return m
+    const up = <N extends { octave: number }>(n: N): N => ({ ...n, octave: n.octave + octaves })
+    const notes = (m as MeasureArray).map((n) => (n.degree === 0 ? n : {
+      ...up(n),
+      ...(n.chordNotes && { chordNotes: n.chordNotes.map(up) }),
+      ...(n.graceNote && { graceNote: up(n.graceNote) }),
+    }))
+    return Object.assign(notes as MeasureArray, Object.fromEntries(Object.entries(m).filter(([k]) => k.startsWith('_'))))
+  })
+  return { ...part, measures: measures as MeasureArray[], transposeSemis: semis + whole }
 }
 
 // ── Tempo changes ────────────────────────────────────────────
@@ -732,14 +773,14 @@ export function applyFullScoreTextEdit(
       writtenKey = orig.part.keyStr
     }
 
-    changedEdits[orig.index] = {
+    changedEdits[orig.index] = keepRegister({
       measures: writtenMeasures,
       keyStr: writtenKey,
       timeStr: newConcertPart.timeStr,
       titleStr: parsedNew.title || orig.part.titleStr,
       tempoStr: parsedNew.tempo,
       ...(orig.part.transposeSemis ? { transposeSemis: orig.part.transposeSemis } : {}),
-    }
+    }, orig.part)
   }
 
   return {
