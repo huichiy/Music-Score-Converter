@@ -296,8 +296,7 @@ function ornamentNotes(main: PlaybackEvent, { ornament, upper, lower }: Sounded,
  *
  * `tempo` is the score's written tempo (beats a minute), read only for how fast a
  * trill's notes go; the speed slider scales them with everything else.
- */
-/**
+ *
  * `barBeats` (full score): when given, each bar in `expanded` starts at the sum
  * of the `barBeats` of the bars before it, so equal beats stay aligned across
  * rows even when one row writes a short bar. Without it, written durations alone

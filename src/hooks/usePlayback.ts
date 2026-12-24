@@ -86,7 +86,9 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
           const m = el.getAttribute('data-m')
           const n = el.getAttribute('data-n')
           const p = el.getAttribute('data-p')
-          if (m !== null && n !== null) map.set(p !== null ? `${p}:${m}:${n}` : `${m}:${n}`, el)
+          if (m === null || n === null) return
+          const key = p !== null ? `${p}:${m}:${n}` : `${m}:${n}`
+          if (!map.has(key)) map.set(key, el)
         })
       }
       noteMapRef.current = map
@@ -97,7 +99,10 @@ export function usePlayback(scoreRef: React.RefObject<HTMLDivElement | null>) {
     }
     for (let r = 0; r < timelines.length; r++) {
       const tl = timelines[r]
-      const { cursor, span } = activeSpanAt(tl.spans, cursorsRef.current[r], pos)
+      const { cursor, span: sounding } = activeSpanAt(tl.spans, cursorsRef.current[r], pos)
+      // A single part keeps its last note lit through a rest, so the eye has a place on the page;
+      // in a full score the other rows give it one, and a silent row goes dark
+      const span = tl.partIdx === undefined ? (tl.spans[cursor] ?? null) : sounding
       cursorsRef.current[r] = cursor
       const nextKey = span ? noteKey(tl.partIdx, span.measureIdx, span.noteIdx) : ''
       const prev = litElsRef.current.get(r)
