@@ -43,6 +43,10 @@ const TIE_START_DX = 8
 const TIE_END_DX = 3
 // A hairpin reaches baseline + 35; the next line's volta bracket sits at its baseline - 44
 const HAIRPIN_CLEARANCE = 8
+// How far below the baseline a line reaches (chord stacks aside): to its beams, its dynamics or a hairpin
+const LINE_REACH = 14
+const LINE_REACH_DYNAMIC = 27
+const LINE_REACH_HAIRPIN = 37
 
 // Inter is only guaranteed on the page, not inside an exported <img>: without
 // fallbacks the PNG/JPEG export renders the whole score in the default serif
@@ -1023,6 +1027,21 @@ export function renderJianpuSVG(
   isDark?: boolean,
   measuresPerLine = 0,
 ): string {
+  return renderJianpuLines(measures, keyStr, timeStr, titleStr, containerWidth, tempoStr, isDark, measuresPerLine).svg
+}
+
+/** `renderJianpuSVG` with where each line stands: `top` of a line is the `bottom` of the one above, and
+ *  nothing is drawn across it, so a page may end there. */
+export function renderJianpuLines(
+  measures: Measure[],
+  keyStr: string,
+  timeStr: string,
+  titleStr = 'Untitled',
+  containerWidth = 540,
+  tempoStr = '',
+  isDark?: boolean,
+  measuresPerLine = 0,
+): { svg: string; lines: { top: number; bottom: number }[] } {
   // A line's headroom must be known before its first bar is drawn, and it depends on what that
   // line's bars draw. So the drawing itself says what each line lacks, and a score with a crowded
   // line is drawn again with those lines moved down: no second copy of the layout to keep in step
@@ -1032,7 +1051,8 @@ export function renderJianpuSVG(
   // mark or an arc under a volta label only needs the line to be that far down
   // What reaches into the header needs less on a line that already moves down for its volta
   const headroom = first.lacking.map(l => ({ down: Math.max(l.sign + l.number, l.volta, l.top - l.header), number: l.sign, header: l.header }))
-  return headroom.some(h => h && (h.down > 0 || h.header > 0)) ? draw(headroom).svg : first.svg
+  const { svg, bottoms } = headroom.some(h => h && (h.down > 0 || h.header > 0)) ? draw(headroom) : first
+  return { svg, lines: bottoms.map((bottom, i) => ({ top: i === 0 ? 0 : bottoms[i - 1], bottom })) }
 }
 
 export interface RowLine { svg: string; up: number; down: number }   // y relative to the baseline: ink reaches from -up to +down
@@ -1076,7 +1096,7 @@ function drawScore(
   isDark: boolean | undefined,
   measuresPerLine: number,
   gridOpts?: GridDrawOpts,
-): { svg: string; lacking: Lacking[]; rowLines: RowLine[] } {
+): { svg: string; lacking: Lacking[]; rowLines: RowLine[]; bottoms: number[] } {
   const svgColor = svgColorOf(isDark)
   const { noteWidths, lineHeight } = RENDER_CONFIG
   const startX = gridOpts ? gridOpts.grid.left : RENDER_CONFIG.startX
@@ -1125,6 +1145,9 @@ function drawScore(
   }
   let maxTotalWidth = startX
   let maxBottomY = 0
+  // Between two lines: under a line's dynamics or hairpins, over the signs of the next one
+  const bottoms: number[] = []
+  let lineReach = LINE_REACH
 
   // The arcs that can actually be drawn (slurs: start note → its stop note; ties: note → the short
   // continuation it joins). A slur start with no end never opens an arc, so it cannot trail across
@@ -1299,6 +1322,8 @@ function drawScore(
     if (tie.stop) arcOnLine(renderTieArc, tie, currentX)
     settleArcs()
     flushRowLine()
+    bottoms.push(currentY + lineReach)
+    lineReach = LINE_REACH
     voltaLabels = []
     lineAbove = []
     carried = []
@@ -1643,6 +1668,7 @@ function drawScore(
       const cx = x + numXOffset + 5.5
       if (drawsOctaveDots(note, isRedrawn)) {
         renderOctaveDots(svgElements, cx, currentY, note.octave, svgColor, getBeamingLines(note.type))
+        if (note.octave < 0) lineReach = Math.max(lineReach, 10 + Math.max(0, getBeamingLines(note.type) - 1) * 4 - (note.octave + 1) * 6 + 2)
       }
 
       renderBeamingUnderlines(svgElements, measureArr, j, slotX, x, slotEnd, naturalWidth, currentY, cumulative, beamGroup, svgColor)
@@ -1799,6 +1825,7 @@ function drawScore(
     if (chordOffset > 0) maxBottomY = Math.max(maxBottomY, currentY + chordOffset + 36)
     // A hairpin reaches baseline + 35 + chord stack: the next line's volta bracket (its baseline - 44) needs room
     lineChordExtra = Math.max(lineChordExtra, chordOffset + (measureArr._wedge ? HAIRPIN_CLEARANCE : 0))
+    lineReach = Math.max(lineReach, chordOffset + (measureArr._wedge ? LINE_REACH_HAIRPIN : measureArr._dynamic ? LINE_REACH_DYNAMIC : LINE_REACH))
 
     if (measureArr._dynamic) {
       svgElements.push(`<text x="${measureStartX + 2}" y="${currentY + 22 + chordOffset}" font-family="${FONT_FAMILY}" font-size="12" font-style="italic" font-weight="600" fill="${svgColor}">${escapeSVG(measureArr._dynamic)}</text>`)
@@ -1832,7 +1859,7 @@ function drawScore(
 
   if (gridOpts) {
     while (rowLines.length < gridOpts.grid.lines) rowLines.push({ svg: '', up: 15, down: 4 })
-    return { svg: '', lacking, rowLines }
+    return { svg: '', lacking, rowLines, bottoms }
   }
 
   const totalHeight = Math.max(currentY + 40, maxBottomY + 8)
@@ -1842,5 +1869,6 @@ function drawScore(
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${finalWidth}" height="${totalHeight}" viewBox="0 0 ${finalWidth} ${totalHeight}">
     ${svgElements.join('\n')}
   </svg>`
-  return { svg, lacking, rowLines }
+  bottoms.push(totalHeight)
+  return { svg, lacking, rowLines, bottoms }
 }

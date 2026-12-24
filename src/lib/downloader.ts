@@ -1,12 +1,18 @@
 import { pageBreaks, pageFrame, pageLabel, sanitizeExportName, sliceSvgMarkup } from './exportPages'
 import type { PageSlice } from './exportPages'
+import { buildPdf } from './pdfWriter'
+import type { PdfPage } from './pdfWriter'
+import type { PrintLayout } from './printLayout'
 import type { SystemBox } from './fullScoreSvg'
 import { FONT_FAMILY, svgColorOf } from './renderer'
 
 // iOS Safari silently produces a blank canvas past ~16.7M pixels (4096 × 4096);
 // other mobile browsers have similar caps. A long score at 2× easily crosses it.
 const MAX_CANVAS_PIXELS = 16_000_000
-const ZIP_URL_REVOKE_MS = 30_000
+const URL_REVOKE_MS = 30_000
+// A4 at 300 dpi
+const PRINT_PIXELS = 2480
+const PRINT_QUALITY = 0.92
 
 /**
  * Export scale for a width × height SVG: the usual 2× for sharpness, reduced
@@ -100,6 +106,10 @@ export async function assemblePagesZip(
   }
 }
 
+interface PageRender { blob: Blob; width: number; height: number }
+
+// `print`: exactly one A4 sheet at 300 dpi, a system too tall for it drawn smaller. Without it the page
+// is at the screen's 2x, and grows for such a system
 async function renderPageBlob(
   rawSvg: string,
   width: number,
@@ -107,16 +117,17 @@ async function renderPageBlob(
   label: string,
   type: 'image/png' | 'image/jpeg',
   isDark: boolean,
-): Promise<Blob | null> {
-  // An A4 sheet, taller only for a system that does not fit one
+  print = false,
+): Promise<PageRender | null> {
   const frame = pageFrame(width)
-  const sheetH = Math.max(frame.height, page.height + 2 * frame.margin)
-  const scale = clampExportScale(frame.width, sheetH)
+  const sheetH = print ? frame.height : Math.max(frame.height, page.height + 2 * frame.margin)
+  const scale = clampExportScale(frame.width, sheetH, print ? PRINT_PIXELS / frame.width : 2)
+  const shrink = print ? Math.min(1, frame.room / page.height) : 1
   const canvasW = Math.floor(frame.width * scale)
   const canvasH = Math.floor(sheetH * scale)
   const margin = Math.round(frame.margin * scale)
-  const sliceW = Math.round(width * scale)
-  const sliceH = Math.round(page.height * scale)
+  const sliceW = Math.round(width * scale * shrink)
+  const sliceH = Math.round(page.height * scale * shrink)
   if (!(canvasW > 0) || !(canvasH > 0) || !(sliceW > 0) || !(sliceH > 0)) return null
 
   const pageSvg = sliceSvgMarkup(rawSvg, width, page.y, page.height, sliceW, sliceH)
@@ -138,14 +149,14 @@ async function renderPageBlob(
     canvas.height = canvasH
     ctx.fillStyle = isDark ? '#131210' : '#FFFFFF'
     ctx.fillRect(0, 0, canvasW, canvasH)
-    ctx.drawImage(img, margin, margin, sliceW, sliceH)
+    ctx.drawImage(img, Math.round((canvasW - sliceW) / 2), margin, sliceW, sliceH)
     ctx.fillStyle = svgColorOf(isDark)
     ctx.font = `${margin * 0.24}px ${FONT_FAMILY}`   // 2.9 mm on paper, a little smaller than the digits
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(label, canvasW / 2, canvasH - margin * 0.55, sliceW)
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type))
-    return blob && blob.size > 0 ? blob : null
+    ctx.fillText(label, canvasW / 2, canvasH - margin * 0.55, canvasW - 2 * margin)
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, print ? PRINT_QUALITY : undefined))
+    return blob && blob.size > 0 ? { blob, width: canvasW, height: canvasH } : null
   } catch {
     return null
   } finally {
@@ -180,8 +191,6 @@ export async function downloadFullScore(
     return downloadAsImage(type, extension, svgElement, isDark)
   }
 
-  let zipUrl = ''
-  let clicked = false
   try {
     await document.fonts.ready
     const rawSvg = new XMLSerializer().serializeToString(svgElement)
@@ -189,23 +198,47 @@ export async function downloadFullScore(
 
     const zipBytes = await assemblePagesZip(
       pages,
-      (page, i) => renderPageBlob(rawSvg, w, page, pageLabel(opts.title, i, pages.length), type, isDark),
+      async (page, i) => (await renderPageBlob(rawSvg, w, page, pageLabel(opts.title, i, pages.length), type, isDark))?.blob ?? null,
       safeName,
       extension,
     )
     if (!zipBytes) return false
 
-    zipUrl = URL.createObjectURL(new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' }))
-    const link = document.createElement('a')
-    link.download = `${safeName}.zip`
-    link.href = zipUrl
-    link.click()
-    clicked = true
-    window.setTimeout(() => URL.revokeObjectURL(zipUrl), ZIP_URL_REVOKE_MS)
+    saveBytes(zipBytes, 'application/zip', `${safeName}.zip`)
     return true
   } catch {
     return false
-  } finally {
-    if (zipUrl && !clicked) URL.revokeObjectURL(zipUrl)
+  }
+}
+
+function saveBytes(bytes: Uint8Array, type: string, fileName: string): void {
+  const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }))
+  const link = document.createElement('a')
+  link.download = fileName
+  link.href = url
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), URL_REVOKE_MS)
+}
+
+/**
+ * Saves the score as `<title>.pdf`, one A4 sheet a page. The pages are pictures: a page of text would
+ * need the Chinese fonts inside the file. Resolves false when a page could not be drawn; nothing is
+ * downloaded then.
+ */
+export async function downloadPdf(layout: PrintLayout, title: string): Promise<boolean> {
+  const { svg, width, pages } = layout
+  if (pages.length === 0) return false
+  try {
+    await document.fonts.ready
+    const drawn: PdfPage[] = []
+    for (let i = 0; i < pages.length; i++) {
+      const page = await renderPageBlob(svg, width, pages[i], pageLabel(title, i, pages.length), 'image/jpeg', false, true)
+      if (!page) return false
+      drawn.push({ jpeg: new Uint8Array(await page.blob.arrayBuffer()), width: page.width, height: page.height })
+    }
+    saveBytes(buildPdf(drawn, title), 'application/pdf', `${sanitizeExportName(title)}.pdf`)
+    return true
+  } catch {
+    return false
   }
 }
