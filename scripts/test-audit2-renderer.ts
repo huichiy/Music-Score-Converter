@@ -1065,6 +1065,27 @@ describe('fermata and passing slur together, on the first line under the header'
   }
 })
 
+describe('A lone word label stays above what is under it', () => {
+  const last = (o: Partial<NoteObject>, before: Partial<NoteObject> = {}, word = 'Fine') =>
+    render([measure([note(), note(), note(before), note(o)], { _directions: [word] }), bar()])
+  // How high above its notes' baseline the label stands (under the header the whole line moves down)
+  const riseOf = (svg: string, word = 'Fine') => mainNotes(svg)[0].y - byText(svg, word)[0].y
+  assertEq('nothing under it, or one dot: the label rests 20 up',
+    [riseOf(last({})), riseOf(last({ octave: 1 }))], [20, 20])
+  assertEq('a second dot: 2 above it', riseOf(last({ octave: 2 })), 27.5)
+  assertNear('a slur ending under it: over that end of the slur', riseOf(last({ slurStop: true }, { slurStart: true }, 'D.C.'), 'D.C.'), 33.49)
+  assertNear('a short tie arc: over the arc',
+    riseOf(last({ type: 'eighth', tie: true }, { type: 'eighth' }, 'To Coda'), 'To Coda'), 30.6)
+  assertEq('a slur that only starts under it rises clear of it: it rests',
+    riseOf(render([measure([note(), note(), note(), note({ slurStart: true })], { _directions: ['Fine'] }), measure([note({ slurStop: true })])])), 20)
+  assertEq('a slur that passes over it leaves it where it is', riseOf(render([
+    measure([note({ slurStart: true }), note(), note(), note()]),
+    measure([note(), note(), note(), note()], { _directions: ['Fine'] }),
+    measure([note(), note(), note(), note({ slurStop: true })])])), 20)
+  assertEq('two dots that are not under it: it rests', riseOf(render([
+    measure([note({ octave: 2 }), note(), note(), note()], { _directions: ['Fine'] }), bar()])), 20)
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)
