@@ -149,6 +149,8 @@ A 增时线 `-` is always one beat, so a tie continuation that is not a whole nu
 
 ## Shared Grid Rendering (`scoreGrid.ts` + `renderRowOnGrid`)
 
+A bar's first digit stands 8 px off the barline (`BAR_AIR` 6 + the usual 2) (a single part keeps its 2): beside a barline that runs through several rows a digit right against it reads as part of the line.
+
 Full-score rows are aligned on a shared horizontal grid so digits that sound at the same beat share the exact same `x`, while reusing `drawScore`'s slur, tie, tuplet, ornament, beaming, direction and headroom rules without copying them.
 
 ### `planGrid` (`src/lib/scoreGrid.ts`)

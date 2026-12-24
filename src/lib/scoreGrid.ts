@@ -42,6 +42,9 @@ export interface ScoreGrid {
 }
 
 const BEAT_EPS = 1e-6
+// Air between a barline and the first digit, on top of the 2px a digit starts into its slot: with
+// several rows on one barline a digit standing right against it reads as part of the line
+const BAR_AIR = 6
 
 interface Segment {
   start: number
@@ -218,7 +221,7 @@ export function planGrid(
     }
 
     const d = new Array<number>(beats.length).fill(0)
-    d[0] = startingAtZero.reduce((m, s) => Math.max(m, s.left), 2)
+    d[0] = BAR_AIR + startingAtZero.reduce((m, s) => Math.max(m, s.left), 2)
 
     for (let k = 1; k < lastIdx; k++) {
       // Strictly monotonic in time even if an earlier onset had a wide grace/accidental in another row

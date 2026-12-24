@@ -726,6 +726,7 @@ describe('full_score.xml on a shared grid', () => {
   const drumRest0X = restZeroTexts(rowLines[3][0].svg)[0].x
   assertNear('all 6 playing rows + 鼓 rest 0 align at bar 0 beat 0', [...bar0FirstXs, drumRest0X], Array(7).fill(grid.bars[0].digitAt(0)))
   // Check every bar's slotEnd is strictly > digitAt(0)
+  assertEq('the first digit of a bar stands 8 px off its barline or repeat sign', Math.min(...grid.bars.map((b: GridBar) => b.digitAt(0) - b.x - b.lead)), 8)
   assertEq('slotEnd(0) > digitAt(0) for every bar', grid.bars.every((b: GridBar) => b.slotEnd(0) > b.digitAt(0)), true)
   // Check no two digits of any row on any line are closer than DIGIT_WIDTH
   let minAnyGap = Infinity
