@@ -204,6 +204,17 @@ describe('marks of the whole piece', () => {
   assertEq('a mark on a bar one part does not have reaches its padding', padded.rows.map((r) => marksOf(r.measures[2])), [{ _repeatEnd: true }, { _repeatEnd: true }])
 })
 
+describe('a pickup bar', () => {
+  const beat = (): MeasureArray => Object.assign([full()[0]], { _pickup: true }) as MeasureArray
+  const silentIn = buildFullScore([fp(0, '笛子', part([beat(), full()])), fp(1, '二胡', part([silent({ _pickup: true }), full()]))])
+  assertEq('a silent part rests one beat, not a whole bar', silentIn.rows[1].measures[0].map((n) => [n.type, n.rest]), [['quarter', true]])
+  assertEq('the bar is one beat long', silentIn.barBeats, [1, 4])
+  const dropped = buildFullScore([fp(0, '笛子', part([beat(), full(), full()])), fp(1, '二胡', part([full(), silent()]))])
+  assertEq('a part without the pickup starts one bar later', dropped.rows[1].measures.map((m) => m[0].rest), [true, false, true])
+  const short = buildFullScore([fp(0, '笛子', part([beat(), full(), full(), full()])), fp(1, '二胡', part([full(), silent()]))])
+  assertEq('a part that is shorter for another reason is only filled at its end', short.rows[1].measures.map((m) => m[0].rest), [false, true, true, true])
+})
+
 describe('directions', () => {
   const a = part([full({ _directions: ['Segno'] }), full(), full()])
   const b = part([full({ _directions: ['D.C. al Fine'] }), full({ _directions: ['Fine'] }), full()])

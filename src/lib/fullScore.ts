@@ -2,7 +2,7 @@
 // their barlines and marks. Pure: no store, no DOM. The grid (scoreGrid.ts), the drawing and the
 // playback read this model; none of them looks at a ParsedPart again.
 
-import { shiftKey, tonicSemiOf, transposeNoteObjects } from './parser'
+import { shiftKey, splitDuration, tonicSemiOf, transposeNoteObjects } from './parser'
 import { addDirections, classifyDirection } from './directions'
 import { noteBeats } from './duration'
 import { barBeatsOf } from './meter'
@@ -234,7 +234,12 @@ export function buildFullScore(parts: FullPart[]): FullScore {
   // Every row as plain bars, padded to the longest
   const bars = ordered.map((p) => barsOf(p.part.measures))
   const count = bars.reduce((most, b) => Math.max(most, b.length), 0)
-  for (const row of bars) while (row.length < count) row.push([wholeRest()] as MeasureArray)
+  // The reader drops a pickup bar with nothing at all in it: put back, or that part would run a bar early
+  const pickup = bars.some((b) => b.length === count && b[0]?._pickup)
+  for (const row of bars) {
+    if (pickup && row.length === count - 1 && !row[0]?._pickup) row.unshift([wholeRest()] as MeasureArray)
+    while (row.length < count) row.push([wholeRest()] as MeasureArray)
+  }
   for (let i = 0; i < count; i++) mergeMarks(bars, i)
 
   // Concert keys, and the header key: the one most rows share, the topmost row's on a tie
@@ -282,6 +287,13 @@ export function buildFullScore(parts: FullPart[]): FullScore {
       if (b !== null && (longest === null || b > longest)) longest = b
     }
     barBeats.push(longest ?? barBeatsOf(meter))
+    // A whole-bar rest is as long as the meter says; beside a shorter bar (a pickup) it is as long as that bar
+    if (longest !== null && longest > 0 && longest < barBeatsOf(meter) - 1e-6) {
+      for (const row of bars) if (isWholeRestMeasure(row[i])) {
+        const [rest] = row[i]
+        row[i].splice(0, 1, ...splitDuration(longest).map((v) => ({ ...rest, ...v })))
+      }
+    }
   }
 
   return { rows, keyStr: header, timeStr: first.timeStr, tempoStr: first.tempoStr, titleStr: first.titleStr, barBeats }
