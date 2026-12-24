@@ -67,6 +67,8 @@ function isTextTie(note: NoteObject): boolean {
  * the first 5). It must be the held note's pitch (`sameTiePitch`, chord notes included):
  * playback sounds the held pitch whatever the tie says, so one with another pitch stays a dash. A rest,
  * a multi-rest block or the start of the score before it leaves nothing to continue: a dash too.
+ * So does the start of a later ending (`{2}` after a `{1}`): what it holds is the note before the
+ * first ending, not the digit on the page before it.
  *
  * `keyStr` is the opening key. With it, a continuation past a key change, written in the new key's
  * digits, is still the held pitch.
@@ -86,8 +88,20 @@ export function scoreArcs(measures: Measure[], keyStr?: string): ScoreArcs {
   // The last note drawn (written) as a digit: what a drawn tie continues. A `-` leaves it as it is
   let digit: NoteObject | null = null
   let textDigit: NoteObject | null = null
+  // Since the last `|:`: whether a `{1}` has been met, and the ending of the bar before
+  let firstEnding = false
+  let ending: number | undefined
   for (const m of measures) {
-    if (!Array.isArray(m)) { held = null; digit = null; textDigit = null; continue }
+    if (!Array.isArray(m)) { held = null; digit = null; textDigit = null; ending = undefined; continue }
+    const { _repeatStart, _volta } = m as MeasureArray
+    if (_repeatStart) firstEnding = false
+    if (firstEnding && _volta !== undefined && _volta > 1 && _volta !== ending) {
+      digit = null
+      // A tuplet may hold a tie only an arc can write, so there the text keeps it
+      if (!m.some(n => n.tuplet)) textDigit = null
+    }
+    if (_volta === 1) firstEnding = true
+    ending = _volta
     key = (m as MeasureArray)._key ?? key
     for (const note of m as NoteObject[]) {
       if (note.rest) { held = null; digit = null; textDigit = null; continue }

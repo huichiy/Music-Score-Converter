@@ -1214,6 +1214,23 @@ describe('one save settles a held chain (followups-2026-12 06)', () => {
   assertEq('a two-note tie of one beat stays two notes', save(ms('( 5/ 5/ ) |')).split('\n')[1], '| ( 5/ 5/ ) ||')
 })
 
+describe('a held note that opens a second ending (followups-2026-12 06)', () => {
+  const typed = '|: 1 2 3 4 | {1} 5 5 5 6 :| {2} -/ 1/ 2 3 4 ||'
+  const score = ms(typed)
+  assertEq('no arc from the first ending, so no digit of it', scoreArcs(score).ties.size, 0)
+  assertEq('…the text keeps the dash', bodyOf(score).includes('{2} -/ 1/'), true)
+  const events = buildPlaybackEvents(expandRepeats(score), score, 'C', '4/4')
+  assertEq('…and playback holds the note before the first ending', events.filter(e => e.durBeats === 1.5).map(e => e.midi), [65])
+  assertEq('…also a {3}, and an ending 1 whose :| is a bar later', [
+    '|: 1 2 3 4 | {1} 5 5 5 6 :| {2} 5 5 5 7 :| {3} -/ 1/ 2 3 4 ||', '|: 1 2 3 4 | {1} 5 5 5 5 | 5 5 5 6 :| {2} -/ 1/ 2 3 4 ||',
+  ].map(t => scoreArcs(ms(t)).ties.size), [0, 0])
+  // Not an ending: the {2} has no {1} before it, so it follows the bar before it
+  assertEq('a plain {2} keeps its arc', scoreArcs(ms('|: 1 2 3 4 | {2} -/ 1/ 2 3 4 ||')).ties.size, 1)
+  assertEq('a hold inside one ending keeps its arc', scoreArcs(ms('|: 1 | {1} 5 5 5 6 | -/ 1/ 2 3 4 :| {2} 1 ||')).ties.size, 1)
+  const tuplet = ms('|: 1 2 3 4 | {1} 5 5 5 6 :| {2} ( 6 ~3 6 ) 2 3 1 ||')
+  assertEq('a hold only an arc can write is still written', bodyOf(ms(bodyOf(tuplet))), bodyOf(tuplet))
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)
