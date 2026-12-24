@@ -22,7 +22,7 @@ npm run test       # every scripts/test-*.ts in sequence via tsx (the list is pa
 ```
 
 - `npm run test` runs via `tsx` (a devDependency), so it works after a plain `npm install`. `scripts/test-parser.ts` parses inline MusicXML with `linkedom` (devDependency, tests only — never bundled).
-- `node scripts/screenshots.mjs` regenerates the README/docs screenshots via Playwright — the dev server must already be running on port 7790 (`npm run dev -- --port 7790`).
+- `node scripts/screenshots.mjs` regenerates the README/docs screenshots via Playwright — the dev server must already be running on port 7790 (`npm run dev -- --port 7790`; another address goes in `SCREENSHOT_URL`).
 - Imports use the `@/` alias → `src/` (defined in `vite.config.ts`); follow it in new files, with one caveat: **value** imports between files under `src/lib/` must be relative (`./parser`), because the tsx test runner doesn't resolve the alias for value imports. Type-only imports (`import type … from '@/types/score'`) are always fine.
 - Vite `base` is `/Music-Score-Converter/` in production builds (GitHub Pages subpath) and `/` in dev.
 
