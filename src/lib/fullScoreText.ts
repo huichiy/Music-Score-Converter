@@ -2,7 +2,7 @@
 // Pure: no store, no DOM. Reuses `serializeToText`, `parseFromText`, `scoreOrder`, `keepEdit`,
 // `parseHeaderLine`, `readKey`, `noteBeats`, `barBeatsOf`, `blockLengthOf`, `isWholeRestMeasure`.
 
-import { keepEdit, scoreOrder } from './fullScore'
+import { keepEdit, levelBars, scoreOrder } from './fullScore'
 import type { FullPart, FullScore } from './fullScore'
 import type { ParsedPart } from './scoreFile'
 import { computeOrigIdxMap, parseFromText, serializeToText } from './editor'
@@ -101,7 +101,7 @@ function shiftMeasureKeys(measures: Measure[], semis: number): Measure[] {
 }
 
 function sanitizeSectionName(raw: string, place: number): string {
-  const s = raw.replace(/\s+/g, ' ').trim().replace(/\[/g, '（').replace(/\]/g, '）')
+  const s = raw.replace(/\s+/g, ' ').trim().replace(/[[【［]/g, '（').replace(/[\]】］]/g, '）')
   if (!s) return `声部 ${place}`
   if (/^\d+$/.test(s)) return `声部 ${s}`
   return s
@@ -195,7 +195,7 @@ const SECTION_KEY_LINE_RE = new RegExp(`^\\s*(?:${KEY_CHANGE_SRC})\\s*$`)
 function matchSectionLine(line: string): string | null {
   const m = SECTION_LINE_RE.exec(line)
   if (!m) return null
-  const inner = m[1].trim()
+  const inner = m[1].replace(/\s+/g, ' ').trim()
   if (!inner || /^\d+$/.test(inner)) return null
   return inner
 }
@@ -515,11 +515,12 @@ export function parseFullScore(
 
 /**
  * Prepare ticked parts for display in the text editor, transposed to `transposeKey` when chosen,
- * in concert keys so `serializeFullScore` and the live preview match what is on screen.
+ * in concert keys so `serializeFullScore` and the live preview match what is on screen. A part with fewer
+ * bars than the others (common in MIDI) gets its rests written, as on screen: else the text would be refused as it opens.
  */
 export function prepareFullScoreParts(baseParts: FullPart[], transposeKey: string): FullPart[] {
   if (baseParts.length === 0) return []
-  const ordered = orderParts(baseParts)
+  const ordered = levelBars(orderParts(baseParts))
   const baseConcertKeys = ordered.map((p) => movedKey(p.part.keyStr, p.part.transposeSemis ?? 0))
   const baseHeaderKey = majorityKey(baseConcertKeys)
 
@@ -556,7 +557,8 @@ export function prepareFullScoreParts(baseParts: FullPart[], transposeKey: strin
  * - Edited parts go through `keepEdit` so edits land in each part's own key while keeping
  *   the active transposition (and keeping `transposeSemis`)
  * - If the user manually changed `Key:` or a part's `1=X`, that key is kept as written and
- *   the active transposition is cleared
+ *   the active transposition is cleared; every part is then saved as it is shown, or the
+ *   parts left alone would jump back to the key they had before the transposition
  */
 export function applyFullScoreTextEdit(
   newText: string,
@@ -595,24 +597,28 @@ export function applyFullScoreTextEdit(
   const timeChanged = parsedNew.timeStr !== initDoc.timeStr
 
   const changedEdits: Record<number, ParsedPart> = {}
-  let manualKeyChange = false
+  const shownKeyOf = (i: number) => movedKey(orderedShown[i].part.keyStr, orderedShown[i].part.transposeSemis ?? 0)
+  const initialSection = (i: number) => {
+    const raw = initSectionByName.get(expected[i].name)
+    return raw ? extractSectionBody(initialText, initDoc.lines, raw, initDoc.keyStr) : null
+  }
+  // Compared by tonic: a part in F# under a header that spells it Gb has not been changed
+  const keyChangedIn = (i: number) => !sameKey(parsedNew.sections[i].sectionKey, shownKeyOf(i))
+  const isTransposed = orderedBase.some((p, i) => shownKeyOf(i) !== movedKey(p.part.keyStr, p.part.transposeSemis ?? 0))
+  const manualKeyChange = isTransposed && orderedBase.some((_, i) => keyChangedIn(i))
 
   for (let i = 0; i < orderedBase.length; i++) {
     const orig = orderedBase[i]
-    const shown = orderedShown[i]
-    const secName = expected[i].name
     const secNew = parsedNew.sections[i]
     const newConcertPart = parsedNew.parts[i].part
     const semis = orig.part.transposeSemis ?? 0
     const baseConcertKey = movedKey(orig.part.keyStr, semis)
-    const shownConcertKey = movedKey(shown.part.keyStr, shown.part.transposeSemis ?? 0)
-
-    const initRaw = initSectionByName.get(secName)
-    const initSec = initRaw ? extractSectionBody(initialText, initDoc.lines, initRaw, initDoc.keyStr) : null
+    const shownConcertKey = shownKeyOf(i)
+    const initSec = initialSection(i)
 
     const bodyChanged = !initSec || secNew.bodyText.trim() !== initSec.bodyText.trim()
-    const keyChanged = !initSec || secNew.sectionKey !== initSec.sectionKey
-    const musicChanged = bodyChanged || keyChanged || timeChanged
+    const keyChanged = keyChangedIn(i)
+    const musicChanged = bodyChanged || keyChanged || timeChanged || manualKeyChange
 
     if (!musicChanged) {
       if (titleChanged || tempoChanged) {
@@ -627,15 +633,14 @@ export function applyFullScoreTextEdit(
 
     const savedInShownKey: ParsedPart = {
       measures: secNew.measures as MeasureArray[],
-      keyStr: secNew.sectionKey,
+      keyStr: keyChanged ? secNew.sectionKey : shownConcertKey,
       timeStr: parsedNew.timeStr,
       titleStr: parsedNew.title || orig.part.titleStr,
       tempoStr: parsedNew.tempo,
     }
-    const kept = keepEdit(savedInShownKey, baseConcertKey, shownConcertKey)
-    if (shownConcertKey !== baseConcertKey && !kept.transposed) {
-      manualKeyChange = true
-    }
+    const kept = manualKeyChange
+      ? { part: savedInShownKey }
+      : keepEdit(savedInShownKey, baseConcertKey, shownConcertKey)
 
     let writtenKey = kept.part.keyStr
     let writtenMeasures = kept.part.measures

@@ -4,11 +4,7 @@
 
 import { FAMILY_LABEL, familyOf, scoreOrder, buildFullScore, transposeFullScore, collectParts, keepEdit } from '../src/lib/fullScore'
 import type { Family, FullPart, FullRow, FullScore } from '../src/lib/fullScore'
-import {
-  sectionNames, serializeFullScore, parseFullScore,
-  prepareFullScoreParts, applyFullScoreTextEdit,
-  parseFullScoreDetailed, buildFullScoreCursorMap,
-} from '../src/lib/fullScoreText'
+import { applyFullScoreTextEdit, buildFullScoreCursorMap, parseFullScore, parseFullScoreDetailed, prepareFullScoreParts, sectionNames, serializeFullScore } from '../src/lib/fullScoreText'
 import type { TextSection } from '../src/lib/fullScoreText'
 import { useScoreStore } from '../src/store/scoreStore'
 import type { PartSource } from '../src/lib/scoreFile'
@@ -1029,6 +1025,32 @@ describe('fullScoreSvg: speed (30 parts × 200 bars under 2 s)', () => {
 })
 
 // ── Task 4: collectParts & store actions ─────────────────────
+
+describe('full-score text: parts of unequal length, odd names, a key typed while transposed', () => {
+  const named = (index: number, name: string, p: ParsedPart): FullPart => ({ index, name, part: p })
+  const flute = part([full(), full(), full(), full()], { keyStr: 'D' })
+  const short = part([full(), full()], { keyStr: 'D' })
+  const parts = [named(0, '笛子', flute), named(1, '二胡', short)]
+  const shown = prepareFullScoreParts(parts, '')
+  const text = serializeFullScore(shown)
+  assertEq('a part that ends early opens with its rests written', parseFullScoreDetailed(text, shown).sections.map((s) => s.measures.reduce((n, m) => n + (Array.isArray(m) ? 1 : m._multiRest), 0)), [4, 4])
+  assertEq('and saving that text changes nothing', Object.keys(applyFullScoreTextEdit(text, text, parts, shown, '').changedEdits), [])
+
+  const odd = [named(0, '【高胡】', flute), named(1, '中胡［2］', flute)]
+  assertEq('full-width brackets in a name', sectionNames(odd).map((s) => s.name), ['（高胡）', '中胡（2）'])
+  assertEq('its own section lines are recognised', parseFullScoreDetailed(serializeFullScore(odd), odd).parts.length, 2)
+
+  const inG = prepareFullScoreParts(parts, 'G')
+  const textG = serializeFullScore(inG)
+  const typed = textG.replace('[二胡]\n', '[二胡]\n1=A\n')
+  const saved = applyFullScoreTextEdit(typed, textG, parts, inG, 'G')
+  assertEq('a key typed for one part: the others keep the key on screen', [saved.transposeKey, saved.changedEdits[0]?.keyStr, saved.changedEdits[1]?.keyStr], ['', 'G', 'A'])
+  const mixed = [named(0, '笛子', part([full(), full()], { keyStr: 'Gb' })), named(1, '二胡', part([full(), full()], { keyStr: 'F#' }))]
+  const inB = prepareFullScoreParts(mixed, 'B')
+  const textB = serializeFullScore(inB)
+  const e = applyFullScoreTextEdit(textB.replace(/1(?!=)/, '7'), textB, mixed, inB, 'B')
+  assertEq('one key in two spellings is not a change of key', [e.transposeKey, Object.keys(e.changedEdits).length], ['B', 1])
+})
 
 describe('keepEdit: an edit made while transposed', () => {
   const own = part(quarters(1, 4, 5, 7).map((_, i) => full(i === 2 ? { _key: 'A' } : {})), { keyStr: 'D', transposeSemis: -2 })

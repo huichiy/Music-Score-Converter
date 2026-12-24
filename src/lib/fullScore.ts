@@ -271,21 +271,36 @@ export function keepEdit(shown: ParsedPart, fileKey: string, shownKey: string): 
   return { part: { ...shown, measures, keyStr: fileKey }, transposed: true }
 }
 
+/**
+ * Every part with the same number of bars: a shorter one is filled with rests at its end. The reader drops
+ * a pickup bar with nothing at all in it: that is put back first, or the part would run a bar early.
+ */
+export function levelBars(parts: FullPart[]): FullPart[] {
+  const rows = parts.map((p) => barsOf(p.part.measures))
+  const count = rows.reduce((most, b) => Math.max(most, b.length), 0)
+  const pickup = rows.some((b) => b.length === count && b[0]?._pickup)
+  return parts.map((p, i) => {
+    const before = pickup && rows[i].length === count - 1 && !rows[i][0]?._pickup
+    const after = count - rows[i].length - (before ? 1 : 0)
+    if (!before && after === 0) return p
+    const measures: Measure[] = [...p.part.measures]
+    if (before) measures.unshift([wholeRest()] as MeasureArray)
+    if (after === 1) measures.push([wholeRest()] as MeasureArray)
+    // A block is read as at most MAX_BLOCK_BARS bars
+    else for (let left = after; left > 0; left -= MAX_BLOCK_BARS) measures.push({ _multiRest: Math.min(left, MAX_BLOCK_BARS) } as Measure)
+    return { ...p, part: { ...p.part, measures: measures as ParsedPart['measures'] } }
+  })
+}
+
 /** `parts` are the ticked ones, any order. Throws a ScoreFileError when empty. */
 export function buildFullScore(parts: FullPart[]): FullScore {
   if (parts.length === 0) throw new ScoreFileError('至少要选一个声部')
   const inFile = [...parts].sort((a, b) => a.index - b.index)
-  const ordered = scoreOrder(inFile.map((p) => p.name)).map((i) => inFile[i])
+  const ordered = levelBars(scoreOrder(inFile.map((p) => p.name)).map((i) => inFile[i]))
 
-  // Every row as plain bars, padded to the longest
+  // Every row as plain bars, all equally many
   const bars = ordered.map((p) => barsOf(p.part.measures))
   const count = bars.reduce((most, b) => Math.max(most, b.length), 0)
-  // The reader drops a pickup bar with nothing at all in it: put back, or that part would run a bar early
-  const pickup = bars.some((b) => b.length === count && b[0]?._pickup)
-  for (const row of bars) {
-    if (pickup && row.length === count - 1 && !row[0]?._pickup) row.unshift([wholeRest()] as MeasureArray)
-    while (row.length < count) row.push([wholeRest()] as MeasureArray)
-  }
   for (let i = 0; i < count; i++) mergeMarks(bars, i)
 
   // Concert keys, and the header key: the one most rows share, the topmost row's on a tie
