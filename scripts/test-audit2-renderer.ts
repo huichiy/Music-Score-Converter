@@ -844,7 +844,7 @@ describe('a crowded sign bar moves its line down by what it lacks', () => {
   assertEq('…9 down, the volta line stays', [baselines(c), voltas(c)[0].y], [[100, 189], 136])
 
   const joined = render([slurred({ _volta: 1, _directions: ['Segno'] }), bar({ _volta: 1 })])
-  assertEq('a volta that runs on stays one line on a moved line', distinct(voltas(joined).map(v => v.y)), [56])
+  assertEq('a volta that runs on stays one line on a moved line', distinct(voltas(joined).map(v => v.y)), [60]) // 4 down, under the header
 
   const tall = render([bar(), measure([note({ degree: 5, octave: 3, articulation: 'accent' }), note()], { _directions: ['Segno'] })], '4/4', 0, 340)
   assertEq('a sign over a very high accented note: clear, 11 down', [touching(tall), baselines(tall)], [[], [111]])
@@ -1007,9 +1007,9 @@ describe('a fermata on a line\'s first note clears the measure number', () => {
     assertEq(`octave ${octave}: below the number, which stays`, [gap(a) >= 1, lineNumbers(a)[0].y], [true, 70])
     assertEq(`…the line moves down ${6 * octave - 4}`, baselines(a), [100 + 6 * octave - 4])
   }
-  assertEq('four dots up it rides clear above the number: nothing moves', baselines(render([held(4), bar()])), [100])
+  assertEq('four dots up it rides clear above the number; the header above asks for 5', [baselines(render([held(4), bar()])), lineNumbers(render([held(4), bar()]))[0].y], [[105], 70])
   const tieUp = render([measure([note({ octave: 4 })]), measure([note({ octave: 4, type: 'eighth', tie: true }), note()], { _volta: 1 })])
-  assertEq('…and so does a tie arc lifted clear above a volta label: only the four dots under it ask for 8', baselines(tieUp), [108])
+  assertEq('…and so does a tie arc lifted clear above a volta label: only the four dots under it ask for 8, and the header over the volta for 4', baselines(tieUp), [112])
   assertEq('no octave dot: there is room', baselines(render([held(0)])), [100])
   assertEq('on the second note: nothing moves', baselines(render([measure([note(), note({ octave: 2, articulation: 'fermata' })])])), [100])
   assertEq('on a later bar: nothing moves', baselines(render([bar(), held(2)])), [100])
@@ -1047,8 +1047,8 @@ describe('every mark on a line\'s first note clears the measure number and a vol
     volta({ octave: 2, articulation: 'fermata' }), volta({ octave: 1, articulation: 'accent' }),
     volta({ octave: 2, articulation: 'staccato' }), volta({ octave: 3 }),
   ].map(svg => [baselines(svg)[0] - 100, voltas(svg)[0].y, lineNumbers(svg)[0].y]), [[6, 56, 70], [3, 56, 70], [6, 56, 70], [2, 56, 70]])
-  assertEq('a volta that only runs on prints no label: nothing moves',
-    baselines(render([bar({ _volta: 1 }), started({ octave: 2, articulation: 'fermata' }, { _volta: 1 })])), [100])
+  assertEq('a volta that only runs on prints no label: only the header gap of the line',
+    baselines(render([bar({ _volta: 1 }), started({ octave: 2, articulation: 'fermata' }, { _volta: 1 })])), [104])
   assertEq('a rest or a tie draws no mark: nothing moves', [
     moved({ rest: true, degree: 0, octave: 2, articulation: 'fermata' }, 11), moved({ tie: true, octave: 3, articulation: 'accent' }, 11)], [0, 0])
 })
@@ -1100,6 +1100,29 @@ describe('The dots of a repeat end are never over the last note', () => {
   const width = (o: Partial<NoteObject>, meta: Meta) => lastBarline(render([measure([note(o)], meta), wholeRest()], '4/4', 0, 800))
   assertEq('a quarter and an eighth have the room already: nothing moves', [{}, { type: 'eighth' as const }].map(o =>
     width(o, { _repeatEnd: true }) - width(o, {})), [0, 0])
+})
+
+describe('The header stays clear of everything on the first line', () => {
+  const at = (ms: Measure[], tempo = '') => {
+    const svg = render(ms, '4/4', 0, 800, tempo)
+    return [mainNotes(svg)[0].y, voltas(svg)[0]?.y ?? null]
+  }
+  assertEq('a volta under the header: the line, its volta included, moves down 4',
+    [at([bar({ _volta: 1 }), bar()]), at([bar({ _volta: 1 }), bar()], '120')], [[104, 60], [124, 80]])
+  assertEq('a volta right of the header text, or on a later line: nothing moves',
+    [at([bar(), bar({ _volta: 1 })]), at([bar(), bar({ _volta: 1, _lineBreak: true })])], [[100, 56], [100, 136]])
+  const first = (o: Partial<NoteObject>, meta: Meta = {}) => at([measure([note(o), note(), note(), note()], meta), bar()])[0]
+  assertEq('up to four dots fit', first({ octave: 4 }), 100)
+  assertEq('a fifth dot reaches past 43: down by what is missing', first({ octave: 5 }), 101)
+  assertEq('a fermata over four dots', first({ octave: 4, articulation: 'fermata' }), 105)
+  assertEq('a grace note seven dots up, on the third note', at([
+    measure([note(), note(), note({ graceNote: { degree: 1, octave: 7, accidental: '' } }), note()]), bar()])[0], 104)
+  assertEq('a short tie arc lifted over four dots', at([
+    measure([note({ type: 'eighth', octave: 4 }), note({ type: 'eighth', octave: 4, tie: true }), note(), note(), note()]), bar()])[0], 104)
+  assertEq('a tall stack on the second line: nothing moves',
+    mainNotes(render([bar(), bar({ _lineBreak: true }), measure([note({ octave: 5 }), note(), note(), note()])], '4/4', 0, 800))[0].y, 100)
+  const both = render([measure([note({ octave: 5, articulation: 'fermata' }), note(), note(), note()], { _volta: 1 }), bar()])
+  assertEq('a tall stack under a volta: the header gap and what the label needs', voltas(both)[0].y, 60)
 })
 
 // ============================================================================

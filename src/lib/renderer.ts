@@ -52,6 +52,8 @@ const SIGN_REST = 20
 const SIGN_TOP = 52
 const SIGN_TOP_HAIRPIN = 50
 const SIGN_TOP_LOW = 43
+// A volta line (baseline - 44) under the header's text on the first line moves that whole line down this much
+const VOLTA_UNDER_HEADER = 4
 // The word labels (11px italic): their height, their resting baseline, and on a bar with several
 // directions the width reckoned per letter, the gap between two and the step from one line to the next
 const WORDS_HEIGHT = 9
@@ -967,15 +969,18 @@ export function renderJianpuSVG(
   const first = draw([])
   // A mark under the number needs its room on top of a sign's, which the number moves down with; a
   // mark or an arc under a volta label only needs the line to be that far down
-  const headroom = first.lacking.map(l => ({ down: Math.max(l.sign + l.number, l.volta), number: l.sign }))
-  return headroom.some(h => h && h.down > 0) ? draw(headroom).svg : first.svg
+  // What reaches into the header needs less on a line that already moves down for its volta
+  const headroom = first.lacking.map(l => ({ down: Math.max(l.sign + l.number, l.volta, l.top - l.header), number: l.sign, header: l.header }))
+  return headroom.some(h => h && (h.down > 0 || h.header > 0)) ? draw(headroom).svg : first.svg
 }
 
-// How far a line's baseline moves down, and how much of that its measure number moves with it
-interface Headroom { down: number; number: number }
+// How far a line's baseline moves down, and how much of that its measure number moves with it.
+// `header`: how much further the whole line moves, its volta line included (the first line)
+interface Headroom { down: number; number: number; header: number }
 
-// What a line lacks: for the top of a sign or of words, for marks under its measure number, for marks, arcs and words under a volta label
-interface Lacking { sign: number; number: number; volta: number }
+// What a line lacks: for the top of a sign or of words, for marks under its measure number, for marks, arcs and words under a volta label.
+// On the first line also `top`, for marks and arcs that reach into the header, and `header`, for a volta line under it
+interface Lacking { sign: number; number: number; volta: number; top: number; header: number }
 
 // `headroom[line]` moves that line down (volta lines stay, so they end up that much higher above
 // the notes). `lacking[line]` is what the line needs
@@ -1008,16 +1013,22 @@ function drawScore(
   let line = 0
   const lacking: Lacking[] = []
   const lack = (kind: keyof Lacking, by: number) => {
-    const l = (lacking[line] ??= { sign: 0, number: 0, volta: 0 })
+    const l = (lacking[line] ??= { sign: 0, number: 0, volta: 0, top: 0, header: 0 })
     l[kind] = Math.max(l[kind], by)
   }
   // Where the volta labels printed on the current line lie across
   let voltaLabels: { x1: number; x2: number }[] = []
+  // Signs, words and ornaments are kept under the header by their ceiling; this does the same for the
+  // rest of what starts at `x1`, under the header's text on the first line
+  const clearOfHeader = (x1: number, rise: number) => {
+    if (line === 0 && x1 < headerRight) lack('top', Math.ceil(rise - SIGN_TOP_LOW))
+  }
   const clearOfLabels = (arc: DrawnArc) => {
+    if (arc.x1 < headerRight) clearOfHeader(arc.x1, heightsOver(arc, arc.x1, headerRight).high)
     for (const label of voltaLabels) lack('volta', arcOverLabel(arc, label))
     return arc
   }
-  let currentY = paddingTop + 20 + (headroom[0]?.down ?? 0)
+  let currentY = paddingTop + 20 + (headroom[0]?.down ?? 0) + (headroom[0]?.header ?? 0)
   const svgElements: string[] = []
   let maxTotalWidth = startX
   let maxBottomY = 0
@@ -1231,6 +1242,7 @@ function drawScore(
       const x1 = measureStartX + labelShift + 4
       voltaLabels.push({ x1, x2: x1 + 6 * String(measureArr._volta).length + 3 })
     }
+    if (line === 0 && measureArr._volta !== undefined && measureStartX < headerRight) lack('header', VOLTA_UNDER_HEADER)
     const clearLabels = (arc: OpenArc) => {
       if (arc === tie && tie.lift === 0 && tie.over + ARC_OVER <= TIE_BASE) return
       arc.x = Math.max(arc.x, labelEnd)
@@ -1400,8 +1412,9 @@ function drawScore(
         underTie && top + ARC_OVER > TIE_BASE + tie.lift ? top + ARC_OVER + TIE_REACH - TIE_BASE : 0,
         note.tuplet && top + TUPLET_OVER > TUPLET_BASE ? top + TUPLET_OVER + TUPLET_DIGIT_REACH - TUPLET_BASE : 0)
       if (reach > 0) lack('sign', Math.ceil(reach - ceilingAt(x)))
-      if (numberDigits > 0 || voltaHead) {
+      if (numberDigits > 0 || voltaHead || line === 0) {
         const marks = marksOfNote(note, x, numXOffset, isRedrawn, orns)
+        for (const m of marks) clearOfHeader(m.x1, m.top)
         if (reach > top) marks.push({ x1: x + numXOffset, x2: x + numXOffset + 11, foot: top, top: reach })
         // Every digit but a 1 reaches a little past its 6px
         const numberEnd = startX + 6 * numberDigits + (actualMeasureNum % 10 === 1 ? 0 : 0.5)
@@ -1417,7 +1430,9 @@ function drawScore(
           // At a line start the bracket begins right of the measure number (its left hook ran through
           // it); elsewhere labelShift is 0 and startX is left of every group
           const x1 = Math.max(tupletStartX + 2, startX + labelShift)
-          above.push(...renderTupletBracket(svgElements, x1, x + noteWidth - 2, currentY, tupletDigit, svgColor, tupletOver))
+          const bracket = renderTupletBracket(svgElements, x1, x + noteWidth - 2, currentY, tupletDigit, svgColor, tupletOver)
+          for (const b of bracket) clearOfHeader(b.x1, b.rise)
+          above.push(...bracket)
           tupletStartX = null
         }
       }
