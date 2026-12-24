@@ -1,12 +1,14 @@
 import type { ChordNote, Measure, MeasureArray, NoteObject, Ornament } from '@/types/score'
 import { isUnpitched } from '../types/score'
+import type { FullRow } from './fullScore'
+import type { ScoreGrid } from './scoreGrid'
 import { parseMeter } from './meter'
 import { scoreArcs } from './slurs'
 import { noteBeats, tupletFactor } from './duration'
 import { classifyDirection } from './directions'
 import { allowedOrnaments } from './ornaments'
 
-const RENDER_CONFIG = {
+export const RENDER_CONFIG = {
   noteWidths: {
     whole: 160, half: 80, quarter: 40,
     eighth: 30, '16th': 16, '32nd': 14,
@@ -23,7 +25,11 @@ const RENDER_CONFIG = {
 }
 
 // Width of one digit at font-size 18 (Inter digits are ~0.6em): where a duration dot goes, how long a rest's underline is
-const DIGIT_WIDTH = 18 * 0.6
+export const DIGIT_WIDTH = 18 * 0.6
+// "1=D" label for a mid-piece key change, drawn before the measure like the time sig
+export const KEY_SIG_WIDTH = 32
+// Room for a mid-piece time signature label: "3/4" takes 24px, "12/8" ran into the first note
+export const timeSigWidthOf = (ts: string | undefined) => ts ? 24 + Math.max(0, ts.length - 3) * 8 : 0
 // Room a grace note takes in front of its main note (+ extra when it carries an accidental)
 const GRACE_ROOM = 14
 const GRACE_ACCIDENTAL_ROOM = 4
@@ -116,7 +122,7 @@ const STACK_GAP = 1.5
 // Before marks start this far into the slot: at a bar's start they would stand on the barline
 const BEFORE_GAP = 2.5
 // Between the two thin lines of a double barline
-const DOUBLE_BAR_GAP = 4
+export const DOUBLE_BAR_GAP = 4
 // A repeat end's dots and lines stand inside its bar's last slot: after marks keep left of them
 const REPEAT_END_KEEP = 10
 // A slur, tie arc or tuplet bracket over a note with ornaments goes this far above the highest one
@@ -285,7 +291,7 @@ function renderBeamingUnderlines(
 // Beats a note lasts beyond its own digit, drawn as dashes (0s for a rest). A dotted whole is
 // 6 beats: the digit plus 5, not plus 3. The dash drawing and the "no duration dot" test both
 // read this, so they cannot disagree.
-function extraBeatsOf(note: NoteObject): number {
+export function extraBeatsOf(note: NoteObject): number {
   if (note.type === 'whole') return note.dot ? 5 : 3
   if (note.type === 'half') return note.dot ? 2 : 1
   return 0
@@ -294,13 +300,15 @@ function extraBeatsOf(note: NoteObject): number {
 function renderExtensionDashes(
   els: string[], note: NoteObject, currentX: number,
   numXOffset: number, noteWidth: number, currentY: number, color: string,
+  dashXs?: number[],
 ): number {
   const extraBeats = extraBeatsOf(note)
   if (extraBeats > 0) {
     const dashStep = (noteWidth - numXOffset) / (extraBeats + 1)
     for (let b = 1; b <= extraBeats; b++) {
       const extChar = note.rest ? '0' : '-'
-      els.push(`<text x="${currentX + numXOffset + b * dashStep}" y="${currentY}" font-family="${FONT_FAMILY}" font-size="18" fill="${color}">${extChar}</text>`)
+      const dx = dashXs ? dashXs[b - 1] : currentX + numXOffset + b * dashStep
+      els.push(`<text x="${dx}" y="${currentY}" font-family="${FONT_FAMILY}" font-size="18" fill="${color}">${extChar}</text>`)
     }
   }
   return extraBeats
@@ -416,7 +424,7 @@ function hasStackAccidental(note: NoteObject): boolean {
 }
 
 // Where the digit sits from the note's left edge: right of its grace room and accidental column
-const digitOffsetOf = (note: NoteObject) => graceRoomOf(note) + (hasStackAccidental(note) ? 10 : 2)
+export const digitOffsetOf = (note: NoteObject) => graceRoomOf(note) + (hasStackAccidental(note) ? 10 : 2)
 
 // The first digit a note draws, its grace note's included
 const firstDigitOf = (note: NoteObject) => drawsGrace(note) ? graceDigitOffset(note.graceNote!) : digitOffsetOf(note)
@@ -448,7 +456,7 @@ function chordRowsOf(note: NoteObject, redrawn = false): { rows: ChordRow[]; hei
 
 function renderNote(
   els: string[], note: NoteObject, currentX: number, currentY: number,
-  color: string, mIdx: number, nIdx: number, redrawn = false,
+  color: string, mIdx: number, nIdx: number, redrawn = false, partIndex?: number,
 ): number {
   const graceRoom = graceRoomOf(note)
   const colX = currentX + graceRoom
@@ -463,7 +471,8 @@ function renderNote(
   if (drawsGrace(note)) {
     renderGraceNote(els, currentX, currentY, note.graceNote!, color)
   }
-  const dataAttrs = ` data-m="${mIdx}" data-n="${nIdx}" class="jn-note"`
+  const partAttr = partIndex !== undefined ? ` data-p="${partIndex}"` : ''
+  const dataAttrs = `${partAttr} data-m="${mIdx}" data-n="${nIdx}" class="jn-note"`
   els.push(`<text x="${currentX + numXOffset}" y="${currentY}" font-family="${FONT_FAMILY}" font-size="18" fill="${color}"${dataAttrs}>${displayStr}</text>`)
   // Articulation above the note
   if (note.articulation && !note.rest && !note.tie) {
@@ -498,7 +507,7 @@ function chordExtent(note: NoteObject, redrawn = false): number {
   return chordRowsOf(note, redrawn).height
 }
 
-function noteWidthOf(note: NoteObject): number {
+export function noteWidthOf(note: NoteObject): number {
   const { noteWidths } = RENDER_CONFIG
   return (noteWidths[note.type] || 40) * (note.dot ? 1.5 : 1) * tupletFactor(note.tuplet)
     + (hasStackAccidental(note) ? ACCIDENTAL_ROOM : 0) + graceRoomOf(note)
@@ -509,7 +518,7 @@ const isAfter = (id: Ornament) => ORNAMENT_INK[id].side === 'after'
 // The ornaments drawn at each note. They are stored on the struck note, but 赠音 and 换气 come at the
 // end of its sound: on a held note they stand at the last tie that continues it, in whatever bar.
 // A rest or a [N] block ends the hold
-function ornamentsByNote(measures: Measure[]): Map<NoteObject, Ornament[]> {
+export function ornamentsByNote(measures: Measure[]): Map<NoteObject, Ornament[]> {
   const at = new Map<NoteObject, Ornament[]>()
   let ending: Ornament[] = []
   let last: NoteObject | null = null
@@ -543,7 +552,7 @@ const sideWidth = (ids: Ornament[]) => ids.reduce((sum, id) => sum + ORNAMENT_IN
 // The width a note's slot takes beyond the note: `lead` in front of it, `tail` behind it. Before
 // marks always need their own; after marks and a repeat end's dots (`keep`, what the sign takes of
 // the slot) only what the note has not got free behind its last digit, dash or dot
-interface Room { lead: number; tail: number }
+export interface Room { lead: number; tail: number }
 
 function roomOf(note: NoteObject, ids: Ornament[], keep: number): Room {
   const after = ids.filter(isAfter)
@@ -569,8 +578,14 @@ function restRowEnd(meter: { beats: number; beatType: number }, width: number): 
 }
 
 // The rooms of a bar's notes, in note order. A whole-rest bar is its row of 0s: one entry
-function roomsOf(measure: MeasureArray, meter: { beats: number; beatType: number }, ornaments: Map<NoteObject, Ornament[]>): Room[] {
-  const keepAt = (j: number) => measure._repeatEnd && j === measure.length - 1 ? REPEAT_END_KEEP : 0
+export function roomsOf(
+  measure: MeasureArray,
+  meter: { beats: number; beatType: number },
+  ornaments: Map<NoteObject, Ornament[]>,
+  repeatEnd?: boolean,
+): Room[] {
+  const hasRepeatEnd = repeatEnd ?? !!measure._repeatEnd
+  const keepAt = (j: number) => hasRepeatEnd && j === measure.length - 1 ? REPEAT_END_KEEP : 0
   if (!isWholeRestMeasure(measure)) return measure.map((note, j) => roomOf(note, ornaments.get(note) ?? [], keepAt(j)))
   const after = ornaments.get(measure[0]) ?? []
   if (after.length === 0) return [{ lead: 0, tail: 0 }]
@@ -677,7 +692,7 @@ function renderOrnaments(els: string[], marks: Placed[], y: number, color: strin
 // What a whole-measure rest looks like in a meter: how many symbols, whether each carries a
 // duration dot, how many beam underlines. 6/8 is two dotted rests, 2/2 four zeros (half-note
 // beats), 5/8 five eighth rests (one underline each), 3/16 three 16th rests (two each).
-function wholeRestSymbols(beats: number, beatType: number): { count: number; dotted: boolean; beamLines: number } {
+export function wholeRestSymbols(beats: number, beatType: number): { count: number; dotted: boolean; beamLines: number } {
   switch (beatType) {
     case 1: return { count: beats * 4, dotted: false, beamLines: 0 }
     case 2: return { count: beats * 2, dotted: false, beamLines: 0 }
@@ -693,9 +708,9 @@ function wholeRestSymbols(beats: number, beatType: number): { count: number; dot
 // A layout item's width before stretching: `flex` stretches when a line is
 // justified (notes, multi-rest block), `fixed` doesn't (time-sig label, repeat sign).
 // `atEnd`: more fixed width when the item is the last of its line
-interface ItemWidth { flex: number; fixed: number; atEnd?: number }
+export interface ItemWidth { flex: number; fixed: number; atEnd?: number }
 
-interface LinePlan { lineStart: boolean[]; scale: number[] }
+export interface LinePlan { lineStart: boolean[]; scale: number[] }
 
 // How many items go on each line: `perLine`, or fewer when the next one would overflow the width
 // (narrow screens stay readable instead of shrinking the whole score)
@@ -753,7 +768,7 @@ function balancedLines(widths: ItemWidth[], available: number, perLine: number):
 // line takes the stretch of the nearest full line above it, or of the first one below when there is
 // none, rather than spreading a few measures out. `perLine` = Infinity is the automatic setting,
 // which stretches nothing
-function planLines(widths: ItemWidth[], breaks: boolean[], available: number, perLine: number): LinePlan {
+export function planLines(widths: ItemWidth[], breaks: boolean[], available: number, perLine: number): LinePlan {
   const split = breaks.includes(true) ? balancedLines : filledLines
   const lines: { from: number; to: number; full: boolean; fill: number }[] = []
   for (let from = 0, end = 1; end <= widths.length; end++) {
@@ -995,6 +1010,24 @@ export function renderJianpuSVG(
   return headroom.some(h => h && (h.down > 0 || h.header > 0)) ? draw(headroom).svg : first.svg
 }
 
+export interface RowLine { svg: string; up: number; down: number }   // y relative to the baseline: ink reaches from -up to +down
+
+export function renderRowOnGrid(
+  row: FullRow,
+  timeStr: string,
+  grid: ScoreGrid,
+  opts: { top: boolean; partIndex: number; isDark?: boolean },
+): RowLine[] {
+  if (grid.lines === 0 || row.measures.length === 0) return []
+  const draw = (headroom: Headroom[]) => drawScore(
+    headroom, row.measures, row.keyStr, timeStr, '', 0, '', opts.isDark, 0,
+    { grid, top: opts.top, partIndex: opts.partIndex },
+  )
+  const first = draw([])
+  const headroom = first.lacking.map(l => ({ down: Math.max(l.sign + l.number, l.volta, l.top - l.header), number: l.sign, header: l.header }))
+  return (headroom.some(h => h && (h.down > 0 || h.header > 0)) ? draw(headroom) : first).rowLines
+}
+
 // How far a line's baseline moves down, and how much of that its measure number moves with it.
 // `header`: how much further the whole line moves, its volta line included (the first line)
 interface Headroom { down: number; number: number; header: number }
@@ -1002,6 +1035,8 @@ interface Headroom { down: number; number: number; header: number }
 // What a line lacks: for the top of a sign or of words, for marks under its measure number, for marks, arcs and words under a volta label.
 // On the first line also `top`, for marks and arcs that reach into the header, and `header`, for a volta line under it
 interface Lacking { sign: number; number: number; volta: number; top: number; header: number }
+
+interface GridDrawOpts { grid: ScoreGrid; top: boolean; partIndex: number }
 
 // `headroom[line]` moves that line down (volta lines stay, so they end up that much higher above
 // the notes). `lacking[line]` is what the line needs
@@ -1015,18 +1050,17 @@ function drawScore(
   tempoStr: string,
   isDark: boolean | undefined,
   measuresPerLine: number,
-): { svg: string; lacking: Lacking[] } {
-  const dark = isDark ?? document.documentElement.getAttribute('data-theme') === 'dark'
+  gridOpts?: GridDrawOpts,
+): { svg: string; lacking: Lacking[]; rowLines: RowLine[] } {
+  const dark = isDark ?? (typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'dark')
   const svgColor = dark ? '#FFFFFF' : '#0A0A0A'
-  const { noteWidths, lineHeight, startX } = RENDER_CONFIG
+  const { noteWidths, lineHeight } = RENDER_CONFIG
+  const startX = gridOpts ? gridOpts.grid.left : RENDER_CONFIG.startX
 
   // Mutable: a measure's _timeSig switches the meter from that measure on
   let meter = parseMeter(timeStr)
   let beamGroup = beamGroupLength(meter.beats, meter.beatType)
-  // Room for a mid-piece time signature label: "3/4" takes 24px, "12/8" ran into the first note
-  const timeSigWidthOf = (ts: string | undefined) => ts ? 24 + Math.max(0, ts.length - 3) * 8 : 0
-  // "1=D" label for a mid-piece key change, drawn before the measure like the time sig
-  const keySigWidth = 32
+  const keySigWidth = KEY_SIG_WIDTH
   const maxWidth = Math.max(RENDER_CONFIG.minWidth, containerWidth - RENDER_CONFIG.padding)
   const paddingTop = tempoStr ? RENDER_CONFIG.paddingTopWithTempo : RENDER_CONFIG.paddingTopDefault
 
@@ -1051,8 +1085,20 @@ function drawScore(
     for (const label of voltaLabels) lack('volta', arcOverLabel(arc, label))
     return arc
   }
-  let currentY = paddingTop + 20 + (headroom[0]?.down ?? 0) + (headroom[0]?.header ?? 0)
+  let currentY = gridOpts ? 0 : paddingTop + 20 + (headroom[0]?.down ?? 0) + (headroom[0]?.header ?? 0)
   const svgElements: string[] = []
+  const rowLines: RowLine[] = []
+  let lineUp = 15
+  let lineDown = 4
+  const reachUp = (u: number) => { if (u > lineUp) lineUp = u }
+  const reachDown = (d: number) => { if (d > lineDown) lineDown = d }
+  const flushRowLine = () => {
+    if (!gridOpts) return
+    rowLines[line] = { svg: svgElements.join('\n'), up: Math.ceil(lineUp), down: Math.ceil(lineDown) }
+    svgElements.length = 0
+    lineUp = 15
+    lineDown = 4
+  }
   let maxTotalWidth = startX
   let maxBottomY = 0
 
@@ -1093,6 +1139,7 @@ function drawScore(
     }
     svgElements[at] = out[out.length - 1]
     clearOfLabels(drawn)
+    if (gridOpts) reachUp(drawn.rise + ARC_HALF_STROKE)
     if (out.length > 1) {
       const over = lineBars.filter((bar, k) => bar.x1 < drawn.x2 && (lineBars[k + 1]?.x1 ?? Infinity) > drawn.x1)
       lack('sign', Math.ceil(drawn.rise + ARC_HALF_STROKE - Math.min(...over.map(bar => bar.ceiling))))
@@ -1121,23 +1168,43 @@ function drawScore(
   // Volta continuity: consecutive measures with the same _volta share one bracket
   let prevVoltaNum: number | null = null
 
-  renderHeader(svgElements, maxWidth, startX, svgColor, titleStr, keyStr, timeStr, tempoStr)
+  if (!gridOpts) renderHeader(svgElements, maxWidth, startX, svgColor, titleStr, keyStr, timeStr, tempoStr)
   // Roughly where the header's lowest text ends: a sign on the first line stays under it
-  const headerRight = startX + 7.5 * (tempoStr ? `Tempo: ${tempoStr}` : `Key: 1=${keyStr} Time: ${timeStr}`).length
-  renderBarline(svgElements, startX, currentY, svgColor, false)
+  const headerRight = gridOpts ? -Infinity : startX + 7.5 * (tempoStr ? `Tempo: ${tempoStr}` : `Key: 1=${keyStr} Time: ${timeStr}`).length
+  if (!gridOpts) renderBarline(svgElements, startX, currentY, svgColor, false)
 
   // `restIdx[i]` = index of measures[i] in the array the caller passed in (before
   // collapsing), so data-rest-m matches the text editor's restMeasureIdx
   const collapsed = collapseRestRunsIndexed(measures)
-  // A multi-rest block of no length is not a measure: dropped before line planning so it costs no
-  // slot, width or line break (and takes no part in the data-m count beyond its max(0, N))
+  // On a grid, whole-bar rests are drawn bar by bar (never collapsed), so compute the same
+  // origIdx per bar that computeOrigIdxMap gives (so playback's data-m matches)
+  const gridOrigIdx: number[] = []
   const kept: Measure[] = []
   const restIdx: number[] = []
-  collapsed.items.forEach((m, k) => {
-    if (!Array.isArray(m) && blockLengthOf(m) < 1) return
-    kept.push(m)
-    restIdx.push(collapsed.first[k])
-  })
+  if (gridOpts) {
+    let o = 0
+    for (const item of collapsed.items) {
+      if (!Array.isArray(item)) {
+        const n = blockLengthOf(item)
+        for (let k = 0; k < n; k++) gridOrigIdx.push(o)
+        o += n
+      } else if (isWholeRestMeasure(item)) {
+        gridOrigIdx.push(o)
+      } else {
+        gridOrigIdx.push(o)
+        o++
+      }
+    }
+    measures.forEach((m, k) => { kept.push(m); restIdx.push(k) })
+  } else {
+    // A multi-rest block of no length is not a measure: dropped before line planning so it costs no
+    // slot, width or line break (and takes no part in the data-m count beyond its max(0, N))
+    collapsed.items.forEach((m, k) => {
+      if (!Array.isArray(m) && blockLengthOf(m) < 1) return
+      kept.push(m)
+      restIdx.push(collapsed.first[k])
+    })
+  }
   measures = kept
 
   // The meter in force at each bar, for the room of a whole rest's breath
@@ -1171,7 +1238,7 @@ function drawScore(
   // 0 = auto: wrap whenever the next measure doesn't fit (ragged right edge). A score with line
   // breaks is planned in either setting
   const breaks = measures.map((m, i) => i > 0 && !!(m as MeasureArray)._lineBreak)
-  const plan = measuresPerLine > 0 || breaks.includes(true)
+  const plan = !gridOpts && (measuresPerLine > 0 || breaks.includes(true))
     ? planLines(measures.map(itemWidth), breaks, maxWidth - startX, measuresPerLine > 0 ? measuresPerLine : Infinity)
     : null
 
@@ -1203,22 +1270,28 @@ function drawScore(
   // the measure number (startX + 22 — from startX it ran straight through it). Both the measure and
   // the multi-rest branch wrap through here.
   const wrapLine = () => {
-    if (replaced) secondLine(replaced.x + DOUBLE_BAR_GAP, replaced.y)
+    if (!gridOpts && replaced) secondLine(replaced.x + DOUBLE_BAR_GAP, replaced.y)
     if (slur.stop) arcOnLine(renderSlurArc, slur, currentX)
     if (tie.stop) arcOnLine(renderTieArc, tie, currentX)
     settleArcs()
+    flushRowLine()
     voltaLabels = []
     lineAbove = []
     carried = []
     currentX = startX
     line++
-    currentY += lineHeight + lineChordExtra + (headroom[line]?.down ?? 0)
+    if (gridOpts) {
+      currentY = 0
+      prevDigit = { x: 0, y: -1 }
+    } else {
+      currentY += lineHeight + lineChordExtra + (headroom[line]?.down ?? 0)
+    }
     lineChordExtra = 0
     hairpinAbove = hairpinHere
     hairpinHere = false
     for (const arc of [slur, tie]) {
       if (arc.stop) {
-        arc.x = startX + SLUR_CONTINUE_DX
+        arc.x = startX + (!gridOpts || gridOpts.top ? SLUR_CONTINUE_DX : 3)
         arc.left = startX + 3
         arc.y = currentY
       }
@@ -1229,13 +1302,14 @@ function drawScore(
   // number were printed (none for a pickup's 0), which a volta label on this measure must clear
   const startLine = (): number => {
     let digits = 0
-    if (actualMeasureNum > 0) {
+    if ((!gridOpts || gridOpts.top) && actualMeasureNum > 0) {
       const stays = (headroom[line]?.down ?? 0) - (headroom[line]?.number ?? 0)
       svgElements.push(`<text x="${currentX}" y="${currentY - stays - NUMBER_REACH}" font-family="${FONT_FAMILY}" font-size="10" font-style="italic" fill="${svgColor}">${actualMeasureNum}</text>`)
+      if (gridOpts) reachUp(stays + NUMBER_REACH + LABEL_HEIGHT)
       digits = String(actualMeasureNum).length
     }
     lineStartX = currentX + (digits > 0 ? digits * 6 + 4 : 0)
-    renderBarline(svgElements, currentX, currentY, svgColor, false)
+    if (!gridOpts) renderBarline(svgElements, currentX, currentY, svgColor, false)
     return digits
   }
 
@@ -1269,6 +1343,7 @@ function drawScore(
     }
 
     const measureArr = measure
+    const gbar = gridOpts?.grid.bars[i]
 
     if (measureArr._timeSig) {
       meter = parseMeter(measureArr._timeSig)
@@ -1276,16 +1351,20 @@ function drawScore(
     }
 
     let measureWidth = 0
-    for (const note of measureArr) measureWidth += noteWidthOf(note)
-    measureWidth += timeSigWidthOf(measureArr._timeSig)
-    if (measureArr._key) measureWidth += keySigWidth
     const rooms = roomsOf(measureArr, meter, ornamentsAt)
-    measureWidth += roomWidth(rooms) + doubleWidthOf(i)
+    if (!gbar) {
+      for (const note of measureArr) measureWidth += noteWidthOf(note)
+      measureWidth += timeSigWidthOf(measureArr._timeSig)
+      if (measureArr._key) measureWidth += keySigWidth
+      measureWidth += roomWidth(rooms) + doubleWidthOf(i)
+    }
 
-    if (plan ? plan.lineStart[i] && i > 0 : currentX + measureWidth > maxWidth && currentX > startX) wrapLine()
+    if (gbar ? gbar.line !== line : (plan ? plan.lineStart[i] && i > 0 : currentX + measureWidth > maxWidth && currentX > startX)) wrapLine()
     replaced = null
+    if (gbar) currentX = gbar.x
 
-    const numberDigits = currentX === startX ? startLine() : 0
+    const atLineStart = gbar ? (i === 0 || gridOpts!.grid.bars[i - 1].line !== gbar.line) : currentX === startX
+    const numberDigits = atLineStart ? startLine() : 0
     // What a volta label, a tuplet bracket, a sign or an arc at a line start must clear: the measure
     // number's width
     const labelShift = numberDigits > 0 ? numberDigits * 6 + 4 : 0
@@ -1294,13 +1373,14 @@ function drawScore(
     const drawn: Above[] = [] // the boxes of this bar's signs and words
 
     const measureStartX = currentX
-    voltaBar = measureArr._volta !== undefined
+    const showVolta = (!gridOpts || gridOpts.top) && measureArr._volta !== undefined
+    voltaBar = showVolta
     // The highest anything over this bar may reach: a sign, words, ornaments and what is raised over them
-    const ceilingAt = (x: number) => measureArr._volta !== undefined || (line === 0 && x < headerRight) ? SIGN_TOP_LOW
-      : hairpinAbove ? SIGN_TOP_HAIRPIN : SIGN_TOP
+    const ceilingAt = (x: number) => showVolta || (line === 0 && x < headerRight) ? SIGN_TOP_LOW
+      : !gridOpts && hairpinAbove ? SIGN_TOP_HAIRPIN : gridOpts ? Infinity : SIGN_TOP
     lineBars.push({ x1: measureStartX, ceiling: ceilingAt(Infinity) })
 
-    const voltaHead = measureArr._volta !== undefined && prevVoltaNum !== measureArr._volta
+    const voltaHead = showVolta && prevVoltaNum !== measureArr._volta
     // Right of the measure number and of a volta's "N." label: where a sign or an arc may begin
     const labelEnd = measureStartX + labelShift + (voltaHead ? 6 * String(measureArr._volta).length + 8 : 0)
     // Slurs, and tie arcs lifted over octave dots, are as high as those labels; a plain tie arc passes below
@@ -1308,28 +1388,33 @@ function drawScore(
       const x1 = measureStartX + labelShift + 4
       voltaLabels.push({ x1, x2: x1 + 6 * String(measureArr._volta).length + 3 })
     }
-    if (line === 0 && measureArr._volta !== undefined && measureStartX < headerRight) lack('header', VOLTA_UNDER_HEADER)
+    if (!gridOpts && line === 0 && measureArr._volta !== undefined && measureStartX < headerRight) lack('header', VOLTA_UNDER_HEADER)
     const clearLabels = (arc: OpenArc) => {
       if (arc === tie && tie.lift === 0 && tie.over + ARC_OVER <= TIE_BASE) return
       arc.x = Math.max(arc.x, labelEnd)
       arc.left = Math.max(arc.left, labelEnd)
     }
-    if (measureStartX === startX) {
+    if (atLineStart) {
       if (slur.stop) clearLabels(slur)
       if (tie.stop) clearLabels(tie)
     }
 
     if (measureArr._key) {
       svgElements.push(`<text x="${currentX + 2}" y="${currentY}" font-family="${FONT_FAMILY}" font-size="13" font-weight="600" fill="${svgColor}">1=${escapeSVG(measureArr._key)}</text>`)
-      currentX += keySigWidth
+      if (!gbar) currentX += keySigWidth
     }
 
     if (measureArr._timeSig) {
-      svgElements.push(`<text x="${currentX + 2}" y="${currentY}" font-family="${FONT_FAMILY}" font-size="13" font-weight="600" fill="${svgColor}">${escapeSVG(measureArr._timeSig)}</text>`)
-      currentX += timeSigWidthOf(measureArr._timeSig)
+      const tsX = gbar
+        ? gbar.x + gbar.lead - (measureArr._repeatStart ? RENDER_CONFIG.repeatSignWidth : 0) - timeSigWidthOf(measureArr._timeSig)
+        : currentX
+      svgElements.push(`<text x="${tsX + 2}" y="${currentY}" font-family="${FONT_FAMILY}" font-size="13" font-weight="600" fill="${svgColor}">${escapeSVG(measureArr._timeSig)}</text>`)
+      if (!gbar) currentX += timeSigWidthOf(measureArr._timeSig)
     }
 
-    if (measureArr._repeatStart) {
+    if (gbar) {
+      currentX = gbar.x + gbar.lead
+    } else if (measureArr._repeatStart) {
       renderRepeatStart(svgElements, currentX, currentY, svgColor)
       currentX += RENDER_CONFIG.repeatSignWidth
     }
@@ -1339,15 +1424,17 @@ function drawScore(
     // with every other measure (it used to `continue` and drop those markings)
     const isWholeMeasureRest = isWholeRestMeasure(measureArr)
     if (isWholeMeasureRest) {
-      const wmWidth = noteWidths['whole'] * lineScale
+      const wmWidth = gbar ? gbar.width - gbar.lead : noteWidths['whole'] * lineScale
       // One symbol per beat the meter counts in (6/8: two dotted rests, 5/8: five eighth rests…)
       const sym = wholeRestSymbols(meter.beats, meter.beatType)
       const step = wmWidth / sym.count
+      const beatStep = ((meter.beats * 4) / meter.beatType) / sym.count
       // Wrap the rest "0"s in a <g> with data-rest-m so text-editor cursor sync
       // can outline the whole group when caret is in the matching 0--- token.
-      svgElements.push(`<g class="jn-rest-group" data-rest-m="${restIdx[i]}">`)
+      const restPartAttr = gridOpts ? ` data-p="${gridOpts.partIndex}"` : ''
+      svgElements.push(`<g class="jn-rest-group"${restPartAttr} data-rest-m="${restIdx[i]}">`)
       for (let b = 0; b < sym.count; b++) {
-        const zx = currentX + b * step + 2
+        const zx = gbar ? gbar.digitAt(b * beatStep) : currentX + b * step + 2
         svgElements.push(`<text x="${zx}" y="${currentY}" font-family="${FONT_FAMILY}" font-size="18" fill="${svgColor}">0</text>`)
         // Same dot as a dotted note's, same underlines as a short note's
         if (sym.dotted) {
@@ -1360,12 +1447,19 @@ function drawScore(
       // Invisible hit/highlight rect spanning the group — gets outlined when active.
       svgElements.push(`<rect class="jn-rest-rect" x="${currentX - 2}" y="${currentY - 18}" width="${wmWidth}" height="26" fill="none" stroke="none" rx="3"/>`)
       svgElements.push(`</g>`)
-      const slot = { x1: currentX, x2: currentX + wmWidth + rooms[0].tail }
+      const slot = gbar ? { x1: currentX, x2: gbar.x + gbar.width } : { x1: currentX, x2: currentX + wmWidth + rooms[0].tail }
       const keep = measureArr._repeatEnd ? REPEAT_END_KEEP : 0
-      const orns = placeOrnaments(measureArr[0], ornamentsAt.get(measureArr[0]) ?? [], currentX, 2, currentX + restRowEnd(meter, wmWidth), slot, slot.x2 - keep, keep, false)
+      const restInkEnd = gbar
+        ? gbar.digitAt((sym.count - 1) * beatStep) + DIGIT_WIDTH + (sym.dotted ? 5 : 0)
+        : currentX + restRowEnd(meter, wmWidth)
+      const orns = placeOrnaments(measureArr[0], ornamentsAt.get(measureArr[0]) ?? [], currentX, 2, restInkEnd, slot, slot.x2 - keep, keep, false)
       renderOrnaments(svgElements, orns, currentY, svgColor)
       above.push(...aboveOfOrnaments(orns))
       lineInk.push(...orns)
+      if (gridOpts) {
+        if (sym.beamLines > 0) reachDown(sym.beamLines * 4 + 0.5)
+        reachUp(topOf(orns))
+      }
       currentX = slot.x2
     }
 
@@ -1392,14 +1486,39 @@ function drawScore(
 
     // The row of 0s above already stands in for a whole-rest measure's single note
     const noteCount = isWholeMeasureRest ? 0 : measureArr.length
+    const noteOrigIdx = gridOpts ? gridOrigIdx[i] : origIdx
     for (let j = 0; j < noteCount; j++) {
       const note = measureArr[j]
       const naturalWidth = noteWidthOf(note)
-      const noteWidth = naturalWidth * lineScale
-      // The note itself starts after the room of its before marks
-      const slotX = currentX
-      const x = slotX + rooms[j].lead
-      const slotEnd = x + noteWidth + rooms[j].tail
+      let slotX: number
+      let x: number
+      let slotEnd: number
+      let noteWidth: number
+      let dashXs: number[] | undefined
+      if (gbar) {
+        const startBeat = cumulative[j]
+        const digitPos = gbar.digitAt(startBeat)
+        x = digitPos - digitOffsetOf(note)
+        slotX = x - rooms[j].lead
+        if (j < noteCount - 1) {
+          const nextNote = measureArr[j + 1]
+          slotEnd = gbar.digitAt(cumulative[j + 1]) - digitOffsetOf(nextNote) - rooms[j + 1].lead
+        } else {
+          slotEnd = gbar.x + gbar.width
+        }
+        noteWidth = Math.max(naturalWidth, slotEnd - x - rooms[j].tail)
+        const extra = extraBeatsOf(note)
+        if (extra > 0) {
+          const step = noteBeats(note) / (extra + 1)
+          dashXs = Array.from({ length: extra }, (_, k) => gbar.digitAt(startBeat + (k + 1) * step))
+        }
+      } else {
+        noteWidth = naturalWidth * lineScale
+        // The note itself starts after the room of its before marks
+        slotX = currentX
+        x = slotX + rooms[j].lead
+        slotEnd = x + noteWidth + rooms[j].tail
+      }
 
       if (note.tuplet && tupletLeft === 0) {
         tupletStartX = x
@@ -1414,7 +1533,7 @@ function drawScore(
       }
 
       const isRedrawn = redrawn.has(note)
-      const numXOffset = renderNote(svgElements, chordNotesOf(note), x, currentY, svgColor, origIdx, j, isRedrawn)
+      const numXOffset = renderNote(svgElements, chordNotesOf(note), x, currentY, svgColor, noteOrigIdx, j, isRedrawn, gridOpts?.partIndex)
       const keep = measureArr._repeatEnd && j === measureArr.length - 1 ? REPEAT_END_KEEP : 0
       const next = j < noteCount - 1 ? slotEnd + rooms[j + 1].lead + firstDigitOf(measureArr[j + 1]) : slotEnd - keep
       // To the digits on both sides, over a barline too
@@ -1422,7 +1541,10 @@ function drawScore(
       const nextDigit = slotEnd + (j < noteCount - 1 ? rooms[j + 1].lead + digitOffsetOf(measureArr[j + 1]) : 2)
       const apart = Math.min(nextDigit - digit, prevDigit.y === currentY ? digit - prevDigit.x : Infinity)
       prevDigit = { x: digit, y: currentY }
-      const orns = placeOrnaments(note, ornamentsAt.get(note) ?? [], x, numXOffset, x + inkEndOf(note, numXOffset, noteWidth), { x1: slotX, x2: slotEnd }, next, keep, isRedrawn, apart)
+      const noteInkEnd = gbar
+        ? (dashXs ? dashXs[dashXs.length - 1] + DIGIT_WIDTH : digit + DIGIT_WIDTH + (note.dot ? 5 : 0))
+        : x + inkEndOf(note, numXOffset, noteWidth)
+      const orns = placeOrnaments(note, ornamentsAt.get(note) ?? [], x, numXOffset, noteInkEnd, { x1: slotX, x2: slotEnd }, next, keep, isRedrawn, apart)
       renderOrnaments(svgElements, orns, currentY, svgColor)
       const top = topOf(orns)
       // Arcs and brackets over this note go above its ornaments
@@ -1431,6 +1553,19 @@ function drawScore(
       if (tupletStartX !== null) tupletOver = Math.max(tupletOver, top)
       const marks = marksOfNote(note, x, numXOffset, isRedrawn, orns)
       lineInk.push(...marks)
+      if (gridOpts) {
+        reachUp(topOf(marks))
+        const beamLines = getBeamingLines(note.type)
+        if (beamLines > 0) reachDown(beamLines * 4 + 0.5)
+        if (drawsOctaveDots(note, isRedrawn) && note.octave < 0) {
+          reachDown(10 + Math.max(0, beamLines - 1) * 4 + (-note.octave - 1) * 6 + 1.5)
+        }
+        if (drawsGrace(note) && note.graceNote!.octave < 0) {
+          reachDown((-note.graceNote!.octave - 1) * 5 + 1.2)
+        }
+        const cExt = chordExtent(chordNotesOf(note), isRedrawn)
+        if (cExt > 0) reachDown(cExt + 2)
+      }
       const underSlur = !!slur.stop || slurEnds.has(note)
       const underTie = !!tie.stop || tieEnds.has(note)
 
@@ -1475,7 +1610,7 @@ function drawScore(
       }
       if (underSlur) tupletSlur = Math.max(tupletSlur, SLUR_REACH + openBase(slur, SLUR_BASE) - SLUR_BASE + ARC_HALF_STROKE)
 
-      const extraBeats = renderExtensionDashes(svgElements, note, x, numXOffset, noteWidth, currentY, svgColor)
+      const extraBeats = renderExtensionDashes(svgElements, note, x, numXOffset, noteWidth, currentY, svgColor, dashXs)
 
       if (note.dot && extraBeats === 0) {
         svgElements.push(`<circle cx="${x + numXOffset + DIGIT_WIDTH + 3}" cy="${currentY - 4}" r="1.5" fill="${svgColor}"/>`)
@@ -1521,34 +1656,45 @@ function drawScore(
           const lifted = over > tupletOver
           // Lifted over an arc it is as high as a volta's "N.", so it starts right of that too
           const x1 = Math.max(tupletStartX + 2, startX + labelShift, lifted ? labelEnd : 0)
-          const bracket = renderTupletBracket(svgElements, x1, x + noteWidth - 2, currentY, tupletDigit, svgColor, over)
+          const tupletEndX = gbar && j === noteCount - 1
+            ? Math.min(x + noteWidth, Math.max(x + naturalWidth, gbar.digitAt(cumulative[j] + noteBeats(note)) - 2)) - 2
+            : x + noteWidth - 2
+          const bracket = renderTupletBracket(svgElements, x1, tupletEndX, currentY, tupletDigit, svgColor, over)
           if (lifted) for (const b of bracket) lack('sign', Math.ceil(b.rise - ceilingAt(b.x1)))
-          for (const b of bracket) clearOfHeader(b.x1, b.rise)
+          for (const b of bracket) {
+            clearOfHeader(b.x1, b.rise)
+            if (gridOpts) reachUp(b.rise)
+          }
           above.push(...bracket)
           tupletStartX = null
         }
       }
     }
 
-    if (i === measures.length - 1 && !measureArr._repeatEnd) {
-      renderBarline(svgElements, currentX, currentY, svgColor, true)
-      if (currentX + 4 > maxTotalWidth) maxTotalWidth = currentX + 4
-    } else if (!measureArr._repeatEnd) {
-      renderBarline(svgElements, currentX, currentY, svgColor, false)
-      closeDouble(i)
-    }
+    if (gbar) {
+      currentX = gbar.x + gbar.width
+    } else {
+      if (i === measures.length - 1 && !measureArr._repeatEnd) {
+        renderBarline(svgElements, currentX, currentY, svgColor, true)
+        if (currentX + 4 > maxTotalWidth) maxTotalWidth = currentX + 4
+      } else if (!measureArr._repeatEnd) {
+        renderBarline(svgElements, currentX, currentY, svgColor, false)
+        closeDouble(i)
+      }
 
-    if (measureArr._repeatEnd) {
-      renderRepeatEnd(svgElements, currentX, currentY, svgColor)
+      if (measureArr._repeatEnd) {
+        renderRepeatEnd(svgElements, currentX, currentY, svgColor)
+      }
     }
 
     if (currentX > maxTotalWidth) maxTotalWidth = currentX
 
-    if (measureArr._volta !== undefined) {
+    if (showVolta) {
       // A volta line stays where it was: on a moved line it is that much higher, over the sign
-      renderVoltaBracket(svgElements, measureStartX, currentX, currentY - (headroom[line]?.down ?? 0), measureArr._volta, voltaHead, svgColor, labelShift)
+      renderVoltaBracket(svgElements, measureStartX, currentX, currentY - (headroom[line]?.down ?? 0), measureArr._volta!, voltaHead, svgColor, labelShift)
+      if (gridOpts) reachUp((headroom[line]?.down ?? 0) + 44.5)
     }
-    prevVoltaNum = measureArr._volta ?? null
+    prevVoltaNum = showVolta ? measureArr._volta! : null
 
     const directions = measureArr._directions ?? []
     if (directions.length > 0) {
@@ -1621,6 +1767,7 @@ function drawScore(
         })
       }
     }
+    if (gridOpts) for (const d of drawn) reachUp(d.rise + 1)
     carried = [...carried, ...drawn].filter(d => d.x2 > currentX)
     lineAbove.push(...above)
 
@@ -1631,6 +1778,7 @@ function drawScore(
 
     if (measureArr._dynamic) {
       svgElements.push(`<text x="${measureStartX + 2}" y="${currentY + 22 + chordOffset}" font-family="${FONT_FAMILY}" font-size="12" font-style="italic" font-weight="600" fill="${svgColor}">${escapeSVG(measureArr._dynamic)}</text>`)
+      if (gridOpts) reachDown(22 + chordOffset + 4)
     }
 
     if (measureArr._wedge) {
@@ -1646,6 +1794,7 @@ function drawScore(
         svgElements.push(`<line x1="${mStartX}" y1="${hairpinY - hairpinH}" x2="${mEndX}" y2="${hairpinY}" stroke="${svgColor}" stroke-width="1" opacity="0.7"/>`)
         svgElements.push(`<line x1="${mStartX}" y1="${hairpinY + hairpinH}" x2="${mEndX}" y2="${hairpinY}" stroke="${svgColor}" stroke-width="1" opacity="0.7"/>`)
       }
+      if (gridOpts) reachDown(30 + chordOffset + hairpinH + 0.5)
     }
 
     actualMeasureNum++
@@ -1655,6 +1804,12 @@ function drawScore(
   }
 
   settleArcs()
+  flushRowLine()
+
+  if (gridOpts) {
+    while (rowLines.length < gridOpts.grid.lines) rowLines.push({ svg: '', up: 15, down: 4 })
+    return { svg: '', lacking, rowLines }
+  }
 
   const totalHeight = Math.max(currentY + 40, maxBottomY + 8)
   // Stretched lines leave float noise (1194.0000000000002) in the width
@@ -1663,5 +1818,5 @@ function drawScore(
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${finalWidth}" height="${totalHeight}" viewBox="0 0 ${finalWidth} ${totalHeight}">
     ${svgElements.join('\n')}
   </svg>`
-  return { svg, lacking }
+  return { svg, lacking, rowLines }
 }

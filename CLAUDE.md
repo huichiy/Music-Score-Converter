@@ -54,7 +54,7 @@ Music-Score-Converter/
 │   ├── test-ornaments.ts            — dizi ornaments: the list, Route B brackets, held notes, rests / X, `editedNote`, the drawing read back out of the SVG
 │   ├── test-audit2-ocr.ts           — audit 2: model ids, request bodies, error wording, timeout, Worker cap, merge/normalize, prompts (no network)
 │   ├── test-line-breaks.ts          — a blank line starts a new line, a bare `||` draws a double line: Route B read / write, signs after a barline, rest runs, the drawing read back out of the SVG, imports, OCR blank lines; `-.` `-/` hold a note (read, save, draw, popup edit)
-│   ├── test-full-score.ts           — the full-score model (`fullScore.ts`): part families and score order, rows of equal bar count with shared marks, concert keys of transposing parts, transposing the whole score (reads `tests/full_score.xml`)
+│   ├── test-full-score.ts           — the full-score model (`fullScore.ts`), shared grid (`scoreGrid.ts`) and per-row grid rendering (`renderRowOnGrid`): part families and score order, rows with shared marks, concert keys, transposing, beat alignment, tuplets, 6/8 & 5/8 whole-bar rests, line breaks, cross-line slurs/ties, `data-p` / `origIdx` (reads `tests/full_score.xml`)
 │   └── test-roundtrip-property.ts   — property test: 2000 seeded random scores through serializeToText → parseFromText keep measure count, bar lengths, expandRepeats order, playback events, markings and text (`ROUNDTRIP_SCORES=200000` for a deep check; a failure prints its replay seed)
 ├── scripts/screenshots.mjs          — README screenshot capture (Playwright, dev server on :7790)
 ├── worker/                          — Optional Cloudflare Worker (OCR proxy)
@@ -82,8 +82,9 @@ Music-Score-Converter/
 │   ├── lib/
 │   │   ├── scoreFile.ts             — file → LoadedScore, pure (no store, no DOM): kind check, MusicXML/MXL/MIDI/ABC reading, part listing + melody scoring, transpose options
 │   │   ├── fullScore.ts             — the full score (总谱) as data: `familyOf` / `scoreOrder` (吹管 弹拨 打击 拉弦 人声 其他), `buildFullScore` (ticked parts → rows of equal bar count, shared marks, concert keys, `barBeats`), `transposeFullScore`
+│   │   ├── scoreGrid.ts             — shared horizontal layout grid for the full score: `planGrid` (`ScoreGrid`, `GridBar`), aligns equal beats across rows using `renderer.ts`'s width/room/line-breaking helpers
 │   │   ├── parser.ts                — MusicXML parser, MIDI reader (midiToJianpu), pitch conversion, transposition
-│   │   ├── renderer.ts              — SVG layout engine
+│   │   ├── renderer.ts              — SVG layout engine (`renderJianpuSVG` for one part, `renderRowOnGrid` for a full-score row on a `ScoreGrid`)
 │   │   ├── editor.ts                — Route B serialize/parse + token positions + Route A `editedNote` / `offeredOrnaments`
 │   │   ├── ornaments.ts             — `ORNAMENTS`: the dizi ornaments' Route B spellings, order and names; `ornamentOfText`, `withOrnament`, `allowedOrnaments` (rest: breath only; X: no pitched ones; tie: none)
 │   │   ├── directions.ts            — `classifyDirection`: Fine / D.C. / D.S. / Segno / To Coda / Coda from a direction's text; `addDirections`: a bar's list

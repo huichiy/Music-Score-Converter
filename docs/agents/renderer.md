@@ -147,3 +147,30 @@ A 增时线 `-` is always one beat, so a tie continuation that is not a whole nu
 - **A break cuts a run of silent bars.** `joinsRestRun()` is the one statement of that: `collapseRestRunsIndexed`, `restRunStart`, `computeOrigIdxMap` and the serializer all ask it. A collapsed block takes its first rest's `_lineBreak`.
 - Beam underlines that **connect** to the next note span the stretched width; one that **ends** (a lone eighth, a group's last note) keeps its natural length via `naturalWidth`, otherwise it reads as beamed to its neighbour.
 
+## Shared Grid Rendering (`scoreGrid.ts` + `renderRowOnGrid`)
+
+Full-score rows are aligned on a shared horizontal grid so digits that sound at the same beat share the exact same `x`, while reusing `drawScore`'s slur, tie, tuplet, ornament, beaming, direction and headroom rules without copying them.
+
+### `planGrid` (`src/lib/scoreGrid.ts`)
+```ts
+export interface GridBar { line: number; x: number; width: number; lead: number; digitAt(beat: number): number; slotEnd(beat: number): number }
+export interface ScoreGrid { bars: GridBar[]; lines: number; left: number; right: number }
+export function planGrid(rows: MeasureArray[][], timeStr: string, available: number, perLine: number, left: number): ScoreGrid
+```
+- **Onset walk:** For each bar, collects every note onset across all rows plus every beat inside notes longer than a beat (`extraBeatsOf`, so extension dashes align) and inside whole-bar rests (`wholeRestSymbols`, so `6/8` gets beats `0, 1.5` and `5/8` gets `0, 0.5, 1, 1.5, 2`). Near-equal beats (tuplet sums) merge within `1e-6`.
+- **Shared width helpers:** Imports `noteWidthOf`, `digitOffsetOf`, `extraBeatsOf`, `ornamentsByNote`, `roomsOf`, `wholeRestSymbols`, `timeSigWidthOf`, `KEY_SIG_WIDTH`, `RENDER_CONFIG`, `DIGIT_WIDTH`, `DOUBLE_BAR_GAP` and `planLines` from `renderer.ts` (never copies them).
+- **Left-of-digit room:** Accidentals, grace notes and before-ornaments take their `rooms[j].lead + digitOffsetOf(note)` **before** the shared digit `x`, so digits align regardless of what stands left of them in any row. Every note's right-of-digit need is clamped to at least `DIGIT_WIDTH` (+5 when dotted with no dashes), so no two digits in a row are closer than their width even in 16th/32nd tuplets.
+- **`bar.lead`:** Fixed width at the bar's start before beat 0: `_key` (32, if any row has one) + `_timeSig` + `_repeatStart` (12).
+- **Lines & slack:** Line breaks and stretching are planned by `planLines` on each bar's `{ flex: naturalContentW, fixed: lead + doubleW, atEnd }` (including `_lineBreak`). Line slack is distributed within each bar in proportion to beats (`slack * beat / barEndBeat`), so beat 0 stays anchored and wider beat spans receive proportionally more space.
+
+### `renderRowOnGrid` (`src/lib/renderer.ts`)
+```ts
+export interface RowLine { svg: string; up: number; down: number }   // y relative to the baseline: ink reaches from -up to +down
+export function renderRowOnGrid(row: FullRow, timeStr: string, grid: ScoreGrid, opts: { top: boolean; partIndex: number; isDark?: boolean }): RowLine[]
+```
+- Calls `drawScore` with an optional grid (`gridOpts`); without a grid, `renderJianpuSVG` is byte-for-byte unchanged.
+- Each line is drawn with baseline `y = 0` and flushed into its own `RowLine` after `settleArcs()`, reporting the exact ink reach above (`up`) and below (`down`) the baseline (octave dots, articulations, ornaments, settled arcs, tuplets, signs, words, measure number, volta, beams, low dots, chords, dynamics, hairpins).
+- Draws **no** header, barline, repeat sign or double line (those belong to the full-score system assembler); draws measure numbers and voltas **only** when `opts.top` is true (using the same two-pass `headroom` mechanism so voltas and measure numbers clear crowded marks); draws `_directions` as stored on the row.
+- Whole-bar rests are never collapsed into `[N]` blocks; their `0`s and all extension dashes stand at `digitAt` of their beats.
+- Every note `<text>` carries `data-p="<partIndex>"` alongside `data-m` and `data-n`, and every whole-bar rest `<g class="jn-rest-group">` carries `data-p="<partIndex>"` and `data-rest-m`. `data-m` uses the same `origIdx` sequence as `computeOrigIdxMap(row.measures)` so playback highlighting and cursor sync match even across consecutive whole-bar rests.
+

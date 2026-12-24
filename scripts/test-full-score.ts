@@ -4,7 +4,13 @@
 
 import { FAMILY_LABEL, familyOf, scoreOrder, buildFullScore, transposeFullScore } from '../src/lib/fullScore'
 import type { Family, FullPart, FullRow, FullScore } from '../src/lib/fullScore'
+import { computeOrigIdxMap, parseFromText } from '../src/lib/editor'
+import { noteBeats } from '../src/lib/duration'
 import { jianpuToSemitone } from '../src/lib/parser'
+import { renderRowOnGrid } from '../src/lib/renderer'
+import type { RowLine } from '../src/lib/renderer'
+import { planGrid } from '../src/lib/scoreGrid'
+import type { GridBar, ScoreGrid } from '../src/lib/scoreGrid'
 import { ScoreFileError, listParts, parseScoreXml, parseXmlPart } from '../src/lib/scoreFile'
 import type { ParsedPart, XmlParser } from '../src/lib/scoreFile'
 import { DOMParser } from 'linkedom'
@@ -399,6 +405,328 @@ describe('limits', () => {
   const big = transposeFullScore(buildFullScore(many), 'G')
   assertEq('30 parts × 200 bars build and transpose', [big.rows.length, big.rows[29].measures.length, big.barBeats.length], [30, 200, 200])
   assertEq('in well under a second', Date.now() - t0 < 1000, true)
+})
+
+// ── Task 2: Grid & one part drawn on a shared grid ───────────
+
+function assertNear(label: string, actual: number | number[], expected: number | number[], eps = 0.01) {
+  const a = Array.isArray(actual) ? actual : [actual]
+  const e = Array.isArray(expected) ? expected : [expected]
+  const ok = a.length === e.length && a.every((v, i) => Math.abs(v - e[i]) <= eps)
+  if (ok) {
+    pass++
+    console.log(`  ✓ ${label}`)
+  } else {
+    fail++
+    console.log(`  ✗ ${label}`)
+    console.log(`    expected: ${JSON.stringify(e)}`)
+    console.log(`    actual:   ${JSON.stringify(a)}`)
+  }
+}
+
+interface SvgText { x: number; y: number; attrs: string; text: string }
+const svgTexts = (svg: string): SvgText[] =>
+  [...svg.matchAll(/<text x="([\d.-]+)" y="([\d.-]+)"([^>]*)>([^<]*)<\/text>/g)]
+    .map((m) => ({ x: parseFloat(m[1]), y: parseFloat(m[2]), attrs: m[3], text: m[4] }))
+const noteTexts = (svg: string) => svgTexts(svg).filter((t) => t.attrs.includes('class="jn-note"'))
+const dashTexts = (svg: string) => svgTexts(svg).filter((t) => t.text === '-' && !t.attrs.includes('class="jn-note"') && t.attrs.includes('font-size="18"'))
+const restZeroTexts = (svg: string) => {
+  const out: SvgText[] = []
+  for (const g of svg.matchAll(/<g class="jn-rest-group"[^>]*>([\s\S]*?)<\/g>/g)) {
+    out.push(...svgTexts(g[1]).filter((t) => t.text === '0' && t.attrs.includes('font-size="18"')))
+  }
+  return out
+}
+const slurPaths = (svg: string) =>
+  [...svg.matchAll(/<path d="M ([\d.-]+),([\d.-]+) Q ([\d.-]+),([\d.-]+) ([\d.-]+),([\d.-]+)"/g)]
+    .map((m) => ({ x1: parseFloat(m[1]), y: parseFloat(m[2]), x2: parseFloat(m[5]) }))
+
+/** Parse Route B body (with time signature) into plain MeasureArray[] */
+const parseBars = (body: string, time = '4/4'): MeasureArray[] => {
+  const parsed = parseFromText(`Title: T\nKey: 1=C\nTime: ${time}\n${body}`)
+  return parsed.measures.filter(Array.isArray) as MeasureArray[]
+}
+
+const mkRow = (index: number, name: string, measures: MeasureArray[], keyStr = 'C'): FullRow => ({
+  index, name, family: familyOf(name), keyStr, measures, transposeSemis: 0,
+})
+
+const DIGIT_W = 18 * 0.6
+
+describe('grid alignment: 笛子 / 笙 / 琵琶', () => {
+  const diziBars = parseBars("3 3/ 5/ 6/ 1'/ 1'/ 6/")
+  const shengBars = parseBars('3 - 6 -')
+  const pipaBars = parseBars("3// 3// 3// 3// 5// 5// 5// 5// 6/ 6/ 1'/ 6/")
+  const rows = [
+    mkRow(0, '笛子', diziBars),
+    mkRow(1, '笙', shengBars),
+    mkRow(2, '琵琶', pipaBars),
+  ]
+  const grid: ScoreGrid = planGrid(rows.map((r) => r.measures), '4/4', 700, 4, 80)
+  assertEq('one line, one bar', [grid.lines, grid.bars.length, grid.left], [1, 1, 80])
+  const rendered: RowLine[][] = rows.map((r, i) => renderRowOnGrid(r, '4/4', grid, { top: i === 0, partIndex: i, isDark: false }))
+  const [diziSvg, shengSvg, pipaSvg] = rendered.map((ls) => ls[0].svg)
+  const diziNotes = noteTexts(diziSvg)
+  const shengNotes = noteTexts(shengSvg)
+  const shengDashes = dashTexts(shengSvg)
+  const pipaNotes = noteTexts(pipaSvg)
+
+  // Beat 0 (beat 1): dizi[0]='3', sheng[0]='3', pipa[0]='3'
+  assertNear('beat 1 digits align across all 3 rows', [diziNotes[0].x, shengNotes[0].x, pipaNotes[0].x], [diziNotes[0].x, diziNotes[0].x, diziNotes[0].x])
+  // Beat 1 (beat 2): dizi[1]='3/', sheng dash[0]='-', pipa[4]='5//'
+  assertNear('beat 2: 笛子 3/, 笙 -, 琵琶 5// share exact x', [diziNotes[1].x, shengDashes[0].x, pipaNotes[4].x], [diziNotes[1].x, diziNotes[1].x, diziNotes[1].x])
+  // Beat 1.5: dizi[2]='5/', pipa[6]='5//'
+  assertNear('beat 2.5: 笛子 5/ and 琵琶 5// align', diziNotes[2].x, pipaNotes[6].x)
+  // Beat 2 (beat 3): dizi[3]='6/', sheng[1]='6', pipa[8]='6/'
+  assertNear('beat 3: 笛子 6/, 笙 6, 琵琶 6/ align', [diziNotes[3].x, shengNotes[1].x, pipaNotes[8].x], [diziNotes[3].x, diziNotes[3].x, diziNotes[3].x])
+  // Beat 2.5: dizi[4]="1'/", pipa[9]='6/'
+  assertNear('beat 3.5: 笛子 1\'/ and 琵琶 6/ align', diziNotes[4].x, pipaNotes[9].x)
+  // Beat 3 (beat 4): dizi[5]="1'/", sheng dash[1]='-', pipa[10]="1'/"
+  assertNear('beat 4: 笛子 1\'/, 笙 -, 琵琶 1\'/ align', [diziNotes[5].x, shengDashes[1].x, pipaNotes[10].x], [diziNotes[5].x, diziNotes[5].x, diziNotes[5].x])
+  // Beat 3.5: dizi[6]='6/', pipa[11]='6/'
+  assertNear('beat 4.5: 笛子 6/ and 琵琶 6/ align', diziNotes[6].x, pipaNotes[11].x)
+  // Every digit matches grid.bars[0].digitAt(beat)
+  assertNear('笙 dashes stand at grid.bars[0].digitAt(1) and digitAt(3)', [shengDashes[0].x, shengDashes[1].x], [grid.bars[0].digitAt(1), grid.bars[0].digitAt(3)])
+})
+
+describe('grid alignment with accidental, grace note, before-ornament, 剁音, TK', () => {
+  const cases: [string, string][] = [
+    ['accidental #', '#1 #2 #3 #4'],
+    ['grace note', '1[2] 2[3] 3[4] 4[5]'],
+    ['before-ornament 上滑', '1[上滑] 2[上滑] 3[上滑] 4[上滑]'],
+    ['剁音 (duoyin)', '1[剁] 2[剁] 3[剁] 4[剁]'],
+    ['TK sign', '1[TK] 2[TK] 3[TK] 4[TK]'],
+    ['mixed on beat 0 & beat 2', '#1[2][上滑] 2 3[剁][TK] 4'],
+  ]
+  for (const [label, decorated] of cases) {
+    const plain = mkRow(0, '笛子', parseBars('1 2 3 4'))
+    const dec = mkRow(1, '琵琶', parseBars(decorated))
+    const grid = planGrid([plain.measures, dec.measures], '4/4', 700, 4, 80)
+    const s0 = renderRowOnGrid(plain, '4/4', grid, { top: true, partIndex: 0, isDark: false })[0].svg
+    const s1 = renderRowOnGrid(dec, '4/4', grid, { top: false, partIndex: 1, isDark: false })[0].svg
+    const xs0 = noteTexts(s0).map((t) => t.x)
+    const xs1 = noteTexts(s1).map((t) => t.x)
+    assertNear(`${label}: all 4 digits align with plain row`, xs1, xs0)
+    // Beat 0's digit stays inside bar and leaves room for anything before it
+    assertEq(`${label}: beat 0 digit >= bar left`, xs0[0] >= grid.bars[0].x + grid.bars[0].lead, true)
+    // All non-digit left marks sit >= bar.x
+    const allTexts = svgTexts(s1)
+    assertEq(`${label}: no text left of bar.x`, allTexts.every((t) => t.x >= grid.bars[0].x), true)
+  }
+})
+
+describe('grid alignment: tuplets and minimum digit width', () => {
+  // Triplet over two eighths
+  const trip = mkRow(0, '笛子', parseBars('~3 1/ 2/ 3/ 4 5 6'))
+  const eights = mkRow(1, '琵琶', parseBars('1/ 2/ 4 5 6'))
+  const g3 = planGrid([trip.measures, eights.measures], '4/4', 700, 4, 80)
+  const t3 = noteTexts(renderRowOnGrid(trip, '4/4', g3, { top: true, partIndex: 0, isDark: false })[0].svg).map((t) => t.x)
+  const e2 = noteTexts(renderRowOnGrid(eights, '4/4', g3, { top: false, partIndex: 1, isDark: false })[0].svg).map((t) => t.x)
+  assertNear('3-over-2: beat 0 and beat 1..3 align', [t3[0], t3[3], t3[4], t3[5]], [e2[0], e2[2], e2[3], e2[4]])
+  assertEq('3-over-2: strict time order 0 < 1/3 < 1/2 < 2/3 < 1', t3[0] < t3[1] && t3[1] < e2[1] && e2[1] < t3[2] && t3[2] < t3[3], true)
+
+  // 5-tuplet over 4 sixteenths
+  const quint = mkRow(0, '笛子', parseBars('~5 1// 2// 3// 4// 5// 6 7 1'))
+  const sixts = mkRow(1, '琵琶', parseBars('1// 2// 3// 4// 6 7 1'))
+  const g5 = planGrid([quint.measures, sixts.measures], '4/4', 700, 4, 80)
+  const q5 = noteTexts(renderRowOnGrid(quint, '4/4', g5, { top: true, partIndex: 0, isDark: false })[0].svg).map((t) => t.x)
+  const s4 = noteTexts(renderRowOnGrid(sixts, '4/4', g5, { top: false, partIndex: 1, isDark: false })[0].svg).map((t) => t.x)
+  assertNear('5-over-4: beat 0 and beats 1..3 align', [q5[0], q5[5], q5[6], q5[7]], [s4[0], s4[4], s4[5], s4[6]])
+  assertEq('5-over-4: strict time order across all internal onsets',
+    q5[0] < q5[1] && q5[1] < s4[1] && s4[1] < q5[2] && q5[2] < s4[2] && s4[2] < q5[3] && q5[3] < s4[3] && s4[3] < q5[4] && q5[4] < q5[5], true)
+
+  // No two digits of a row closer than DIGIT_WIDTH, even for 16th triplets and 32nd triplets
+  const dense = mkRow(0, '笛子', parseBars('~3 1/// 2/// 3/// ~3 4// 5// 6// ~3 1// 2// 3// 5'))
+  const gDense = planGrid([dense.measures], '4/4', 700, 4, 80)
+  const dxs = noteTexts(renderRowOnGrid(dense, '4/4', gDense, { top: true, partIndex: 0, isDark: false })[0].svg).map((t) => t.x)
+  const minGap = dxs.slice(1).reduce((m, x, i) => Math.min(m, x - dxs[i]), Infinity)
+  assertEq(`no two digits closer than DIGIT_WIDTH (${DIGIT_W}), got ${minGap.toFixed(2)}`, minGap >= DIGIT_W, true)
+})
+
+describe('grid alignment: 6/8 and 5/8 whole-bar rests', () => {
+  // 6/8: two dotted 0s at beats 0 and 1.5
+  const m68 = mkRow(0, '笛子', parseBars('1/ 2/ 3/ 4/ 5/ 6/', '6/8'))
+  const r68 = mkRow(1, '笙', [silent()])
+  const g68 = planGrid([m68.measures, r68.measures], '6/8', 700, 4, 80)
+  const n68 = noteTexts(renderRowOnGrid(m68, '6/8', g68, { top: true, partIndex: 0, isDark: false })[0].svg)
+  const r68Svg = renderRowOnGrid(r68, '6/8', g68, { top: false, partIndex: 1, isDark: false })[0].svg
+  const z68 = restZeroTexts(r68Svg)
+  assertEq('6/8 whole-bar rest draws 2 zeros', z68.length, 2)
+  assertNear('6/8 zeros align with 1/ (beat 0) and 4/ (beat 1.5)', [z68[0].x, z68[1].x], [n68[0].x, n68[3].x])
+  assertEq('6/8 zeros carry duration dots', [...r68Svg.matchAll(/<circle /g)].length, 2)
+
+  // 5/8: five underlined 0s at beats 0, 0.5, 1, 1.5, 2
+  const m58 = mkRow(0, '笛子', parseBars('1/ 2/ 3/ 4/ 5/', '5/8'))
+  const r58 = mkRow(1, '笙', [silent()])
+  const g58 = planGrid([m58.measures, r58.measures], '5/8', 700, 4, 80)
+  const n58 = noteTexts(renderRowOnGrid(m58, '5/8', g58, { top: true, partIndex: 0, isDark: false })[0].svg)
+  const r58Svg = renderRowOnGrid(r58, '5/8', g58, { top: false, partIndex: 1, isDark: false })[0].svg
+  const z58 = restZeroTexts(r58Svg)
+  assertEq('5/8 whole-bar rest draws 5 zeros', z58.length, 5)
+  assertNear('5/8 zeros align with all 5 eighth notes', z58.map((z) => z.x), n58.map((n) => n.x))
+  assertEq('5/8 zeros carry 5 underlines', [...r58Svg.matchAll(/<line /g)].length, 5)
+})
+
+describe('grid alignment: 3-beat bar over 4-beat bar', () => {
+  const b3 = mkRow(0, '笛子', [bar(quarters(1, 2, 3)), full()])
+  const b4 = mkRow(1, '琵琶', [full(), full()])
+  const g = planGrid([b3.measures, b4.measures], '4/4', 700, 4, 80)
+  const n0 = noteTexts(renderRowOnGrid(b3, '4/4', g, { top: true, partIndex: 0, isDark: false })[0].svg)
+  const n1 = noteTexts(renderRowOnGrid(b4, '4/4', g, { top: false, partIndex: 1, isDark: false })[0].svg)
+  assertNear('bar 1 beats 0..2 align', [n0[0].x, n0[1].x, n0[2].x], [n1[0].x, n1[1].x, n1[2].x])
+  assertNear('bar 2 beat 0 aligns after mismatched bar 1', n0[3].x, n1[4].x)
+  assertEq('bar 1 beat 3 sits right of beat 2', n1[3].x > n1[2].x + DIGIT_W, true)
+})
+
+describe('grid lines: slur across line end and _lineBreak', () => {
+  // 5 bars, perLine = 4 -> bars 0-3 on line 0, bar 4 on line 1; slur from bar 3 last note to bar 4 first note
+  const ms = [full(), full(), full(), full(), full()]
+  ms[3][3].slurStart = true
+  ms[4][0].slurStop = true
+  const row = mkRow(0, '笛子', ms)
+  const g = planGrid([ms], '4/4', 800, 4, 80)
+  assertEq('5 bars at 4/line -> 2 lines', [g.lines, g.bars.map((b) => b.line)], [2, [0, 0, 0, 0, 1]])
+  const lines = renderRowOnGrid(row, '4/4', g, { top: true, partIndex: 0, isDark: false })
+  assertEq('returns 2 RowLines', lines.length, 2)
+  assertEq('slur drawn on line 0', slurPaths(lines[0].svg).length, 1)
+  assertEq('slur continued on line 1', slurPaths(lines[1].svg).length, 1)
+  assertNear('line 0 slur reaches line 0 right edge', slurPaths(lines[0].svg)[0].x2, g.bars[3].x + g.bars[3].width)
+
+  // Bars 1-2 / 3-6 with a _lineBreak on bar index 2 (bar 3)
+  const brk = [full(), full(), full({ _lineBreak: true }), full(), full(), full()]
+  const gBrk = planGrid([brk], '4/4', 800, 4, 80)
+  assertEq('_lineBreak splits bars 1-2 / 3-6', [gBrk.lines, gBrk.bars.map((b) => b.line)], [2, [0, 0, 1, 1, 1, 1]])
+  // Full line (bars 3-6) stretches to available width
+  assertNear('full line 1 reaches left + available', gBrk.bars[5].x + gBrk.bars[5].width, 80 + 800)
+})
+
+describe('grid drawing rules: data-p, top-only marks, no barlines/header, up/down', () => {
+  const r0 = mkRow(0, '笛子', [
+    full({ _repeatStart: true, _volta: 1, _directions: ['Segno'] }),
+    silent(),
+    silent(),
+    full({ _repeatEnd: true, _doubleBar: true, _directions: ['Fine'], _dynamic: 'mf', _wedge: 'cresc' }),
+  ])
+  const r1 = mkRow(1, '二胡', [
+    full({ _repeatStart: true, _volta: 1, _directions: ['pizz.'] }),
+    silent(),
+    silent(),
+    bar([note({ degree: 5, octave: -2, chordNotes: [{ degree: 1, octave: -2, accidental: '' }] }), note({ degree: 6 }), note({ degree: 5 }), note({ degree: 3 })], { _repeatEnd: true, _doubleBar: true }),
+  ])
+  const g = planGrid([r0.measures, r1.measures], '4/4', 800, 4, 80)
+  const topLines = renderRowOnGrid(r0, '4/4', g, { top: true, partIndex: 0, isDark: false })
+  const botLines = renderRowOnGrid(r1, '4/4', g, { top: false, partIndex: 1, isDark: false })
+  const topSvg = topLines[0].svg
+  const botSvg = botLines[0].svg
+
+  // No header, barline, repeat sign, or double line
+  assertEq('no header text', /Key:|Time:|Tempo:/.test(topSvg), false)
+  assertEq('no barline', /y1="-15" y2="5"/.test(topSvg) || /y1="-15" y2="5"/.test(botSvg), false)
+  assertEq('no repeat sign', /stroke-width="3"/.test(topSvg) || /stroke-width="3"/.test(botSvg), false)
+
+  // Measure number and volta only with top
+  assertEq('top has measure number and volta', topSvg.includes('jn-volta') && svgTexts(topSvg).some((t) => t.text === '1' && t.attrs.includes('font-size="10"')), true)
+  assertEq('non-top has no measure number and no volta', botSvg.includes('jn-volta') || svgTexts(botSvg).some((t) => t.text === '1' && t.attrs.includes('font-size="10"')), false)
+
+  // Directions as stored on each row
+  assertEq('top draws Segno and Fine', topSvg.includes('jn-segno') && topSvg.includes('Fine'), true)
+  assertEq('bottom draws its own pizz. and no Segno', botSvg.includes('pizz.') && !botSvg.includes('jn-segno'), true)
+
+  // data-p on every note and rest group, and data-m matches computeOrigIdxMap
+  const topNotes = noteTexts(topSvg)
+  const botNotes = noteTexts(botSvg)
+  assertEq('every top note has data-p="0"', topNotes.every((t) => t.attrs.includes('data-p="0"')), true)
+  assertEq('every bottom note has data-p="1"', botNotes.every((t) => t.attrs.includes('data-p="1"')), true)
+  const topRestGroups = [...topSvg.matchAll(/<g class="jn-rest-group"([^>]*)>/g)].map((m) => m[1])
+  assertEq('2 uncollapsed rest groups with data-p="0"', [topRestGroups.length, topRestGroups.every((a) => a.includes('data-p="0"'))], [2, true])
+  const origMap = computeOrigIdxMap(r0.measures)
+  const bar3DataM = topNotes[4].attrs.match(/data-m="(\d+)"/)?.[1]
+  assertEq('bar 3 data-m matches computeOrigIdxMap across 2 consecutive rests', Number(bar3DataM), origMap.get(3))
+
+  // up/down bounds reflect ink (volta on top -> up >= 44; hairpin on top -> down >= 35; chord with octave -2 on bottom -> down > 30)
+  assertEq('top up covers volta (>= 44)', topLines[0].up >= 44, true)
+  assertEq('top down covers hairpin (>= 35)', topLines[0].down >= 35, true)
+  assertEq('bottom down covers low chord stack (> 30)', botLines[0].down > 30, true)
+  assertEq('bottom up < top up (no volta/measure number)', botLines[0].up < topLines[0].up, true)
+})
+
+describe('grid extras: beaming continuity, short ties, proportional slack, lead, top headroom', () => {
+  // Beamed eighths in Row 0 over sixteenths in Row 1: beam underline connects without gap
+  const r0 = mkRow(0, '笛子', parseBars('1/ 2/ 3 4 5'))
+  const r1 = mkRow(1, '琵琶', parseBars('1// 2// 3// 4// 3 4 5'))
+  const gBeam = planGrid([r0.measures, r1.measures], '4/4', 700, 4, 80)
+  const sBeam = renderRowOnGrid(r0, '4/4', gBeam, { top: true, partIndex: 0, isDark: false })[0].svg
+  const beamLines = [...sBeam.matchAll(/<line x1="([\d.-]+)" y1="4" x2="([\d.-]+)" y2="4"/g)]
+    .map((m) => ({ x1: parseFloat(m[1]), x2: parseFloat(m[2]) }))
+  assertEq('two beamed eighths produce 2 underline segments', beamLines.length, 2)
+  assertNear('connected beam segments meet with zero gap', beamLines[0].x2, beamLines[1].x1)
+
+  // Short tie across a line break is drawn on both lines
+  const tieBars = [
+    bar([note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 5, type: 'eighth' }), note({ degree: 5, type: 'eighth' })]),
+    bar([note({ degree: 5, type: 'eighth', tie: true }), note({ degree: 6, type: 'eighth' }), note({ degree: 1 }), note({ degree: 2 }), note({ degree: 3 })], { _lineBreak: true }),
+  ]
+  const gTie = planGrid([tieBars], '4/4', 700, 4, 80)
+  const tieLines = renderRowOnGrid(mkRow(0, '笛子', tieBars), '4/4', gTie, { top: true, partIndex: 0, isDark: false })
+  assertEq('cross-line short tie drawn on line 0 and line 1', [tieLines[0].svg.includes('class="jn-tie"'), tieLines[1].svg.includes('class="jn-tie"')], [true, true])
+
+  // Proportional slack: bar with half note (2 beats) + two quarters (1 beat each), stretched to 400
+  const propBars = [bar([note({ degree: 1, type: 'half' }), note({ degree: 2 }), note({ degree: 3 })])]
+  const gNat = planGrid([propBars], '4/4', 400, 0, 80)
+  const gStr = planGrid([propBars], '4/4', 400, 1, 80)
+  const slack = gStr.bars[0].width - gNat.bars[0].width
+  const d0Nat = gNat.bars[0].digitAt(0); const d2Nat = gNat.bars[0].digitAt(2); const d3Nat = gNat.bars[0].digitAt(3)
+  const d0Str = gStr.bars[0].digitAt(0); const d2Str = gStr.bars[0].digitAt(2); const d3Str = gStr.bars[0].digitAt(3)
+  assertNear('beat 0 stays fixed when slack is added', d0Str, d0Nat)
+  assertNear('half note span grows by 2/4 of slack', (d2Str - d0Str) - (d2Nat - d0Nat), slack * 0.5)
+  assertNear('quarter note span grows by 1/4 of slack', (d3Str - d2Str) - (d3Nat - d2Nat), slack * 0.25)
+
+  // One row has _key, both have _timeSig and _repeatStart: lead reserves all three and digits align
+  const k0 = mkRow(0, '笛子', [full({ _timeSig: '3/4', _repeatStart: true })])
+  const k1 = mkRow(1, '单簧管', [full({ _key: 'Bb', _timeSig: '3/4', _repeatStart: true })])
+  const gLead = planGrid([k0.measures, k1.measures], '4/4', 700, 4, 80)
+  assertEq('lead reserves key (32) + timeSig (24) + repeatStart (12) = 68', gLead.bars[0].lead, 68)
+  const ks0 = renderRowOnGrid(k0, '4/4', gLead, { top: true, partIndex: 0, isDark: false })[0].svg
+  const ks1 = renderRowOnGrid(k1, '4/4', gLead, { top: false, partIndex: 1, isDark: false })[0].svg
+  assertNear('digits align after per-row _key + shared _timeSig + _repeatStart', noteTexts(ks0).map((t) => t.x), noteTexts(ks1).map((t) => t.x))
+  const ts0 = svgTexts(ks0).find((t) => t.text === '3/4')!
+  const ts1 = svgTexts(ks1).find((t) => t.text === '3/4')!
+  assertNear('_timeSig aligns vertically across rows', ts0.x, ts1.x)
+
+  // Top headroom: tall ornament stack + volta lifts volta and increases RowLine.up
+  const plainTop = mkRow(0, '笛子', [full({ _volta: 1 })])
+  const crowdTop = mkRow(0, '笛子', [bar([note({ degree: 1, octave: 2, ornaments: ['trill', 'duoyin', 'tongueTK'] }), note({ degree: 2 }), note({ degree: 3 }), note({ degree: 4 })], { _volta: 1 })])
+  const gH = planGrid([crowdTop.measures], '4/4', 700, 4, 80)
+  const plainL = renderRowOnGrid(plainTop, '4/4', gH, { top: true, partIndex: 0, isDark: false })[0]
+  const crowdL = renderRowOnGrid(crowdTop, '4/4', gH, { top: true, partIndex: 0, isDark: false })[0]
+  assertEq(`crowded top volta increases up (${crowdL.up} > ${plainL.up})`, crowdL.up > plainL.up, true)
+})
+
+describe('full_score.xml on a shared grid', () => {
+  const s = buildFullScore(fileParts)
+  const grid = planGrid(s.rows.map((r) => r.measures), s.timeStr, 1200, 4, 100)
+  assertEq('8 bars at 4/line (width 1200) -> 2 lines', [grid.lines, grid.bars.length], [2, 8])
+  const rowLines = s.rows.map((r, i) => renderRowOnGrid(r, s.timeStr, grid, { top: i === 0, partIndex: i, isDark: false }))
+  assertEq('every row produces 2 RowLines', rowLines.map((ls) => ls.length), s.rows.map(() => 2))
+  // Check beat 0 of bar 0 across all playing rows (skip 鼓 which rests in bar 0)
+  const bar0FirstXs = rowLines.filter((_, i) => i !== 3).map((ls) => noteTexts(ls[0].svg)[0].x)
+  const drumRest0X = restZeroTexts(rowLines[3][0].svg)[0].x
+  assertNear('all 6 playing rows + 鼓 rest 0 align at bar 0 beat 0', [...bar0FirstXs, drumRest0X], Array(7).fill(grid.bars[0].digitAt(0)))
+  // Check every bar's slotEnd is strictly > digitAt(0)
+  assertEq('slotEnd(0) > digitAt(0) for every bar', grid.bars.every((b: GridBar) => b.slotEnd(0) > b.digitAt(0)), true)
+  // Check no two digits of any row on any line are closer than DIGIT_WIDTH
+  let minAnyGap = Infinity
+  for (const ls of rowLines) {
+    for (const l of ls) {
+      const xs = noteTexts(l.svg).map((t) => t.x)
+      for (let i = 1; i < xs.length; i++) minAnyGap = Math.min(minAnyGap, xs[i] - xs[i - 1])
+    }
+  }
+  assertEq(`full_score.xml: no two digits closer than ${DIGIT_W} (got ${minAnyGap.toFixed(2)})`, minAnyGap >= DIGIT_W, true)
+  // Narrower width wraps cleanly when 4 dense bars exceed available
+  const narrow = planGrid(s.rows.map((r) => r.measures), s.timeStr, 900, 4, 100)
+  assertEq('narrower width breaks early (> 2 lines)', narrow.lines > 2, true)
+  assertEq('noteBeats sanity', noteBeats(note()), 1)
 })
 
 console.log(`\nResults: ${pass} passed, ${fail} failed`)
