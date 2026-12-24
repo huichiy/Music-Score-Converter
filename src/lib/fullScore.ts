@@ -259,6 +259,18 @@ export function collectParts(
   return { parts, failed }
 }
 
+/**
+ * An edit of one part of a file, ready to keep: `shown` as it was saved on screen, `fileKey` the part's own
+ * key, `shownKey` the key it was shown in. Saved while transposed, it is moved back to the part's own key,
+ * so the part stays in step with the others and the transposition still applies to all of them. Text saved
+ * with another `Key:` than the one shown is a change of key by hand and stays as written.
+ */
+export function keepEdit(shown: ParsedPart, fileKey: string, shownKey: string): { part: ParsedPart; transposed: boolean } {
+  if (shownKey === fileKey || shown.keyStr !== shownKey) return { part: shown, transposed: false }
+  const measures = transposeNoteObjects(shown.measures, shownKey, fileKey) as MeasureArray[]
+  return { part: { ...shown, measures, keyStr: fileKey }, transposed: true }
+}
+
 /** `parts` are the ticked ones, any order. Throws a ScoreFileError when empty. */
 export function buildFullScore(parts: FullPart[]): FullScore {
   if (parts.length === 0) throw new ScoreFileError('至少要选一个声部')

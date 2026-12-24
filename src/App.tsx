@@ -1,5 +1,6 @@
 import { useRef, useState, useCallback, useEffect } from 'react'
 import { useScoreStore } from '@/store/scoreStore'
+import { keepEdit } from '@/lib/fullScore'
 import { useFileHandler } from '@/hooks/useFileHandler'
 import Sidebar from '@/components/Sidebar'
 import LandingPage from '@/components/LandingPage'
@@ -212,7 +213,7 @@ export default function App() {
   const handleNoteConfirm = useCallback((m: number, n: number, updated: Partial<NoteObject>) => {
     const {
       currentMeasures, currentKeyStr, originalTimeStr, originalTitleStr, originalTempoStr,
-      originalTransposeSemis, partSource, partNames, selectedPartIdx,
+      originalKeyStr, originalTransposeSemis, partSource, partNames, selectedPartIdx,
     } = useScoreStore.getState()
     if (!currentMeasures) return
 
@@ -224,18 +225,23 @@ export default function App() {
     // The edit now IS the score: rebase the "original" on it. Otherwise a score
     // edited while transposed would show 原调 for a score that is in another key,
     // and the next transpose (which starts from originalMeasures) would throw the edit away.
-    store.setOriginal(newMeasures, currentKeyStr, originalTimeStr, originalTitleStr, originalTempoStr)
+    // With several parts the transposition is every part's: the edit goes back to the part's own key instead
     if (partSource && partNames.length > 1) {
-      store.setPartEdit(selectedPartIdx, {
+      const { part, transposed } = keepEdit({
         measures: newMeasures as MeasureArray[],
         keyStr: currentKeyStr,
         timeStr: originalTimeStr,
         titleStr: originalTitleStr,
         tempoStr: originalTempoStr,
         ...(originalTransposeSemis ? { transposeSemis: originalTransposeSemis } : {}),
-      })
+      }, originalKeyStr, currentKeyStr)
+      store.setPartEdit(selectedPartIdx, part)
+      store.setOriginal(part.measures, part.keyStr, originalTimeStr, originalTitleStr, originalTempoStr)
+      if (!transposed) store.setTransposeKey('')
+    } else {
+      store.setOriginal(newMeasures, currentKeyStr, originalTimeStr, originalTitleStr, originalTempoStr)
+      store.setTransposeKey('')
     }
-    store.setTransposeKey('')
     store.setPopupNote(null)
     // edit mode stays ON — user closes it manually
 

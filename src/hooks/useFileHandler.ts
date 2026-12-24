@@ -3,7 +3,7 @@ import { Midi } from '@tonejs/midi'
 import { useScoreStore } from '@/store/scoreStore'
 import { transposeNoteObjects } from '@/lib/parser'
 import { renderJianpuSVG } from '@/lib/renderer'
-import { buildFullScore, collectParts, transposeFullScore } from '@/lib/fullScore'
+import { buildFullScore, collectParts, keepEdit, transposeFullScore } from '@/lib/fullScore'
 import type { FullScore } from '@/lib/fullScore'
 import { renderFullScoreSVG } from '@/lib/fullScoreSvg'
 import { parseFromText } from '@/lib/editor'
@@ -296,8 +296,8 @@ export function useFileHandler(mainContentRef: React.RefObject<HTMLElement | nul
   // the old file's name. `fresh: true` selects the OCR behaviour.
   const loadFromText = useCallback((text: string, opts?: { fresh?: boolean }): string => {
     const {
-      currentKeyStr, originalTimeStr, originalTempoStr, originalTitleStr, originalTransposeSemis,
-      partSource, partNames, selectedPartIdx, partEdits, scoreView, hiddenParts, currentFile,
+      currentKeyStr, originalKeyStr, originalTimeStr, originalTempoStr, originalTitleStr, originalTransposeSemis,
+      partSource, partNames, selectedPartIdx, partEdits, transposeKey,
     } = useScoreStore.getState()
     const fresh = opts?.fresh ?? false
     const parsed = fresh
@@ -305,46 +305,30 @@ export function useFileHandler(mainContentRef: React.RefObject<HTMLElement | nul
       : parseFromText(text, currentKeyStr, originalTimeStr, originalTempoStr, originalTitleStr)
     const title = parsed.titleStr || (fresh ? '' : originalTitleStr) || '简谱导入'
 
-    const nextEdits = !fresh && partSource && partNames.length > 1
-      ? {
-          ...partEdits,
-          [selectedPartIdx]: {
-            measures: parsed.measures as MeasureArray[],
-            keyStr: parsed.keyStr,
-            timeStr: parsed.timeStr,
-            titleStr: title,
-            tempoStr: parsed.tempoStr,
-            ...(originalTransposeSemis ? { transposeSemis: originalTransposeSemis } : {}),
-          },
-        }
-      : undefined
-
-    let nextFull: { base: FullScore; shown: FullScore; failed: string[] } | null = null
-    let svg: string
-    if (!fresh && scoreView === 'full' && partSource && nextEdits) {
-      const res = computeFullScore(partSource, partNames, nextEdits, hiddenParts, currentFile?.name ?? '', '')
-      if (!('empty' in res)) {
-        nextFull = res
-        svg = renderFull(res.shown)
-      } else {
-        svg = renderScore(parsed.measures, parsed.keyStr, parsed.timeStr, title, parsed.tempoStr)
-      }
-    } else {
-      svg = renderScore(parsed.measures, parsed.keyStr, parsed.timeStr, title, parsed.tempoStr)
+    const saved: ParsedPart = {
+      measures: parsed.measures as MeasureArray[],
+      keyStr: parsed.keyStr,
+      timeStr: parsed.timeStr,
+      titleStr: title,
+      tempoStr: parsed.tempoStr,
+      ...(!fresh && originalTransposeSemis ? { transposeSemis: originalTransposeSemis } : {}),
     }
+    // One part of several: kept in its own key, the transposition stays every part's (see keepEdit)
+    const several = !fresh && !!partSource && partNames.length > 1
+    const kept = several ? keepEdit(saved, originalKeyStr, currentKeyStr) : { part: saved, transposed: false }
+    const svg = renderScore(parsed.measures, parsed.keyStr, parsed.timeStr, title, parsed.tempoStr)
 
     loadRun.current++   // a file still being read must not land on top of this score
     useScoreStore.getState().commitScore({
-      originalMeasures: parsed.measures,
-      originalKeyStr: parsed.keyStr,
+      originalMeasures: kept.part.measures,
+      originalKeyStr: kept.part.keyStr,
       originalTimeStr: parsed.timeStr,
       originalTitleStr: title,
       originalTempoStr: parsed.tempoStr,
       currentMeasures: parsed.measures,
       currentKeyStr: parsed.keyStr,
-      transposeKey: '',
-      ...(nextEdits ? { partEdits: nextEdits } : {}),
-      ...(nextFull ? { fullScore: nextFull.shown, baseFullScore: nextFull.base } : {}),
+      transposeKey: kept.transposed ? transposeKey : '',
+      ...(several ? { partEdits: { ...partEdits, [selectedPartIdx]: kept.part } } : {}),
       ...(fresh ? {
         currentFile: null,
         partSource: null,

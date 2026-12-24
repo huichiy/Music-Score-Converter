@@ -2,13 +2,13 @@
 // shared marks, concert keys of transposing parts, transposing a whole score.
 // Run via: npx tsx scripts/test-full-score.ts
 
-import { FAMILY_LABEL, familyOf, scoreOrder, buildFullScore, transposeFullScore, collectParts } from '../src/lib/fullScore'
+import { FAMILY_LABEL, familyOf, scoreOrder, buildFullScore, transposeFullScore, collectParts, keepEdit } from '../src/lib/fullScore'
 import type { Family, FullPart, FullRow, FullScore } from '../src/lib/fullScore'
 import { useScoreStore } from '../src/store/scoreStore'
 import type { PartSource } from '../src/lib/scoreFile'
 import { computeOrigIdxMap, parseFromText } from '../src/lib/editor'
 import { noteBeats } from '../src/lib/duration'
-import { jianpuToSemitone } from '../src/lib/parser'
+import { jianpuToSemitone, transposeNoteObjects } from '../src/lib/parser'
 import { renderRowOnGrid } from '../src/lib/renderer'
 import type { RowLine } from '../src/lib/renderer'
 import { renderFullScoreSVG } from '../src/lib/fullScoreSvg'
@@ -821,7 +821,7 @@ describe('fullScoreSvg: names, brackets, barlines, repeats, measure numbers', ()
   assertNear('names sit 12px left of bracket', sys0Names[0].x, b0Wind.x - 12)
 
   // System line at left joins all rows (10px right of bracket)
-  const systemX = b0Wind.x + 10
+  const systemX = b0Wind.x + 14
   const lines = svgLines(svg)
   const sys0LeftLine = lines.find((l) => Math.abs(l.x1 - systemX) < 0.01 && Math.abs(l.x2 - systemX) < 0.01 && Math.abs(l.y1 - (ys0[0] - 18)) < 0.01 && Math.abs(l.y2 - (ys0[6] + 8)) < 0.01 && l.sw === 1)
   assertEq('system line at left joins all rows (ys[0]-18 to ys[6]+8)', !!sys0LeftLine, true)
@@ -1015,6 +1015,17 @@ describe('fullScoreSvg: speed (30 parts × 200 bars under 2 s)', () => {
 })
 
 // ── Task 4: collectParts & store actions ─────────────────────
+
+describe('keepEdit: an edit made while transposed', () => {
+  const own = part(quarters(1, 4, 5, 7).map((_, i) => full(i === 2 ? { _key: 'A' } : {})), { keyStr: 'D', transposeSemis: -2 })
+  const shown = { ...own, measures: transposeNoteObjects(own.measures, 'D', 'G') as MeasureArray[], keyStr: 'G' }
+  const kept = keepEdit(shown, 'D', 'G')
+  assertEq('goes back to the part\'s own key, the transposition stays', [kept.part.keyStr, kept.transposed, kept.part.transposeSemis], ['D', true, -2])
+  assertEq('note for note, key changes too', kept.part.measures.map((m) => [m._key, m.map((n) => [n.degree, n.octave, n.accidental])]), own.measures.map((m) => [m._key, m.map((n) => [n.degree, n.octave, n.accidental])]))
+  assertEq('not transposed: kept as it is', keepEdit(own, 'D', 'D'), { part: own, transposed: false })
+  const byHand = { ...own, keyStr: 'F' }
+  assertEq('a key typed in the text editor is a change of key', keepEdit(byHand, 'D', 'G'), { part: byHand, transposed: false })
+})
 
 describe('collectParts', () => {
   const xmlSource: PartSource = { kind: 'xml', doc }
