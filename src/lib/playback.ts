@@ -34,7 +34,7 @@ const MAX_PASSES = 8
  * `{1}`, so `{1} {3}` plays `{1}`, `{1}`, `{3}`. A `:|` sends a pass back; so does
  * the end of pass k's ending (k >= 2) when the bracket has a later ending,
  * because Route B writes `:|` on the `{1}` bar only. An ending past the first with no
- * `{1}` before it (back to the last `|:`) is a plain bar, played whenever it is reached.
+ * `{1}` before it in its section is a plain bar, played whenever it is reached.
  *
  * A `:|` with no `|:` of its own repeats from the end of the previous repeated
  * section (from the start of the score when there was none), which is standard
@@ -60,15 +60,18 @@ export function expandRepeats(measures: Measure[]): ExpandedEntry[] {
     const m = measures[idx]
     return Array.isArray(m) ? (m as MeasureArray) : null
   }
-  // A `{2}` (or higher) with no `{1}` before it, back to the last `|:`, is no ending:
-  // the bar is simply played
+  // A `{2}` (or higher) with no `{1}` before it in its section is no ending: the bar is simply
+  // played. A section ends at the next `|:`, or at the first bar without a volta after a `:|`
   const plain = new Set<number>()
   let firstEnding = false
+  let sentBack = false
   for (let k = 0; k < measures.length; k++) {
-    if (arrOf(k)?._repeatStart) firstEnding = false
-    const n = arrOf(k)?._volta
+    const arr = arrOf(k)
+    const n = arr?._volta
+    if (arr?._repeatStart || (sentBack && n === undefined)) firstEnding = sentBack = false
     if (n === 1) firstEnding = true
     else if (n !== undefined && n > 1 && !firstEnding) plain.add(k)
+    if (arr?._repeatEnd) sentBack = true
   }
   const voltaOf = (idx: number): number | undefined => (plain.has(idx) ? undefined : arrOf(idx)?._volta)
 

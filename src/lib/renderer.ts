@@ -62,7 +62,6 @@ const WORDS_REST = 20
 const WORDS_CHAR_WIDTH = 6
 const WORDS_GAP = 8
 const WORDS_SQUEEZE = 0.75 // narrower than this share of their width, words are unreadable
-const WORDS_AIR = 1.5 // what comes closer than this over a lone label touches it
 // How far above the baseline each mark reaches at most (see the drawing code of each)
 const ARTICULATION_REACH = 29
 const TUPLET_LINE_REACH = 28.5
@@ -618,10 +617,10 @@ function placeOrnaments(
   })
 }
 
-const topOf = (marks: Placed[]) => marks.reduce((top, m) => Math.max(top, m.top), 0)
+const topOf = (marks: Mark[]) => marks.reduce((top, m) => Math.max(top, m.top), 0)
 
 // Their boxes for signs and words, which keep SIGN_GAP to the sides of them too
-const aboveOfOrnaments = (marks: Placed[]): Above[] => marks.map(m => ({ x1: m.x1 - SIGN_GAP, x2: m.x2 + SIGN_GAP, rise: m.top }))
+const aboveOfOrnaments = (marks: Placed[]): Above[] => marks.map(m => ({ x1: m.x1 - SIGN_GAP, x2: m.x2 + SIGN_GAP, rise: m.top, rough: true }))
 
 // A wavy line from (x1, y1) to (x2, y2): four bows, one to each side in turn
 function wavyPath(x1: number, y1: number, x2: number, y2: number): string {
@@ -826,13 +825,15 @@ function renderTieArc(els: string[], arc: OpenArc, end: number, color: string): 
   return { ...drawArc(els, arc, end, color, base, 8, 'class="jn-tie" '), rise: TIE_REACH + base - TIE_BASE, lifted: base > own }
 }
 
-// Whether an arc runs into the ink of a mark, or closer to it than ARC_AIR. Walked point by point:
-// a mark that reaches an arc's height stands beside one of its ends
+// Whether an arc runs into the ink of a mark, or closer to it than ARC_AIR. Walked point by point
+// where it is over the mark (or beside it, at an end)
 function arcTouches(arc: DrawnArc, mark: Mark): boolean {
   const near = ARC_HALF_STROKE + ARC_AIR
   if (mark.x1 > arc.x2 + near || mark.x2 < arc.x1 - near) return false
-  for (let i = 0; i <= 40; i++) {
-    const t = i / 40
+  const at = (x: number) => Math.min(1, Math.max(0, (x - arc.x1) / (arc.x2 - arc.x1)))
+  const [from, to] = [at(mark.x1 - near), at(mark.x2 + near)]
+  for (let i = 0; i <= 20; i++) {
+    const t = from + (to - from) * i / 20
     const x = arc.x1 + t * (arc.x2 - arc.x1)
     const rise = arc.base + 2 * arc.bow * t * (1 - t)
     if (Math.hypot(Math.max(mark.x1 - x, 0, x - mark.x2), Math.max(mark.foot - rise, 0, rise - mark.top)) < near) return true
@@ -841,12 +842,13 @@ function arcTouches(arc: DrawnArc, mark: Mark): boolean {
 }
 
 // Something drawn above a line's baseline: where it lies across, and how high it reaches. An arc
-// drawn whole carries its curve (`base`, `bow`); a slur still open is only its box (`open`)
-interface Above { x1: number; x2: number; rise: number; base?: number; bow?: number; open?: true }
+// drawn whole carries its curve (`base`, `bow`); one still open is a box from `foot` up. `rough`: a
+// note's outline, more air than ink: a lone label goes by the marks themselves
+interface Above { x1: number; x2: number; rise: number; base?: number; bow?: number; foot?: number; rough?: true }
 
 // The lowest and highest point of `a` between x1 and x2
 function heightsOver(a: Above, x1: number, x2: number): { low: number; high: number } {
-  if (a.base === undefined) return { low: 0, high: a.rise }
+  if (a.base === undefined) return { low: a.foot ?? 0, high: a.rise }
   const t1 = Math.max(0, (x1 - a.x1) / (a.x2 - a.x1))
   const t2 = Math.min(1, (x2 - a.x1) / (a.x2 - a.x1))
   const at = (t: number) => a.base! + 2 * a.bow! * t * (1 - t)
@@ -854,14 +856,18 @@ function heightsOver(a: Above, x1: number, x2: number): { low: number; high: num
 }
 
 // How far above the baseline a lone word label across x1..x2 rests: at WORDS_REST, or over whatever
-// reaches into it there. An arc that only passes over it leaves it where it is
-function loneWordsRise(above: Above[], x1: number, x2: number): number {
-  const under = above.filter(a => !a.open && a.x1 < x2 && a.x2 > x1).map(a => heightsOver(a, x1, x2))
+// reaches into it there. A slur stays above a resting label; one lifted by something else goes over it too
+function loneWordsRise(above: Above[], ink: Mark[], x1: number, x2: number): number {
+  const across = (a: { x1: number; x2: number }) => a.x1 < x2 && a.x2 > x1
+  const under = [
+    ...above.filter(a => !a.rough && across(a)).map(a => heightsOver(a, x1, x2)),
+    ...ink.filter(across).map(m => ({ low: m.foot, high: m.top })),
+  ]
   let rise = WORDS_REST
   for (let again = true; again;) {
     again = false
     for (const { low, high } of under) {
-      if (high > rise && low < rise + WORDS_HEIGHT + WORDS_AIR) {
+      if (high > rise && low < rise + WORDS_HEIGHT) {
         rise = high + SIGN_GAP
         again = true
       }
@@ -876,8 +882,8 @@ function aboveOfNote(note: NoteObject, x: number, numXOffset: number, redrawn: b
   const up = Math.max(0, note.octave)
   const dots = drawsOctaveDots(note, redrawn) && up > 0 ? 13.5 + 6 * up : 0
   const mark = note.articulation && !note.rest && !note.tie ? ARTICULATION_REACH + 6 * up : 0
-  const above = [{ x1: x + numXOffset - 2, x2: x + numXOffset + 13, rise: Math.max(dots, mark) }]
-  if (drawsGrace(note)) above.push({ x1: x, x2: x + graceRoomOf(note), rise: 11.2 + 5 * note.graceNote!.octave })
+  const above: Above[] = [{ x1: x + numXOffset - 2, x2: x + numXOffset + 13, rise: Math.max(dots, mark), rough: true }]
+  if (drawsGrace(note)) above.push({ x1: x, x2: x + graceRoomOf(note), rise: 11.2 + 5 * note.graceNote!.octave, rough: true })
   above.push(...aboveOfOrnaments(orns))
   return above
 }
@@ -1068,35 +1074,45 @@ function drawScore(
   // they may run left of their bar. `lineStartX`: right of the line's measure number
   let lineAbove: Above[] = []
   let lineStartX = startX
-  // The line's ornaments and its drawn arcs (`at`: where in svgElements), for settleArcs, and the
-  // lowest ceiling of its bars
-  let lineInk: Placed[] = []
-  let lineArcs: { render: typeof renderSlurArc; arc: OpenArc; end: number; at: number }[] = []
-  let lineCeiling = SIGN_TOP
-  const arcOnLine = (render: typeof renderSlurArc, arc: OpenArc, end: number) => {
-    lineArcs.push({ render, arc: { ...arc }, end, at: svgElements.length })
-    return clearOfLabels(render(svgElements, arc, end, svgColor))
-  }
-  // An arc goes above the ornaments of its own notes. One of a note beside it can still stand where an
-  // end comes down: that arc is raised over it too. Only now are all the line's ornaments placed
-  const settleArcs = () => {
-    for (const { render, arc, end, at } of lineArcs) {
-      const out: string[] = []
-      let drawn = render(out, arc, end, svgColor)
-      for (;;) {
-        const hit = lineInk.filter(m => m.top + ARC_OVER > drawn.base && arcTouches(drawn, m))
-        if (hit.length === 0) break
-        arc.over = topOf(hit)
-        drawn = render(out, arc, end, svgColor)
-      }
-      if (out.length === 1) continue
-      svgElements[at] = out[out.length - 1]
-      clearOfLabels(drawn)
-      lack('sign', Math.ceil(drawn.rise - lineCeiling))
+  // The marks of the line's notes with its resting word labels, and its drawn arcs (`at`: where in
+  // svgElements), for settleArc, and how high its bars let an arc go (the header aside: clearOfHeader)
+  let lineInk: Mark[] = []
+  interface LineArc { render: typeof renderSlurArc; arc: OpenArc; end: number; at: number }
+  let lineArcs: LineArc[] = []
+  let lineBars: { x1: number; ceiling: number }[] = []
+  // An arc goes above the ornaments of its own notes. Any other ink can still stand where an end comes
+  // down (an accent over an octave dot, a mark of the note beside it): the arc is raised over it too
+  const settleArc = ({ render, arc, end, at }: LineArc): DrawnArc => {
+    const out: string[] = []
+    let drawn = render(out, arc, end, svgColor)
+    for (;;) {
+      const hit = lineInk.filter(m => m.top + ARC_OVER > drawn.base && arcTouches(drawn, m))
+      if (hit.length === 0) break
+      arc.over = topOf(hit)
+      drawn = render(out, arc, end, svgColor)
     }
+    svgElements[at] = out[out.length - 1]
+    clearOfLabels(drawn)
+    if (out.length > 1) {
+      const over = lineBars.filter((bar, k) => bar.x1 < drawn.x2 && (lineBars[k + 1]?.x1 ?? Infinity) > drawn.x1)
+      lack('sign', Math.ceil(drawn.rise + ARC_HALF_STROKE - Math.min(...over.map(bar => bar.ceiling))))
+    }
+    return drawn
+  }
+  const arcOnLine = (render: typeof renderSlurArc, arc: OpenArc, end: number): DrawnArc => {
+    const placed = { render, arc: { ...arc }, end, at: svgElements.length }
+    lineArcs.push(placed)
+    return settleArc(placed)
+  }
+  // How high the ends of an arc still open will be: over what already reaches its own height (`own`)
+  const openBase = (arc: OpenArc, own: number) =>
+    Math.max(own, Math.max(arc.over, topOf(lineInk.filter(m => m.x2 > arc.x && m.top > own))) + ARC_OVER)
+  // Once more when the line is complete: what stands after an arc is only placed now
+  const settleArcs = () => {
+    lineArcs.forEach(settleArc)
     lineInk = []
     lineArcs = []
-    lineCeiling = SIGN_TOP
+    lineBars = []
   }
   // Signs or words of an earlier bar that run past its end: the next bar's clear them
   let carried: Above[] = []
@@ -1282,7 +1298,7 @@ function drawScore(
     // The highest anything over this bar may reach: a sign, words, ornaments and what is raised over them
     const ceilingAt = (x: number) => measureArr._volta !== undefined || (line === 0 && x < headerRight) ? SIGN_TOP_LOW
       : hairpinAbove ? SIGN_TOP_HAIRPIN : SIGN_TOP
-    lineCeiling = Math.min(lineCeiling, ceilingAt(measureStartX))
+    lineBars.push({ x1: measureStartX, ceiling: ceilingAt(Infinity) })
 
     const voltaHead = measureArr._volta !== undefined && prevVoltaNum !== measureArr._volta
     // Right of the measure number and of a volta's "N." label: where a sign or an arc may begin
@@ -1413,6 +1429,8 @@ function drawScore(
       if (slur.stop) slur.over = Math.max(slur.over, top)
       if (tie.stop) tie.over = Math.max(tie.over, top)
       if (tupletStartX !== null) tupletOver = Math.max(tupletOver, top)
+      const marks = marksOfNote(note, x, numXOffset, isRedrawn, orns)
+      lineInk.push(...marks)
       const underSlur = !!slur.stop || slurEnds.has(note)
       const underTie = !!tie.stop || tieEnds.has(note)
 
@@ -1451,10 +1469,11 @@ function drawScore(
       }
 
       if (underTie) {
-        const tieLift = Math.max(tie.lift, tie.over + ARC_OVER - TIE_BASE)
-        tupletTies.push({ foot: TIE_BASE + tieLift - ARC_HALF_STROKE, top: TIE_REACH + tieLift + ARC_HALF_STROKE })
+        // `foot`: where it would run, were it not raised over a mark (which is then in the bracket's way too)
+        const base = openBase(tie, TIE_BASE + tie.lift)
+        tupletTies.push({ foot: TIE_BASE + tie.lift - ARC_HALF_STROKE, top: TIE_REACH + base - TIE_BASE + ARC_HALF_STROKE })
       }
-      if (underSlur) tupletSlur = Math.max(tupletSlur, SLUR_REACH + Math.max(0, slur.over + ARC_OVER - SLUR_BASE) + ARC_HALF_STROKE)
+      if (underSlur) tupletSlur = Math.max(tupletSlur, SLUR_REACH + openBase(slur, SLUR_BASE) - SLUR_BASE + ARC_HALF_STROKE)
 
       const extraBeats = renderExtensionDashes(svgElements, note, x, numXOffset, noteWidth, currentY, svgColor)
 
@@ -1469,7 +1488,6 @@ function drawScore(
 
       renderBeamingUnderlines(svgElements, measureArr, j, slotX, x, slotEnd, naturalWidth, currentY, cumulative, beamGroup, svgColor)
       above.push(...aboveOfNote(note, x, numXOffset, isRedrawn, orns))
-      lineInk.push(...orns)
       // How high this note's ornaments reach, with what is raised over them
       const reach = top === 0 ? 0 : Math.max(top,
         underSlur && top + ARC_OVER > SLUR_BASE ? top + ARC_OVER + SLUR_REACH - SLUR_BASE : 0,
@@ -1477,7 +1495,6 @@ function drawScore(
         note.tuplet && top + TUPLET_OVER > TUPLET_BASE ? top + TUPLET_OVER + TUPLET_DIGIT_REACH - TUPLET_BASE : 0)
       if (reach > 0) lack('sign', Math.ceil(reach - ceilingAt(x)))
       if (numberDigits > 0 || voltaHead || line === 0) {
-        const marks = marksOfNote(note, x, numXOffset, isRedrawn, orns)
         for (const m of marks) clearOfHeader(m.x1, m.top)
         if (reach > top) marks.push({ x1: x + numXOffset, x2: x + numXOffset + 11, foot: top, top: reach })
         // Every digit but a 1 reaches a little past its 6px
@@ -1543,13 +1560,19 @@ function drawScore(
       const words = directions.filter((_, k) => kinds[k] !== 'segno' && kinds[k] !== 'coda').map(spellSigns)
       const widthOf = (line: string[]) => line.join('').length * WORDS_CHAR_WIDTH + (line.length - 1) * WORDS_GAP
       // Arcs still open here run on past the bar
-      if (slur.stop) above.push({ x1: slur.x, x2: currentX, rise: SLUR_REACH + Math.max(0, slur.over + ARC_OVER - SLUR_BASE), open: true })
-      if (tie.stop) above.push({ x1: tie.x, x2: currentX, rise: TIE_REACH + Math.max(tie.lift, tie.over + ARC_OVER - TIE_BASE) })
+      if (slur.stop) {
+        const base = openBase(slur, SLUR_BASE)
+        above.push({ x1: slur.x, x2: currentX, rise: SLUR_REACH + base - SLUR_BASE, foot: base - ARC_HALF_STROKE })
+      }
+      if (tie.stop) {
+        const base = openBase(tie, TIE_BASE + tie.lift)
+        above.push({ x1: tie.x, x2: currentX, rise: TIE_REACH + base - TIE_BASE, foot: base - ARC_HALF_STROKE })
+      }
       // Several directions, or an earlier bar's running into this one: everything is measured. So is
       // a lone label that something (a dot, an arc, an ornament) reaches into where it would rest
       const several = directions.length > 1 || carried.length > 0
       const loneRise = several || words.length === 0 ? WORDS_REST
-        : loneWordsRise([...lineAbove, ...above], currentX - 4 - widthOf(words), currentX - 4)
+        : loneWordsRise([...lineAbove, ...above], lineInk, currentX - 4 - widthOf(words), currentX - 4)
       if (signs.length > 0) {
         const x = labelEnd + 2
         const width = signs.length * (SIGN_SIZE + SIGN_GAP) - SIGN_GAP
@@ -1582,6 +1605,9 @@ function drawScore(
           // Words as high as a volta's "N." go below it: the label stays where it is
           if (voltaLabels.some(l => l.x1 < right && l.x2 > x)) lack('volta', rise + height + SIGN_GAP - LABEL_REACH)
           if (right > maxTotalWidth) maxTotalWidth = right
+        } else {
+          // A slur's end can come down close over it (the letters end a little short of the reckoned width)
+          lineInk.push({ x1: right - width + 1.5, x2: right, foot: WORDS_REST, top: WORDS_REST + WORDS_HEIGHT })
         }
         const box = { x1: right - width, x2: right, rise: rise + height }
         drawn.push(box)

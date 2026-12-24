@@ -487,6 +487,12 @@ describe('an ending with no first ending before it is a plain bar (followups-202
   assertEq('a {1} before the last |: does not count',
     order([m1(1, open), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4, open), m1(5, { _volta: 2 }), m1(6)]),
     [0, 1, 0, 2, 3, 4, 5])
+  // Both were skipped on the first pass of the new section, and there was no second
+  assertEq('nor does a {1} of a repeat that is over',
+    order([m1(1, open), m1(2, { _volta: 1, _repeatEnd: true }), m1(3, { _volta: 2 }), m1(4), m1(5, { _volta: 2 }), m1(6)]),
+    [0, 1, 0, 2, 3, 4, 5])
+  assertEq('nor when the first repeat never had its {2}',
+    order([m1(1, open), m1(2, { _volta: 1, _repeatEnd: true }), m1(3), m1(4, { _volta: 2 }), m1(5)]), [0, 1, 0, 2, 3, 4])
   // {1} B | C :| {2} D :| {3} E: the bracket after C has no {1} of its own
   assertEq('a {1} further back than the bracket still counts', order([
     m1(1, open), m1(2, { _volta: 1 }), m1(3, { _repeatEnd: true }), m1(4, { _volta: 2, _repeatEnd: true }), m1(5, { _volta: 3 }),

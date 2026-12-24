@@ -513,11 +513,14 @@ export function serializeToText(
   let text = writeText(measures, keyStr, timeStr, tempoStr, titleStr)
   // Only a held note is ever spelled anew
   if (!measures.some(m => Array.isArray(m) && m.some(n => n.tie))) return text
-  let read = parseFromText(text)
+  // The header as it was given: a `Time: 3+2/8` or `Time: none` (ABC) has no other reading, so the
+  // editor falls back on the score's own
+  const readBack = (t: string) => parseFromText(t, keyStr, timeStr, tempoStr, titleStr)
+  let read = readBack(text)
   for (let k = 0; k < SETTLE_LIMIT; k++) {
     const next = writeText(read.measures, read.keyStr, read.timeStr, read.tempoStr, read.titleStr)
     if (next === text) break
-    const after = parseFromText(next)
+    const after = readBack(next)
     if (heard(after.measures, after.keyStr) !== heard(read.measures, read.keyStr)) break
     text = next
     read = after

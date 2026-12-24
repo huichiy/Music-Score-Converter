@@ -1072,8 +1072,15 @@ describe('A lone word label stays above what is under it', () => {
   const riseOf = (svg: string, word = 'Fine') => mainNotes(svg)[0].y - byText(svg, word)[0].y
   assertEq('nothing under it, or one dot: the label rests 20 up',
     [riseOf(last({})), riseOf(last({ octave: 1 }))], [20, 20])
-  assertEq('a second dot: 2 above it', riseOf(last({ octave: 2 })), 27.5)
-  assertNear('a slur ending under it: over that end of the slur', riseOf(last({ slurStop: true }, { slurStart: true }, 'D.C.'), 'D.C.'), 33.49)
+  assertEq('a second dot under it: 2 above that', riseOf(last({ type: 'eighth', octave: 2 })), 27.5)
+  assertEq('…or an articulation, by its own height', (['staccato', 'accent', 'marcato'] as const).map(articulation =>
+    riseOf(last({ type: 'eighth', articulation }))), [25.5, 29, 31])
+  assertEq('dots or an articulation beside it (a quarter): it rests',
+    [riseOf(last({ octave: 2 })), riseOf(last({ articulation: 'staccato' }))], [20, 20])
+  // The label's top is 29 up; the end of a slur, 30 up, goes 2 above it
+  const slurY = (svg: string) => mainNotes(svg)[0].y - Number(/<path d="M [\d.]+,([\d.]+)/.exec(svg)![1])
+  const ended = last({ type: 'eighth', slurStop: true }, { slurStart: true }, 'D.C.')
+  assertEq('a slur ending over it: the label rests, the slur goes up 1', [riseOf(ended, 'D.C.'), slurY(ended)], [20, 31])
   assertNear('a short tie arc: over the arc',
     riseOf(last({ type: 'eighth', tie: true }, { type: 'eighth' }, 'To Coda'), 'To Coda'), 30.6)
   assertEq('a slur that only starts under it rises clear of it: it rests',
@@ -1084,6 +1091,29 @@ describe('A lone word label stays above what is under it', () => {
     measure([note(), note(), note(), note({ slurStop: true })])])), 20)
   assertEq('two dots that are not under it: it rests', riseOf(render([
     measure([note({ octave: 2 }), note(), note(), note()], { _directions: ['Fine'] }), bar()])), 20)
+})
+
+describe('An arc stands above the articulations and dots under its ends', () => {
+  // The end of the first arc above the baseline
+  const arcAt = (svg: string) => mainNotes(svg)[0].y - Number([...svg.matchAll(/<path [^>]*?d="M ([\d.]+),([\d.]+) Q [\d.]+,[\d.]+ ([\d.]+),/g)]
+    .find(m => Number(m[3]) - Number(m[1]) !== 12)![2]) // 12 wide: a fermata
+  const slurred = (a: Partial<NoteObject>, b: Partial<NoteObject> = {}) =>
+    arcAt(render([measure([note({ ...a, slurStart: true }), note(), note({ ...b, slurStop: true }), note()]), bar()]))
+  assertEq('nothing, one or two dots, an accent, a fermata or a marcato: the slur stays at 30', [
+    slurred({}), slurred({ octave: 1 }), slurred({ octave: 2 }), slurred({ articulation: 'accent' }),
+    slurred({ articulation: 'fermata' }), slurred({}, { articulation: 'fermata' })], [30, 30, 30, 30, 30, 30])
+  assertEq('an accent or a marcato over an octave dot, at either end: 2 above it', [
+    slurred({ octave: 1, articulation: 'accent' }), slurred({}, { octave: 1, articulation: 'accent' }),
+    slurred({ octave: 1, articulation: 'marcato' })], [35, 35, 37])
+  assertEq('a third dot', slurred({ octave: 3 }), 33.5)
+  assertEq('one in the middle, under the bow: the slur stays', arcAt(render([
+    measure([note({ slurStart: true }), note({ octave: 1, articulation: 'accent' }), note({ slurStop: true }), note()]), bar()])), 30)
+  assertEq('a short tie from an accented note: 2 above the accent', arcAt(render([
+    measure([note(), note(), note(), note({ type: 'eighth', articulation: 'accent' })]), measure([note({ type: 'eighth', tie: true }), note()])])), 29)
+  const high = { octave: 1, articulation: 'accent' as const, slurStart: true }
+  assertEq('a sign clears the raised slur, closed in its bar or still open', [
+    touching(render([bar(), measure([note(high), note({ slurStop: true }), note()], { _directions: ['Segno'] })], '4/4', 0, 800)),
+    touching(render([bar(), measure([note(high), note(), note()], { _directions: ['Segno'] }), measure([note({ slurStop: true })])], '4/4', 0, 800))], [[], []])
 })
 
 describe('The dots of a repeat end are never over the last note', () => {

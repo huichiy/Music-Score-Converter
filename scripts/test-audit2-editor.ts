@@ -1211,6 +1211,11 @@ describe('one save settles a held chain (followups-2026-12 06)', () => {
     assertEq('…and the same sound', sounds(ms(first)), sounds(score))
   }
   assertEq('5. -. - is 5--- at once', save(ms('5. -. - |')).split('\n')[1], '| 5--- ||')
+  // An ABC `M:3+2/8` or `M:none`: the header reader has no such time, the score's own must stay
+  for (const time of ['3+2/8', 'none']) {
+    const text = serializeToText(ms('1 1/ 5 | - 2 |'), 'C', time, '')
+    assertEq(`Time: ${time} is kept`, text.split('\n')[0], `Key: C   Time: ${time}`)
+  }
   assertEq('a two-note tie of one beat stays two notes', save(ms('( 5/ 5/ ) |')).split('\n')[1], '| ( 5/ 5/ ) ||')
 })
 
