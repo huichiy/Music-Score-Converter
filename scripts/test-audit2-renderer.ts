@@ -1125,6 +1125,35 @@ describe('The header stays clear of everything on the first line', () => {
   assertEq('a tall stack under a volta: the header gap and what the label needs', voltas(both)[0].y, 60)
 })
 
+describe('A triplet bracket stands above a tie arc under it', () => {
+  const t = (o: Partial<NoteObject> = {}) => note({ type: 'eighth', tuplet: 3, ...o })
+  // The lowest ink of the bracket (its number's foot, its hooks) and the highest of the tie, above the baseline
+  const read = (svg: string) => {
+    const base = mainNotes(svg)[0].y
+    const group = /<g class="jn-tuplet">[\s\S]*?<\/g>/.exec(svg)![0]
+    const digit = texts(group)[0]
+    const tie = /<path class="jn-tie" d="M [\d.]+,([\d.]+) Q [\d.]+,([\d.]+)/.exec(svg)
+    const line = /<line x1="[\d.]+" y1="([\d.]+)"/.exec(group)
+    return { base, digit: base - digit.y, line: line ? base - +line[1] : null,
+      tie: tie ? base - (+tie[1] + +tie[2]) / 2 : 0 }
+  }
+  const clear = (ms: Measure[]) => {
+    const r = read(render(ms))
+    return [r.digit - r.tie >= 1.5, r.line! - 5 - r.tie >= 0.5]
+  }
+  assertEq('a tie inside the group', clear([measure([t(), t({ tie: true }), t()]), bar()]), [true, true])
+  assertEq('a tie that leaves the group from its last note',
+    clear([measure([t(), t(), t(), note({ type: 'eighth', tie: true, degree: 1 })]), bar()]), [true, true])
+  assertEq('a tie that comes into the group',
+    clear([measure([note({ type: 'eighth' }), t({ tie: true }), t(), t()]), bar()]), [true, true])
+  const r = read(render([measure([t(), t(), t()]), bar()]))
+  assertEq('no tie: the bracket stays at 28', [r.line, r.digit], [28, 24.5])
+  const high = read(render([measure([t({ octave: 3 }), t({ octave: 3, tie: true }), t()]), bar()]))
+  assertEq('a tie lifted clear above the bracket leaves it', high.line, 28)
+  const slurred = read(render([measure([t({ slurStart: true }), t({ tie: true }), t({ slurStop: true })]), bar()]))
+  assertEq('a slur over the tie too: the bracket goes above both', slurred.line! - 5 >= 36, true)
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)

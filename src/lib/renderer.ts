@@ -378,7 +378,7 @@ function renderVoltaBracket(
 
 // Returns what it drew, for `above`. The digit takes 12px of the bracket: a group with less than that
 // (32nds beside a three-digit measure number) gets the digit alone, never lines drawn backwards
-// `over`: the highest ornament under it, which its line and end hooks go above
+// `over`: the highest ornament (or, with a tie in the group, arc) under it, which its line and end hooks go above
 function renderTupletBracket(els: string[], x1: number, x2: number, y: number, n: number, color: string, over = 0): Above[] {
   const lift = Math.max(TUPLET_BASE, over + TUPLET_OVER) - TUPLET_BASE
   const by = y - TUPLET_BASE - lift
@@ -1366,6 +1366,10 @@ function drawScore(
     let tupletLeft = 0
     let tupletDigit = 0
     let tupletOver = 0
+    // The tie arcs (the height of their ends and of their middle) and the highest slur over the group's
+    // notes. A tie arc that runs where the bracket is gets the bracket above it, and above a slur too
+    let tupletTies: { foot: number; top: number }[] = []
+    let tupletSlur = 0
 
     // The row of 0s above already stands in for a whole-rest measure's single note
     const noteCount = isWholeMeasureRest ? 0 : measureArr.length
@@ -1383,6 +1387,8 @@ function drawScore(
         tupletLeft = note.tupletLen ?? note.tuplet
         tupletDigit = note.tuplet
         tupletOver = 0
+        tupletTies = []
+        tupletSlur = 0
       } else if (!note.tuplet) {
         tupletStartX = null
         tupletLeft = 0
@@ -1441,6 +1447,12 @@ function drawScore(
         clearLabels(tie)
       }
 
+      if (underTie) {
+        const tieLift = Math.max(tie.lift, tie.over + ARC_OVER - TIE_BASE)
+        tupletTies.push({ foot: TIE_BASE + tieLift - ARC_HALF_STROKE, top: TIE_REACH + tieLift + ARC_HALF_STROKE })
+      }
+      if (underSlur) tupletSlur = Math.max(tupletSlur, SLUR_REACH + Math.max(0, slur.over + ARC_OVER - SLUR_BASE) + ARC_HALF_STROKE)
+
       const extraBeats = renderExtensionDashes(svgElements, note, x, numXOffset, noteWidth, currentY, svgColor)
 
       if (note.dot && extraBeats === 0) {
@@ -1478,8 +1490,19 @@ function drawScore(
         if (tupletLeft === 0 && tupletStartX !== null) {
           // At a line start the bracket begins right of the measure number (its left hook ran through
           // it); elsewhere labelShift is 0 and startX is left of every group
-          const x1 = Math.max(tupletStartX + 2, startX + labelShift)
-          const bracket = renderTupletBracket(svgElements, x1, x + noteWidth - 2, currentY, tupletDigit, svgColor, tupletOver)
+          // A tie that ends under the bracket's number where it stands asks for nothing (three octave
+          // dots up); each one it goes above can bring it up into the next
+          let over = tupletOver
+          const reaches = (t: { foot: number; top: number }) =>
+            t.top > over && t.foot < TUPLET_DIGIT_REACH + Math.max(0, over + TUPLET_OVER - TUPLET_BASE)
+          for (let hit = tupletTies.filter(reaches); hit.length > 0; hit = tupletTies.filter(reaches)) {
+            over = Math.max(...hit.map(t => t.top), tupletSlur)
+          }
+          const lifted = over > tupletOver
+          // Lifted over an arc it is as high as a volta's "N.", so it starts right of that too
+          const x1 = Math.max(tupletStartX + 2, startX + labelShift, lifted ? labelEnd : 0)
+          const bracket = renderTupletBracket(svgElements, x1, x + noteWidth - 2, currentY, tupletDigit, svgColor, over)
+          if (lifted) for (const b of bracket) lack('sign', Math.ceil(b.rise - ceilingAt(b.x1)))
           for (const b of bracket) clearOfHeader(b.x1, b.rise)
           above.push(...bracket)
           tupletStartX = null
