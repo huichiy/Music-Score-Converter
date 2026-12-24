@@ -54,7 +54,7 @@ Music-Score-Converter/
 │   ├── test-ornaments.ts            — dizi ornaments: the list, Route B brackets, held notes, rests / X, `editedNote`, the drawing read back out of the SVG
 │   ├── test-audit2-ocr.ts           — audit 2: model ids, request bodies, error wording, timeout, Worker cap, merge/normalize, prompts (no network)
 │   ├── test-line-breaks.ts          — a blank line starts a new line, a bare `||` draws a double line: Route B read / write, signs after a barline, rest runs, the drawing read back out of the SVG, imports, OCR blank lines; `-.` `-/` hold a note (read, save, draw, popup edit)
-│   ├── test-full-score.ts           — the full-score model (`fullScore.ts`), shared grid (`scoreGrid.ts`) and per-row grid rendering (`renderRowOnGrid`): part families and score order, rows with shared marks, concert keys, transposing, beat alignment, tuplets, 6/8 & 5/8 whole-bar rests, line breaks, cross-line slurs/ties, `data-p` / `origIdx` (reads `tests/full_score.xml`)
+│   ├── test-full-score.ts           — the full-score model (`fullScore.ts`), shared grid (`scoreGrid.ts`), per-row grid rendering (`renderRowOnGrid`) and full-score page layout (`fullScoreSvg.ts`): part families and score order, rows with shared marks, concert keys, transposing, beat alignment, tuplets, 6/8 & 5/8 whole-bar rests, line breaks, cross-line slurs/ties, `data-p` / `origIdx`, part names, brackets, group barlines, repeats, `_doubleBar`, header/row ink clearance, narrow width, 30×200 speed (reads `tests/full_score.xml`)
 │   └── test-roundtrip-property.ts   — property test: 2000 seeded random scores through serializeToText → parseFromText keep measure count, bar lengths, expandRepeats order, playback events, markings and text (`ROUNDTRIP_SCORES=200000` for a deep check; a failure prints its replay seed)
 ├── scripts/screenshots.mjs          — README screenshot capture (Playwright, dev server on :7790)
 ├── worker/                          — Optional Cloudflare Worker (OCR proxy)
@@ -83,6 +83,7 @@ Music-Score-Converter/
 │   │   ├── scoreFile.ts             — file → LoadedScore, pure (no store, no DOM): kind check, MusicXML/MXL/MIDI/ABC reading, part listing + melody scoring, transpose options
 │   │   ├── fullScore.ts             — the full score (总谱) as data: `familyOf` / `scoreOrder` (吹管 弹拨 打击 拉弦 人声 其他), `buildFullScore` (ticked parts → rows of equal bar count, shared marks, concert keys, `barBeats`), `transposeFullScore`
 │   │   ├── scoreGrid.ts             — shared horizontal layout grid for the full score: `planGrid` (`ScoreGrid`, `GridBar`), aligns equal beats across rows using `renderer.ts`'s width/room/line-breaking helpers
+│   │   ├── fullScoreSvg.ts          — full-score SVG page assembler: `renderFullScoreSVG` (`SystemBox`), stacks `renderRowOnGrid` lines into systems with part names, family brackets, system lines, group barlines, repeat signs, double lines and `renderHeader`
 │   │   ├── parser.ts                — MusicXML parser, MIDI reader (midiToJianpu), pitch conversion, transposition
 │   │   ├── renderer.ts              — SVG layout engine (`renderJianpuSVG` for one part, `renderRowOnGrid` for a full-score row on a `ScoreGrid`)
 │   │   ├── editor.ts                — Route B serialize/parse + token positions + Route A `editedNote` / `offeredOrnaments`

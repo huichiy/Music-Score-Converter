@@ -9,6 +9,8 @@ import { noteBeats } from '../src/lib/duration'
 import { jianpuToSemitone } from '../src/lib/parser'
 import { renderRowOnGrid } from '../src/lib/renderer'
 import type { RowLine } from '../src/lib/renderer'
+import { renderFullScoreSVG } from '../src/lib/fullScoreSvg'
+import type { SystemBox } from '../src/lib/fullScoreSvg'
 import { planGrid } from '../src/lib/scoreGrid'
 import type { GridBar, ScoreGrid } from '../src/lib/scoreGrid'
 import { ScoreFileError, listParts, parseScoreXml, parseXmlPart } from '../src/lib/scoreFile'
@@ -738,6 +740,275 @@ describe('full_score.xml on a shared grid', () => {
   const narrow = planGrid(s.rows.map((r) => r.measures), s.timeStr, 900, 4, 100)
   assertEq('narrower width breaks early (> 2 lines)', narrow.lines > 2, true)
   assertEq('noteBeats sanity', noteBeats(note()), 1)
+})
+
+// ── Task 3: Full-score SVG page ──────────────────────────────
+
+interface SvgLine { x1: number; y1: number; x2: number; y2: number; sw: number }
+const svgLines = (svg: string): SvgLine[] =>
+  [...svg.matchAll(/<line x1="([\d.-]+)" y1="([\d.-]+)" x2="([\d.-]+)" y2="([\d.-]+)"[^>]*stroke-width="([\d.-]+)"/g)]
+    .map((m) => ({ x1: parseFloat(m[1]), y1: parseFloat(m[2]), x2: parseFloat(m[3]), y2: parseFloat(m[4]), sw: parseFloat(m[5]) }))
+
+interface SvgCircle { cx: number; cy: number; r: number }
+const svgCircles = (svg: string): SvgCircle[] =>
+  [...svg.matchAll(/<circle cx="([\d.-]+)" cy="([\d.-]+)" r="([\d.-]+)"/g)]
+    .map((m) => ({ cx: parseFloat(m[1]), cy: parseFloat(m[2]), r: parseFloat(m[3]) }))
+
+const svgDims = (svg: string) => {
+  const m = svg.match(/<svg[^>]*width="([\d.-]+)" height="([\d.-]+)"/)
+  return m ? { width: parseFloat(m[1]), height: parseFloat(m[2]) } : { width: 0, height: 0 }
+}
+
+const partNameTexts = (svg: string) =>
+  svgTexts(svg).filter((t) => t.attrs.includes('class="jn-part-name"'))
+
+const bracketPaths = (svg: string) =>
+  [...svg.matchAll(/<path class="jn-bracket" d="M ([\d.-]+),([\d.-]+) L ([\d.-]+),([\d.-]+) L ([\d.-]+),([\d.-]+) L ([\d.-]+),([\d.-]+)"[^>]*stroke-width="([\d.-]+)"/g)]
+    .map((m) => ({
+      hookX: parseFloat(m[1]), y1: parseFloat(m[2]),
+      x: parseFloat(m[3]), y2: parseFloat(m[6]),
+      hookLen: parseFloat(m[1]) - parseFloat(m[3]),
+      sw: parseFloat(m[9]),
+    }))
+
+/** Row groups translated to their absolute baseline y (parsed via DOMParser so nested <g>s stay intact) */
+const rowGroups = (svg: string) => {
+  const d = new DOMParser().parseFromString(svg, 'image/svg+xml')
+  return [...d.querySelectorAll('g.jn-row')].map((el) => {
+    const tr = el.getAttribute('transform') ?? ''
+    const m = tr.match(/translate\(0,\s*([\d.-]+)\)/)
+    return { y: m ? parseFloat(m[1]) : 0, inner: el.innerHTML }
+  })
+}
+
+describe('fullScoreSvg: names, brackets, barlines, repeats, measure numbers', () => {
+  const s = buildFullScore(fileParts)
+  const { svg, systems }: { svg: string; systems: SystemBox[] } = renderFullScoreSVG(s, 1100, 4, false)
+  const dims = svgDims(svg)
+
+  assertEq('valid SVG with positive dimensions', dims.width > 0 && dims.height > 0, true)
+  assertEq('header uses renderHeader (title, Key, Time, Tempo)', svg.includes('茉莉花') && svg.includes('Key: 1=D') && svg.includes('Time: 4/4') && svg.includes('Tempo: 72'), true)
+  assertEq('light mode uses #0A0A0A ink', svg.includes('#0A0A0A') && !svg.includes('#FFFFFF'), true)
+  const darkOut = renderFullScoreSVG(s, 1100, 4, true)
+  assertEq('dark mode uses #FFFFFF ink', darkOut.svg.includes('#FFFFFF') && !darkOut.svg.includes('#0A0A0A'), true)
+
+  // Names left of every system
+  assertEq('at least 2 systems', systems.length >= 2, true)
+  const nameNodes = partNameTexts(svg)
+  assertEq('part names repeated on every system (7 parts × systems)', nameNodes.length, 7 * systems.length)
+  assertEq('names are 14px, right-aligned (text-anchor="end")', nameNodes.every((n) => n.attrs.includes('font-size="14"') && n.attrs.includes('text-anchor="end"')), true)
+
+  // System 0 baselines read from part names
+  const sys0Names = nameNodes.slice(0, 7)
+  assertEq('system 0 names in score order', sys0Names.map((n) => n.text), ['笛子', '笙', '琵琶', '鼓', '二胡', '大提琴', '中胡'])
+  const ys0 = sys0Names.map((n) => n.y)
+
+  // Baselines at least 54 apart
+  const minStep = ys0.slice(1).reduce((m, y, i) => Math.min(m, y - ys0[i]), Infinity)
+  assertEq(`baselines at least 54 apart (got ${minStep})`, minStep >= 54, true)
+
+  // Brackets: 吹管 (rows 0-1) and 拉弦 (rows 4-6) get brackets; 琵琶 (row 2) and 鼓 (row 3) get none
+  const brackets = bracketPaths(svg)
+  assertEq('2 brackets per system (吹管 + 拉弦)', brackets.length, 2 * systems.length)
+  const b0Wind = brackets[0]
+  const b0Str = brackets[1]
+  assertEq('bracket is 2px stroke with 8px hooks', [b0Wind.sw, b0Wind.hookLen, b0Str.sw, b0Str.hookLen], [2, 8, 2, 8])
+  assertNear('吹管 bracket spans ys[0]-18 to ys[1]+8', [b0Wind.y1, b0Wind.y2], [ys0[0] - 18, ys0[1] + 8])
+  assertNear('拉弦 bracket spans ys[4]-18 to ys[6]+8', [b0Str.y1, b0Str.y2], [ys0[4] - 18, ys0[6] + 8])
+  assertNear('names sit 12px left of bracket', sys0Names[0].x, b0Wind.x - 12)
+
+  // System line at left joins all rows (10px right of bracket)
+  const systemX = b0Wind.x + 10
+  const lines = svgLines(svg)
+  const sys0LeftLine = lines.find((l) => Math.abs(l.x1 - systemX) < 0.01 && Math.abs(l.x2 - systemX) < 0.01 && Math.abs(l.y1 - (ys0[0] - 18)) < 0.01 && Math.abs(l.y2 - (ys0[6] + 8)) < 0.01 && l.sw === 1)
+  assertEq('system line at left joins all rows (ys[0]-18 to ys[6]+8)', !!sys0LeftLine, true)
+
+  // Internal barlines: broken between families and joined inside bracketed families
+  const firstBarRightLines = lines.filter((l) => l.x1 === l.x2 && l.x1 > systemX + 50 && l.y1 >= ys0[0] - 19 && l.y2 <= ys0[6] + 9 && l.sw === 1)
+  const bar1X = Math.min(...firstBarRightLines.map((l) => l.x1))
+  const bar1Segs = firstBarRightLines.filter((l) => Math.abs(l.x1 - bar1X) < 0.01).sort((a, b) => a.y1 - b.y1)
+  assertEq('bar 1 barline has 4 separate segments (吹管, 琵琶, 鼓, 拉弦)', bar1Segs.length, 4)
+  assertNear('bar 1 segment spans match the 4 groups',
+    bar1Segs.flatMap((seg) => [seg.y1, seg.y2]),
+    [ys0[0] - 18, ys0[1] + 8, ys0[2] - 18, ys0[2] + 8, ys0[3] - 18, ys0[3] + 8, ys0[4] - 18, ys0[6] + 8])
+
+  // Repeat start on bar 0: thick + thin lines over each group, 2 dots per row (14 dots)
+  const repStartThick = lines.filter((l) => l.x1 === l.x2 && Math.abs(l.x1 - systemX) < 0.01 && l.sw === 3 && l.y1 >= ys0[0] - 19 && l.y2 <= ys0[6] + 9)
+  assertEq('repeat start thick line over each of 4 groups', repStartThick.length, 4)
+  const repStartDots = svgCircles(svg).filter((c) => c.r === 2 && Math.abs(c.cx - (systemX + 8)) < 0.01 && c.cy >= ys0[0] - 18 && c.cy <= ys0[6] + 8)
+  assertEq('repeat start has 2 dots per row (14 total)', repStartDots.length, 14)
+
+  // Repeat end on bar 3: 2 dots per row (14 dots) + thin & thick lines over 4 groups
+  const repEndAllDots = svgCircles(svg).filter((c) => c.r === 2 && Math.abs(c.cx - (systemX + 8)) > 1)
+  assertEq('repeat end has 2 dots per row (14 total)', repEndAllDots.length, 14)
+
+  // Final double line on last bar (bar 7): 4 thick lines (sw === 3) at rightmost bar end
+  const lastSys = systems[systems.length - 1]
+  const finalThick = lines.filter((l) => l.x1 === l.x2 && l.sw === 3 && l.y1 >= lastSys.top && l.y2 <= lastSys.bottom)
+  assertEq('last bar ends with final thick line on all 4 groups', finalThick.length, 4)
+
+  // Measure numbers once per system (only in top row)
+  const measNumTexts = svgTexts(svg).filter((t) => t.attrs.includes('font-size="10"') && t.attrs.includes('font-style="italic"') && /^\d+$/.test(t.text))
+  assertEq('measure numbers printed once per system', measNumTexts.length, systems.length)
+
+  // Systems cover everything and have 40px gap between systems
+  assertEq('systems[s].top >= systems[s-1].bottom + 40', systems.slice(1).every((b, i) => b.top >= systems[i].bottom + 40 - 0.01), true)
+  assertEq('systems[0].top is below header (> 76)', systems[0].top > 76, true)
+  assertEq('last system bottom fits inside SVG height', systems[systems.length - 1].bottom < dims.height, true)
+})
+
+describe('fullScoreSvg: brackets for single row and 其他', () => {
+  // 1 wind row + 2 other rows -> ZERO brackets, 3 separate barline segments
+  const s = buildFullScore([
+    fp(0, '笛子', part([full(), full()])),
+    fp(1, '钢琴', part([full(), full()])),
+    fp(2, 'Part 3', part([full(), full()])),
+  ])
+  const { svg } = renderFullScoreSVG(s, 800, 4, false)
+  assertEq('no bracket for single 吹管 or two 其他 rows', bracketPaths(svg).length, 0)
+  const ys = partNameTexts(svg).map((n) => n.y)
+  const lines = svgLines(svg)
+  const midLines = lines.filter((l) => l.x1 === l.x2 && l.sw === 1 && l.x1 > 100 && l.y2 - l.y1 < 40)
+  // Bar 1 right barline + Bar 2 final thin barline -> 3 segments each = 6
+  assertEq('barlines broken between every row when none bracketed', midLines.length, 6)
+  assertEq('system line still joins all 3 rows', lines.some((l) => l.x1 === l.x2 && Math.abs(l.y1 - (ys[0] - 18)) < 0.01 && Math.abs(l.y2 - (ys[2] + 8)) < 0.01), true)
+})
+
+describe('fullScoreSvg: _doubleBar rules', () => {
+  // Bar 0: _doubleBar, Bar 1: plain -> 2 thin lines 4px apart
+  // Bar 1: _doubleBar, Bar 2: _repeatStart (no key/time) on same line -> second thin line omitted
+  // Bar 2: _doubleBar, Bar 3: _repeatStart on NEXT line (_lineBreak) -> second thin line drawn at end of line 0
+  const ms = [
+    full({ _doubleBar: true }),
+    full({ _doubleBar: true }),
+    full({ _repeatStart: true, _doubleBar: true }),
+    full({ _repeatStart: true, _lineBreak: true }),
+  ]
+  const s = buildFullScore([fp(0, '笛子', part(ms)), fp(1, '笙', part(ms))])
+  const { svg } = renderFullScoreSVG(s, 900, 4, false)
+  const ys = partNameTexts(svg).slice(0, 2).map((n) => n.y)
+  const y1 = ys[0] - 18
+  const y2 = ys[1] + 8
+  const sys0Thin = svgLines(svg).filter((l) => l.x1 === l.x2 && l.sw === 1 && Math.abs(l.y1 - y1) < 0.01 && Math.abs(l.y2 - y2) < 0.01).map((l) => l.x1).sort((a, b) => a - b)
+  const sys0Thick = svgLines(svg).filter((l) => l.x1 === l.x2 && l.sw === 3 && Math.abs(l.y1 - y1) < 0.01 && Math.abs(l.y2 - y2) < 0.01).map((l) => l.x1)
+  // Expect 4px double-bar thin pairs (NOT paired with a repeat-start thick line) at bar 0 end AND wrapped bar 2 end;
+  // at bar 1 end, the thick line of bar 2's _repeatStart replaces the second thin line (no second thin line at thickX + 8)
+  const pureDoublePairs = sys0Thin.filter((x, i) =>
+    i > 0 && Math.abs(x - sys0Thin[i - 1] - 4) < 0.01 && !sys0Thick.some((tx) => Math.abs(tx - sys0Thin[i - 1]) < 0.01),
+  )
+  assertEq('two pure 4px double-bar thin pairs on system 0 (bar 0 end + wrapped bar 2 end; bar 1 omitted before repeatStart)', pureDoublePairs.length, 2)
+  assertEq('bar 2 repeatStart thick line stands once on system 0', sys0Thick.length, 1)
+})
+
+describe('fullScoreSvg: header clearance (volta & words) and row ink clearance', () => {
+  // Top row with volta + Segno + Fine + tall ornaments; row 0 has chord + hairpin, row 1 has high dots + ornaments + pizz.
+  const topBars = [
+    bar([
+      note({ degree: 1, octave: 2, ornaments: ['trill', 'duoyin', 'tongueTK'], chordNotes: [{ degree: 3, octave: -2, accidental: '' }] }),
+      note({ degree: 2, octave: 2 }), note({ degree: 3 }), note({ degree: 4 }),
+    ], { _volta: 1, _directions: ['Segno', 'D.C. al Fine'], _dynamic: 'ff', _wedge: 'cresc' }),
+    full({ _volta: 1 }),
+  ]
+  const lowBars = [
+    bar([
+      note({ degree: 5, octave: 2, ornaments: ['trill', 'duoyin'], articulation: 'accent' }),
+      note({ degree: 6, octave: 2 }), note({ degree: 5 }), note({ degree: 3 }),
+    ], { _directions: ['pizz.'] }),
+    full(),
+  ]
+  for (const tempoStr of ['120', '']) {
+    const s = buildFullScore([
+      fp(0, '笛子', part(topBars, { tempoStr })),
+      fp(1, '二胡', part(lowBars, { tempoStr })),
+    ])
+    const { svg, systems } = renderFullScoreSVG(s, 800, 4, false)
+    const headerBottom = tempoStr ? 75 : 58
+    const groups = rowGroups(svg)
+    assertEq(`tempo="${tempoStr}": 2 row groups found`, groups.length, 2)
+    // Check top row's volta y and words y are strictly below headerBottom
+    const topY = groups[0].y
+    const voltaMatch = groups[0].inner.match(/<g class="jn-volta">\s*<line[^>]*y1="([\d.-]+)"/)
+    assertEq(`tempo="${tempoStr}": volta exists`, !!voltaMatch, true)
+    const voltaAbsY = topY + parseFloat(voltaMatch![1])
+    assertEq(`tempo="${tempoStr}": volta (${voltaAbsY}) strictly below header (${headerBottom})`, voltaAbsY > headerBottom + 4, true)
+    const wordsTexts = svgTexts(groups[0].inner).filter((t) => t.text.includes('D.C.'))
+    assertEq(`tempo="${tempoStr}": direction words exist`, wordsTexts.length > 0, true)
+    const wordsTopAbsY = topY + wordsTexts[0].y - 9
+    assertEq(`tempo="${tempoStr}": words top (${wordsTopAbsY}) strictly below header (${headerBottom})`, wordsTopAbsY > headerBottom + 4, true)
+    assertEq(`tempo="${tempoStr}": systems[0].top (${systems[0].top}) covers volta & words`, systems[0].top <= Math.min(voltaAbsY, wordsTopAbsY) + 0.5, true)
+
+    // Check row 0's lowest ink (hairpin) does not reach row 1's highest ink (ornaments/words)
+    const grid = planGrid(s.rows.map((r) => r.measures), s.timeStr, 600, 4, 80)
+    const rl0 = renderRowOnGrid(s.rows[0], s.timeStr, grid, { top: true, partIndex: 0, isDark: false })[0]
+    const rl1 = renderRowOnGrid(s.rows[1], s.timeStr, grid, { top: false, partIndex: 1, isDark: false })[0]
+    const row0Bottom = groups[0].y + rl0.down
+    const row1Top = groups[1].y - rl1.up
+    assertEq(`tempo="${tempoStr}": row 0 bottom (${row0Bottom}) + 8 <= row 1 top (${row1Top})`, row0Bottom + 8 <= row1Top + 0.01, true)
+    assertEq(`tempo="${tempoStr}": systems[0].bottom (${systems[0].bottom}) covers row 1 ink`, systems[0].bottom >= groups[1].y + Math.max(rl1.down, 8) - 0.01, true)
+  }
+})
+
+describe('fullScoreSvg: escaping <&> and narrow width 350 with 12-char names', () => {
+  const escScore = buildFullScore([
+    fp(0, '笛子 <&> "A"', part([full()])),
+    fp(1, '笙 & 箫 <1>', part([full()])),
+  ])
+  const { svg: escSvg } = renderFullScoreSVG(escScore, 800, 4, false)
+  assertEq('escaped entities in SVG', escSvg.includes('笛子 &lt;&amp;&gt; &quot;A&quot;'), true)
+  const parsedXml = new DOMParser().parseFromString(escSvg, 'image/svg+xml')
+  const texts = [...parsedXml.querySelectorAll('text.jn-part-name')].map((el) => el.textContent)
+  assertEq('SVG parses cleanly as XML with exact names', texts, ['笛子 <&> "A"', '笙 & 箫 <1>'])
+
+  // Width 350 with 12-character names
+  const long12 = buildFullScore([
+    fp(0, '高音梆笛演奏第一声部甲乙', part([full(), full(), full(), full()])),
+    fp(1, '低音中笙演奏第二声部丙丁', part([full(), full(), full(), full()])),
+    fp(2, 'ABCDEFGHIJKL', part([full(), full(), full(), full()])),
+  ])
+  const { svg: w350, systems: sys350 } = renderFullScoreSVG(long12, 350, 4, false)
+  const d350 = svgDims(w350)
+  assertEq('width 350 with normal quarter bars never wider than 350', d350.width <= 350, true)
+  assertEq('breaks into 1 bar per line (4 systems) rather than overflowing 350', sys350.length, 4)
+  const n350 = partNameTexts(w350).slice(0, 3)
+  const b350 = bracketPaths(w350)[0]
+  assertEq('12 CJK chars on width 350 are truncated with …', n350[0].text.endsWith('…') && n350[1].text.endsWith('…'), true)
+  assertEq('12 wide ASCII chars on width 350 truncated with …', n350[2].text.endsWith('…'), true)
+  assertEq('name right x <= 12 + 64 (name column capped at 64 on width < 600)', n350[0].x <= 80 && n350[0].x >= 64, true)
+  assertNear('names stay 12px left of bracket on width 350', n350[0].x, b350.x - 12)
+  // Check any textLength is never < 0.7 of natural width (and <= 64)
+  for (const n of n350) {
+    const tl = n.attrs.match(/textLength="([\d.-]+)"/)
+    if (tl) assertEq(`textLength (${tl[1]}) <= 64`, parseFloat(tl[1]) <= 64.01, true)
+  }
+
+  // Squeeze without truncation when name is just over cap (e.g. 5 CJK chars = 70px on max 64 -> 64/70 = 0.91 >= 0.7)
+  const midName = buildFullScore([fp(0, '低音大提琴', part([full()]))])
+  const { svg: wMid } = renderFullScoreSVG(midName, 350, 4, false)
+  const nMid = partNameTexts(wMid)[0]
+  assertEq('5 CJK chars on width 350 kept whole and squeezed via textLength="64"', nMid.text === '低音大提琴' && nMid.attrs.includes('textLength="64"'), true)
+
+  // One single bar wider than phone width may widen the SVG; multi-bar lines must not
+  const wideBar = bar(Array.from({ length: 24 }, (_, k) => note({ degree: (k % 7) + 1, type: '16th' })))
+  const oneWide = buildFullScore([fp(0, '笛子', part([wideBar, full(), full()]))])
+  const { svg: wPhone, systems: sysPhone } = renderFullScoreSVG(oneWide, 350, 4, false)
+  assertEq('wide single bar stands alone on its own system', sysPhone.length, 3)
+  assertEq('wide single bar may widen SVG beyond 350', svgDims(wPhone).width > 350, true)
+  // Two bars that each fit alone never combine into a system wider than the page
+  const twoNormal = buildFullScore([fp(0, '笛子', part([full(), full()]))])
+  const { svg: w350Two, systems: sys350Two } = renderFullScoreSVG(twoNormal, 350, 4, false)
+  assertEq('two 160px bars break to 2 systems instead of widening past 350', [sys350Two.length, svgDims(w350Two).width <= 350], [2, true])
+})
+
+describe('fullScoreSvg: speed (30 parts × 200 bars under 2 s)', () => {
+  const many = Array.from({ length: 30 }, (_, i) =>
+    fp(i, i < 8 ? `笛子 ${i + 1}` : i < 16 ? `琵琶 ${i + 1}` : i < 24 ? `二胡 ${i + 1}` : `鼓 ${i + 1}`,
+      part(Array.from({ length: 200 }, (_, b) => (b % 7 === 3 ? silent() : full(b % 16 === 0 ? { _repeatStart: true } : b % 16 === 7 ? { _repeatEnd: true } : {}))))))
+  const big = buildFullScore(many)
+  const t0 = Date.now()
+  const { svg, systems } = renderFullScoreSVG(big, 1000, 4, false)
+  const ms = Date.now() - t0
+  assertEq(`30 parts × 200 bars rendered in ${ms} ms (< 2000 ms)`, ms < 2000, true)
+  assertEq('50 systems (200 bars / 4 per line) and non-empty SVG', [systems.length, svg.length > 100000], [50, true])
 })
 
 console.log(`\nResults: ${pass} passed, ${fail} failed`)

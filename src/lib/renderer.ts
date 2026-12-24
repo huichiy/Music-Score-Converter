@@ -46,7 +46,14 @@ const HAIRPIN_CLEARANCE = 8
 
 // Inter is only guaranteed on the page, not inside an exported <img>: without
 // fallbacks the PNG/JPEG export renders the whole score in the default serif
-const FONT_FAMILY = "Inter, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif"
+export const FONT_FAMILY = "Inter, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif"
+
+export const SVG_COLORS = { dark: '#FFFFFF', light: '#0A0A0A' } as const
+
+export function svgColorOf(isDark?: boolean): string {
+  const dark = isDark ?? (typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'dark')
+  return dark ? SVG_COLORS.dark : SVG_COLORS.light
+}
 
 // The Segno / Coda box, and the space kept between it and whatever it rests above
 const SIGN_SIZE = 14
@@ -134,7 +141,7 @@ const SLUR_BASE = 30
 const TIE_BASE = 24
 const TUPLET_BASE = 28
 
-function escapeSVG(str: string): string {
+export function escapeSVG(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
@@ -206,7 +213,7 @@ function getBeamingLines(type: string): number {
   return 0
 }
 
-function renderHeader(
+export function renderHeader(
   els: string[], maxWidth: number, startX: number, color: string,
   titleStr: string, keyStr: string, timeStr: string, tempoStr: string,
 ): void {
@@ -219,25 +226,40 @@ function renderHeader(
   }
 }
 
-function renderBarline(els: string[], x: number, y: number, color: string, isFinal: boolean): void {
-  els.push(`<line x1="${x}" y1="${y - 15}" x2="${x}" y2="${y + 5}" stroke="${color}" stroke-width="1"/>`)
+export function renderBarlineSpan(els: string[], x: number, y1: number, y2: number, color: string, isFinal: boolean): void {
+  els.push(`<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="${color}" stroke-width="1"/>`)
   if (isFinal) {
-    els.push(`<line x1="${x + 4}" y1="${y - 15}" x2="${x + 4}" y2="${y + 5}" stroke="${color}" stroke-width="3"/>`)
+    els.push(`<line x1="${x + 4}" y1="${y1}" x2="${x + 4}" y2="${y2}" stroke="${color}" stroke-width="3"/>`)
   }
 }
 
+export function renderRepeatStartLines(els: string[], x: number, y1: number, y2: number, color: string): void {
+  els.push(`<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="${color}" stroke-width="3"/>`)
+  els.push(`<line x1="${x + 4}" y1="${y1}" x2="${x + 4}" y2="${y2}" stroke="${color}" stroke-width="1"/>`)
+}
+
+export function renderRepeatEndLines(els: string[], x: number, y1: number, y2: number, color: string): void {
+  els.push(`<line x1="${x - 4}" y1="${y1}" x2="${x - 4}" y2="${y2}" stroke="${color}" stroke-width="1"/>`)
+  els.push(`<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="${color}" stroke-width="3"/>`)
+}
+
+export function renderRepeatDots(els: string[], cx: number, y: number, color: string): void {
+  els.push(`<circle cx="${cx}" cy="${y - 7}" r="2" fill="${color}"/>`)
+  els.push(`<circle cx="${cx}" cy="${y - 1}" r="2" fill="${color}"/>`)
+}
+
+export function renderBarline(els: string[], x: number, y: number, color: string, isFinal: boolean): void {
+  renderBarlineSpan(els, x, y - 15, y + 5, color, isFinal)
+}
+
 function renderRepeatStart(els: string[], x: number, y: number, color: string): void {
-  els.push(`<line x1="${x}" y1="${y - 15}" x2="${x}" y2="${y + 5}" stroke="${color}" stroke-width="3"/>`)
-  els.push(`<line x1="${x + 4}" y1="${y - 15}" x2="${x + 4}" y2="${y + 5}" stroke="${color}" stroke-width="1"/>`)
-  els.push(`<circle cx="${x + 8}" cy="${y - 7}" r="2" fill="${color}"/>`)
-  els.push(`<circle cx="${x + 8}" cy="${y - 1}" r="2" fill="${color}"/>`)
+  renderRepeatStartLines(els, x, y - 15, y + 5, color)
+  renderRepeatDots(els, x + 8, y, color)
 }
 
 function renderRepeatEnd(els: string[], x: number, y: number, color: string): void {
-  els.push(`<circle cx="${x - 8}" cy="${y - 7}" r="2" fill="${color}"/>`)
-  els.push(`<circle cx="${x - 8}" cy="${y - 1}" r="2" fill="${color}"/>`)
-  els.push(`<line x1="${x - 4}" y1="${y - 15}" x2="${x - 4}" y2="${y + 5}" stroke="${color}" stroke-width="1"/>`)
-  els.push(`<line x1="${x}" y1="${y - 15}" x2="${x}" y2="${y + 5}" stroke="${color}" stroke-width="3"/>`)
+  renderRepeatDots(els, x - 8, y, color)
+  renderRepeatEndLines(els, x, y - 15, y + 5, color)
 }
 
 // One dot per octave, stacked 6px apart. Deliberately NOT capped at 2: a
@@ -1052,8 +1074,7 @@ function drawScore(
   measuresPerLine: number,
   gridOpts?: GridDrawOpts,
 ): { svg: string; lacking: Lacking[]; rowLines: RowLine[] } {
-  const dark = isDark ?? (typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'dark')
-  const svgColor = dark ? '#FFFFFF' : '#0A0A0A'
+  const svgColor = svgColorOf(isDark)
   const { noteWidths, lineHeight } = RENDER_CONFIG
   const startX = gridOpts ? gridOpts.grid.left : RENDER_CONFIG.startX
 
