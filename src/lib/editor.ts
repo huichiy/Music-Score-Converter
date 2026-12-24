@@ -840,6 +840,28 @@ export function keepTrailingTag(body: string): string {
   })
 }
 
+// What may stand between a line's start and its `[N]`: `&xx`, hairpins, arcs, `{2}`, `1=D`, `@3/4`, `~3`
+const SIGN_TOK = /^(?:&|@|~\d|1\s*=|\{\d+\}$|[()<>!]$)/
+
+/**
+ * The tokens at which a `[N]` block opens a new bar by standing first on its text line, the signs
+ * before it on that line not counted: the first of those signs, so they go with the block. A `)`
+ * among them closes the notes of the line above first.
+ */
+function blockStarts(text: string, offset: number, tokens: TokenWithPos[]): Set<number> {
+  const newLineAt = (i: number) => text.slice(tokens[i - 1].end - offset, tokens[i].start - offset).includes('\n')
+  const starts = new Set<number>()
+  tokens.forEach(({ tok }, i) => {
+    if (!/^\[0*[1-9]\d*\]$/.test(tok)) return
+    let j = i
+    while (j > 0 && !newLineAt(j) && SIGN_TOK.test(tokens[j - 1].tok)) j--
+    if (j === 0 || !newLineAt(j)) return
+    while (tokens[j].tok === ')') j++
+    starts.add(j)
+  })
+  return starts
+}
+
 function tokenize(text: string, offset: number = 0): TokenWithPos[] {
   const tokens: TokenWithPos[] = []
   const push = (tok: string, start: number, end: number) => tokens.push({ tok, start: start + offset, end: end + offset })
@@ -1031,6 +1053,7 @@ export function parseFromText(
     : 0
   const bodyText = text.slice(headerOffset)
   const tokens = tokenize(bodyText, headerOffset)
+  const startOfBlock = blockStarts(bodyText, headerOffset, tokens)
 
   const measures: Measure[] = []
   // Positions captured during parsing with `measureIdx` = ORIGINAL array index (will be
@@ -1321,9 +1344,9 @@ export function parseFromText(
     afterRest = false
     const followsEnd: boolean = afterEnd
     afterEnd = false
-    // A number in brackets that starts a text line is a [N] block, never a grace note of the note on
-    // the line above (the bars were lost): it ends that bar as a barline would
-    const startsBlock = ti > 0 && /^\[0*[1-9]\d*\]$/.test(tok) && text.slice(tokens[ti - 1].end, start).includes('\n')
+    // A number in brackets that starts a text line (signs before it aside) is a [N] block, never a
+    // grace note of the note on the line above (the bars were lost): it ends that bar as a barline would
+    const startsBlock = startOfBlock.has(ti)
     // A blank line inside a bar (it has notes, and this is no barline) does nothing
     const insideBar = !!current?.length && !startsBlock && !/^:?\|/.test(tok)
     if (ti > 0 && !insideBar && BLANK_LINE_RE.test(text.slice(tokens[ti - 1].end, start))) pendingBreak = true

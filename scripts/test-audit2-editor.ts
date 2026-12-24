@@ -1164,6 +1164,21 @@ describe('a repeat end after a [N] block and a plain or double barline (followup
   assertEq('[4] | alone keeps the block', shape(ms('| 1111 | [4] |')), ['1111', '[4]'])
 })
 
+describe('a [N] block with signs before it on its line (followups-2026-12 06)', () => {
+  // With the barline written out is the reading to match
+  for (const sign of ['&mf', '<', '{1}', '1=D', '@3/4', '&segno', '&mf <', '(']) {
+    const text = `1 2 3 4\n${sign} [4]`
+    assertEq(`${JSON.stringify(text)} reads as with a barline`, ms(text), ms(`1 2 3 4\n| ${sign} [4]`))
+  }
+  assertEq('&mf [4]: a block, the mark on its first rest', shape(ms('1 2 3 4\n&mf [4]')), ['1234', '0 &mf', '[3]'])
+  assertEq('a blank line before it still starts a new line', ms('1 2 3 4\n\n&mf [4]'), ms('1 2 3 4\n\n| &mf [4]'))
+  const closed = ms('( 1 2 3 4\n) [4]')
+  assertEq('a ) first on the line still closes the notes above', closed, ms('( 1 2 3 4 )\n| [4]'))
+  assertEq('…and one followed by a mark', ms('( 1 2 3 4\n) &mf [4]'), ms('( 1 2 3 4 )\n| &mf [4]'))
+  assertEq('a note before it on the line: still a grace note', shape(ms('1 2 3 4\n&mf 5[2]')), ['12345 &mf'])
+  assertEq('signs on the same line as the notes: still a grace note', shape(ms('1 2 3 4 &mf [2]')), ['1234 &mf'])
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)
