@@ -202,6 +202,8 @@ export interface PlaybackEvent {
   measureIdx: number   // renderer origIdx == SVG data-m (for the follow highlight)
   noteIdx: number      // == SVG data-n
   ornamentPart?: true  // a later note of an ornament: the same occurrence as the one before it
+  // On the first event of a note that is tied on: the continuations it sounds through, this time
+  holds?: { measureIdx: number; noteIdx: number }[]
 }
 
 /** Grace note (倚音) length, taken from the front of its main note. */
@@ -303,6 +305,8 @@ export function buildPlaybackEvents(
   // The main note and chord voices last struck: what a tie continuation lengthens.
   // Never the grace note. Silence empties it.
   let held: PlaybackEvent[] = []
+  // The first event of that note (its grace note's, if any), which records the continuations
+  let struck: PlaybackEvent | null = null
   // Main notes to be played with an ornament, once every tie has given them their length
   const ornamented = new Map<PlaybackEvent, Sounded>()
 
@@ -364,6 +368,7 @@ export function buildPlaybackEvents(
       if (noteObj.tie) {
         beat += dur
         for (const ev of held) ev.durBeats = Math.max(0.01, beat - ev.startBeat)
+        if (struck && held.length > 0) (struck.holds ??= []).push({ measureIdx: origIdx, noteIdx: j })
         continue
       }
 
@@ -373,10 +378,12 @@ export function buildPlaybackEvents(
         const hit: PlaybackEvent = { startBeat: beat, durBeats: dur, midi: null, measureIdx: origIdx, noteIdx: j }
         events.push(hit)
         held = [hit]
+        struck = hit
         beat += dur
         continue
       }
 
+      const struckAt = events.length
       let mainStart = beat
       let mainDur = dur
 
@@ -416,6 +423,7 @@ export function buildPlaybackEvents(
         }
       }
       held = events.slice(firstHeld)
+      struck = events[struckAt]
 
       const ornament = SOUNDED.find((o) => noteObj.ornaments?.includes(o))
       if (ornament) {
@@ -446,7 +454,8 @@ export function totalBeatsOf(events: PlaybackEvent[]): number {
 }
 
 /**
- * Where a clicked note starts, when it sounds more than once (a repeat or a
+ * Where a clicked note starts (a held note's continuation, `-` or digit: where the held note
+ * starts), when it sounds more than once (a repeat or a
  * D.C. replays it): the occurrence closest to `nearBeat`, the current playback
  * position. A grace note and its main note share (measureIdx, noteIdx) but are
  * one occurrence — it starts at the grace; so are the notes of an ornament.
@@ -461,7 +470,8 @@ export function nearestNoteStart(
   let best: number | null = null
   let lastStart = -Infinity
   for (const ev of events) {
-    if (ev.measureIdx !== measureIdx || ev.noteIdx !== noteIdx) continue
+    const is = (at: { measureIdx: number; noteIdx: number }) => at.measureIdx === measureIdx && at.noteIdx === noteIdx
+    if (!is(ev) && !ev.holds?.some(is)) continue
     // Same occurrence as the previous match (grace + main, chord voices, an ornament): skip
     if (ev.ornamentPart || ev.startBeat - lastStart <= GRACE_BEATS + 1e-6) continue
     lastStart = ev.startBeat

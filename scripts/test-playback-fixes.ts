@@ -493,6 +493,21 @@ describe('an ending with no first ending before it is a plain bar (followups-202
   ]), [0, 1, 2, 0, 2, 3, 0, 2, 4])
 })
 
+describe('A click on a held note\'s continuation starts the held note', () => {
+  const played = (body: string) => { const p = parseFromText(body); return build(p.measures) }
+  const seek = (body: string, m: number, n: number, at = 0) => nearestNoteStart(played(body), m, n, at)
+  assertEq('the digit of a short continuation', seek('1 2 3 ( 5/ 5/ ) | 1 2 3 4 ||', 0, 4), 3)
+  assertEq('…of one tied over a barline', seek('1 2 3 1/ ( 5/ | 5/ ) 1/ 2 3 4 ||', 1, 0), 3.5)
+  assertEq('a plain - that is a tie of its own, as the digit', seek('1 2 3 5 | - 2 3 4 ||', 1, 0), 3)
+  assertEq('a chain: every link', [1, 2].map(m => seek('1 2 3 5 | - - - - | - 2 3 4 ||', m, 0)), [3, 3])
+  const twice = '|: 1 2 3 5 | - 2 3 4 :|'
+  assertEq('a repeat: the nearest time it sounds', [seek(twice, 1, 0, 0), seek(twice, 1, 0, 20)], [3, 11])
+  assertEq('a grace note starts it', seek('1 2 3 5[2] | - 2 3 4 ||', 1, 0), 3)
+  assertEq('an ornament is one start', seek('1 2 3 5[tr] | - 2 3 4 ||', 1, 0, 3.9), 3)
+  assertEq('nothing held: nothing to start', seek('1 2 3 0 | - 2 3 4 ||', 1, 0), null)
+  assertEq('a struck note is as before', seek(twice, 0, 3, 20), 11)
+})
+
 console.log(`\n${'='.repeat(50)}`)
 console.log(`Results: ${pass} passed, ${fail} failed`)
 if (fail > 0) {
