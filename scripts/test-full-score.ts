@@ -20,7 +20,7 @@ import { renderRowOnGrid } from '../src/lib/renderer'
 import type { RowLine } from '../src/lib/renderer'
 import { renderFullScoreSVG, headerBottomOf } from '../src/lib/fullScoreSvg'
 import type { SystemBox } from '../src/lib/fullScoreSvg'
-import { a4PageHeight, pageBreaks, sanitizeExportName, sliceSvgMarkup } from '../src/lib/exportPages'
+import { pageBreaks, pageFrame, pageLabel, sanitizeExportName, sliceSvgMarkup } from '../src/lib/exportPages'
 import { assemblePagesZip, clampExportScale } from '../src/lib/downloader'
 import JSZip from 'jszip'
 import { planGrid } from '../src/lib/scoreGrid'
@@ -1494,11 +1494,18 @@ describe('buildFullPlayback & frame loop speed: 30 parts × 200 bars', () => {
 
 describe('pageBreaks: no systems, one system, oversized, many systems', () => {
   const w = 1000
-  const a4 = a4PageHeight(w)
-  assertEq('A4 height for width 1000 is 1414 (297/210)', a4, 1414)
-  assertEq('A4 height for width 210 is exact 297', a4PageHeight(210), 297)
+  // The drawing is as wide as the paper between its margins: 186 mm wide, 273 mm of it to a page
+  const a4 = pageFrame(w).room
 
   // No systems / degenerate width
+  // The paper round the drawing: 12 mm at every edge of an A4 sheet
+  const f = pageFrame(1000)
+  const mm = f.width / 210
+  assertEq('the margins are 12 mm, left and right', [f.margin / mm, (f.width - 1000) / 2 / mm].map((x) => +x.toFixed(3)), [12, 12])
+  assertEq('the sheet has the A4 shape', +(f.height / f.width).toFixed(4), +(297 / 210).toFixed(4))
+  assertEq('the drawing fits between the top and bottom margins', Math.round((f.height - f.room) / 2 / mm), 12)
+  assertEq('page label', [pageLabel('茉莉花', 1, 7), pageLabel('  ', 0, 2)], ['茉莉花　2 / 7', '1 / 2'])
+
   assertEq('no systems returns []', pageBreaks([], w, 76), [])
   assertEq('zero width returns []', pageBreaks([{ top: 86, bottom: 400 }], 0, 76), [])
 
@@ -1542,11 +1549,11 @@ describe('pageBreaks: no systems, one system, oversized, many systems', () => {
   assertEq('every system belongs strictly to one page', owners.every((o) => o.length === 1), true)
   assertEq('systems grouped [0,1,2], [3,4,5], [6,7,8], [9]', owners.map((o) => o[0]), [0, 0, 0, 1, 1, 1, 2, 2, 2, 3])
 
-  // Boundary: system bottom <= A4 (1405) but gap midpoint > A4 (1425) -> moves to next page
+  // Boundary: the system ends inside the page (1460) but the middle of the gap does not (1480) -> next page
   const edgeSys: SystemBox[] = [
     { top: 86, bottom: 700 },
-    { top: 740, bottom: 1405 },
-    { top: 1445, bottom: 1800 },
+    { top: 740, bottom: 1460 },
+    { top: 1500, bottom: 1800 },
   ]
   const edgePages = pageBreaks(edgeSys, w, 76)
   assertEq('system whose gap midpoint exceeds A4 moves to next page so cut stays <= A4',
@@ -1605,7 +1612,7 @@ describe('pageBreaks on rendered full scores (fixture, 60 bars, 30x200)', () => 
   const bigDims = svgDims(bigSvg)
   assertEq('30×200 splits into 50 pages (1 oversized system per page)', p30.length, 50)
   const wholeScale = clampExportScale(bigDims.width, bigDims.height)
-  const minPageScale = Math.min(...p30.map((p) => clampExportScale(bigDims.width, Math.max(a4PageHeight(bigDims.width), p.height))))
+  const minPageScale = Math.min(...p30.map((p) => clampExportScale(bigDims.width, Math.max(pageFrame(bigDims.width).height, p.height + 2 * pageFrame(bigDims.width).margin))))
   assertEq(`per-page scale (${minPageScale}) is full 2× while whole-SVG scale (${wholeScale.toFixed(2)}) was softened`,
     [minPageScale === 2, wholeScale < 1], [true, true])
 })

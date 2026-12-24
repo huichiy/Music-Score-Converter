@@ -68,7 +68,7 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **BYOK Multi-Provider OCR** | Default OCR runs Gemini 3.6 Flash via a Cloudflare Worker proxy (key stays on the Worker, never in the JS bundle). Power users can paste their own key for Gemini, Claude, OpenAI, Groq, or any OpenAI-compatible endpoint — keys live in browser `localStorage` only |
 | **SVG Score Rendering** | Output is a fully scalable SVG with correct measure layout, barlines, line wrapping, and multi-measure rest brackets |
 | **Full Score (总谱)** | For multi-part MusicXML / MIDI files, switch between **单声部** and **总谱** in the sidebar: tick the parts you want, ordered by instrument family (吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他) with brackets on multi-part families and beat-aligned columns across every row; supports ensemble playback, full-score text editing (`[笛子]` sections with live aligned preview and bidirectional cursor sync), transposition, measures per line, and dark mode |
-| **Multiple Export Formats** | `.PNG` and `.JPEG` via Canvas renderer; a long full score splits between whole systems into A4-proportioned pages and downloads as a `.zip` (`<title>_1.png`, …) |
+| **Multiple Export Formats** | `.PNG` and `.JPEG` via Canvas renderer; a long full score splits between whole systems into A4 pages ready to print (12 mm margins, page numbers) and downloads as a `.zip` (`<title>_1.png`, …) |
 | **Try with Sample File** | One-click demo with a built-in sample score — no file upload needed to try the tool |
 | **Two Themes** | A warm light theme and a dark theme; the SVG output re-renders on theme switch |
 | **Mobile Responsive** | Sidebar collapses to a compact top panel on small screens |
@@ -386,7 +386,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **BYOK 多模型 OCR** | 默认走 Cloudflare Worker 代理 Gemini 3.6 Flash（key 在 Worker 里，不进 bundle）。进阶用户可在「OCR 设置」里粘自己的 key，切换 Gemini / Claude / OpenAI / Groq / 任意 OpenAI 兼容端点。Key 只存浏览器 localStorage |
 | **SVG 乐谱渲染** | 输出可缩放 SVG，自动换行、多小节休止括号 |
 | **总谱（多声部）** | 多声部 MusicXML / MIDI 文件可在侧边栏切换「单声部 / 总谱」：勾选要看的声部，按吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他排好、同族两件及以上自动加括弧、同拍音符上下对齐；支持合奏播放、总谱文本编辑（`[笛子]` 分声部、实时预览与光标双向同步）、转调、每行小节数和深色主题 |
-| **多格式导出** | `.PNG` 与 `.JPEG`（Canvas 渲染）；超过一页 A4 的总谱会自动在整行之间分页，打包成 `<曲名>.zip`（含 `<曲名>_1.png` / `.jpg` 等） |
+| **多格式导出** | `.PNG` 与 `.JPEG`（Canvas 渲染）；超过一页 A4 的总谱会自动在整行之间分页（四边留 12 mm、页脚有页码，可以直接打印），打包成 `<曲名>.zip`（含 `<曲名>_1.png` / `.jpg` 等） |
 | **内置示例试用** | 一键加载示例乐谱 |
 | **双色主题** | 浅色与深色主题，切换时 SVG 实时重新渲染 |
 | **移动端适配** | 小屏自动折叠侧边栏 |

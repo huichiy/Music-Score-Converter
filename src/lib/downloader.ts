@@ -1,6 +1,7 @@
-import { a4PageHeight, pageBreaks, sanitizeExportName, sliceSvgMarkup } from './exportPages'
+import { pageBreaks, pageFrame, pageLabel, sanitizeExportName, sliceSvgMarkup } from './exportPages'
 import type { PageSlice } from './exportPages'
 import type { SystemBox } from './fullScoreSvg'
+import { FONT_FAMILY, svgColorOf } from './renderer'
 
 // iOS Safari silently produces a blank canvas past ~16.7M pixels (4096 × 4096);
 // other mobile browsers have similar caps. A long score at 2× easily crosses it.
@@ -103,18 +104,22 @@ async function renderPageBlob(
   rawSvg: string,
   width: number,
   page: PageSlice,
-  canvasLogicalH: number,
+  label: string,
   type: 'image/png' | 'image/jpeg',
   isDark: boolean,
 ): Promise<Blob | null> {
-  const scale = clampExportScale(width, canvasLogicalH)
-  const canvasW = Math.floor(width * scale)
-  const canvasH = Math.floor(canvasLogicalH * scale)
-  const effScale = width > 0 ? canvasW / width : 0
-  const sliceH = Math.min(canvasH, Math.round(page.height * effScale))
-  if (!(canvasW > 0) || !(canvasH > 0) || !(sliceH > 0)) return null
+  // An A4 sheet, taller only for a system that does not fit one
+  const frame = pageFrame(width)
+  const sheetH = Math.max(frame.height, page.height + 2 * frame.margin)
+  const scale = clampExportScale(frame.width, sheetH)
+  const canvasW = Math.floor(frame.width * scale)
+  const canvasH = Math.floor(sheetH * scale)
+  const margin = Math.round(frame.margin * scale)
+  const sliceW = Math.round(width * scale)
+  const sliceH = Math.round(page.height * scale)
+  if (!(canvasW > 0) || !(canvasH > 0) || !(sliceW > 0) || !(sliceH > 0)) return null
 
-  const pageSvg = sliceSvgMarkup(rawSvg, width, page.y, page.height, canvasW, sliceH)
+  const pageSvg = sliceSvgMarkup(rawSvg, width, page.y, page.height, sliceW, sliceH)
   const canvas = document.createElement('canvas')
   const img = new Image()
   let url = ''
@@ -133,7 +138,12 @@ async function renderPageBlob(
     canvas.height = canvasH
     ctx.fillStyle = isDark ? '#131210' : '#FFFFFF'
     ctx.fillRect(0, 0, canvasW, canvasH)
-    ctx.drawImage(img, 0, 0, canvasW, sliceH)
+    ctx.drawImage(img, margin, margin, sliceW, sliceH)
+    ctx.fillStyle = svgColorOf(isDark)
+    ctx.font = `${margin * 0.24}px ${FONT_FAMILY}`   // 2.9 mm on paper, a little smaller than the digits
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(label, canvasW / 2, canvasH - margin * 0.55, sliceW)
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type))
     return blob && blob.size > 0 ? blob : null
   } catch {
@@ -175,12 +185,11 @@ export async function downloadFullScore(
   try {
     await document.fonts.ready
     const rawSvg = new XMLSerializer().serializeToString(svgElement)
-    const a4H = a4PageHeight(w)
     const safeName = sanitizeExportName(opts.title)
 
     const zipBytes = await assemblePagesZip(
       pages,
-      (page) => renderPageBlob(rawSvg, w, page, Math.max(a4H, page.height), type, isDark),
+      (page, i) => renderPageBlob(rawSvg, w, page, pageLabel(opts.title, i, pages.length), type, isDark),
       safeName,
       extension,
     )

@@ -3,7 +3,7 @@
 
 import type { SystemBox } from './fullScoreSvg'
 
-export const A4_RATIO = 297 / 210
+const A4_RATIO = 297 / 210
 const LAST_PAGE_BOTTOM_PAD = 24
 const FORBIDDEN_FILENAME_RE = /[/\\:*?"<>|\x00-\x1f]+/g
 const SVG_OPEN_TAG_RE = /<svg\b[^>]*>/
@@ -14,14 +14,28 @@ export interface PageSlice {
   height: number
 }
 
-/** Height of an A4-shaped page (210:297) for a drawing of `width` CSS pixels. */
-export function a4PageHeight(width: number): number {
-  if (!(width > 0)) return 0
-  return Math.round(width * A4_RATIO)
+// Printers cut off the outer few mm of the paper, so the drawing stays this far from every edge
+const PAGE_MARGIN_MM = 12
+const A4_WIDTH_MM = 210
+
+/** The A4 sheet round a drawing of `width`, in the drawing's own pixels; `room` is the height left between the margins. */
+export function pageFrame(width: number): { width: number; height: number; margin: number; room: number } {
+  if (!(width > 0)) return { width: 0, height: 0, margin: 0, room: 0 }
+  const mm = width / (A4_WIDTH_MM - 2 * PAGE_MARGIN_MM)
+  const margin = PAGE_MARGIN_MM * mm
+  const sheet = width + 2 * margin
+  const height = sheet * A4_RATIO
+  return { width: sheet, height, margin, room: Math.floor(height - 2 * margin) }
+}
+
+/** What stands at the foot of page `index` (from 0): 「茉莉花　2 / 7」 */
+export function pageLabel(title: string, index: number, count: number): string {
+  const name = title.trim()
+  return `${name ? name + '　' : ''}${index + 1} / ${count}`
 }
 
 /**
- * Split a full-score SVG's vertical `systems` into A4-shaped (210:297) page slices.
+ * Split a full-score SVG's vertical `systems` into slices that fill A4 sheets with margins (`pageFrame`).
  * - Returns `[]` when there are no systems or `width <= 0`.
  * - Page 0 starts at `y = 0` so it holds the title block (`0..headerBottom`).
  * - Every page holds at least one whole system; cuts sit at the midpoint of the gap
@@ -36,7 +50,7 @@ export function pageBreaks(
   headerBottom: number,
 ): PageSlice[] {
   if (systems.length === 0 || !(width > 0)) return []
-  const pageH = a4PageHeight(width)
+  const pageH = pageFrame(width).room
   const cutAfter = (i: number) => (systems[i].bottom + systems[i + 1].top) / 2
 
   const pages: PageSlice[] = []
