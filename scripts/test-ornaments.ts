@@ -296,6 +296,24 @@ describe('drawing: a line makes room', () => {
   clear('a whole rest\'s breath and a word', '| 0---[v] &fine ||')
 })
 
+describe('drawing: an arc clears a mark that stands beside its end', () => {
+  // The least ink between a slur or tie arc and an ornament, the curve walked point by point
+  const air = (svg: string) => Math.min(...[...svg.matchAll(/<path (?:class="jn-tie" )?d="M ([\d.-]+),([\d.-]+) Q [\d.-]+,([\d.-]+) ([\d.-]+),[\d.-]+" fill="none" stroke="[^"]+" stroke-width="1\.2"/g)]
+    .flatMap((m) => orns(svg).map((o) => {
+      const [x1, y, cy, x2] = [m[1], m[2], m[3], m[4]].map(Number)
+      return Math.min(...Array.from({ length: 101 }, (_, i) => {
+        const t = i / 100
+        const px = x1 + t * (x2 - x1), py = y + 2 * t * (1 - t) * (cy - y)
+        return Math.hypot(Math.max(o.x1 - px, 0, px - o.x2), Math.max(o.y1 - py, 0, py - o.y2)) - 0.6
+      }))
+    })))
+  assertEq('a mark just after the arc ends', air(draw('~3 1// ( 2// 3// ) 4\'\'//[~] ||')) > 0.3, true)
+  assertEq('a mark just before the arc starts', air(draw('~3 4\'//[飞] ( 2// 3// ) ||')) > 0.3, true)
+  const arcY = (body: string) => /<path d="M [\d.]+,([\d.]+)/.exec(draw(body))![1]
+  assertEq('a mark beside it that does not reach it leaves it where it is',
+    arcY('~3 1// ( 2// 3// ) 4//[~] ||'), arcY('~3 1// ( 2// 3// ) 4// ||'))
+})
+
 describe('drawing: slurs, ties and tuplets clear the stack', () => {
   for (const body of [
     '| ( 1 2[tr][又][打] 3 ) 4 ||', '| ( 1\'\'[tr] 2 ) 3 4 ||', '| ( 5/[tr] 5/ ) 1 2 3 ||',

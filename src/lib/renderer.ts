@@ -123,6 +123,7 @@ const REPEAT_END_KEEP = 10
 // A slur, tie arc or tuplet bracket over a note with ornaments goes this far above the highest one
 // (a bracket's end hooks hang 5 below its line), and then reaches this much higher than its own base
 const ARC_OVER = 2
+const ARC_AIR = 0.5 // an arc's end closer than this to a mark beside it touches it
 const TUPLET_OVER = 6
 const SLUR_BASE = 30
 const TIE_BASE = 24
@@ -825,6 +826,20 @@ function renderTieArc(els: string[], arc: OpenArc, end: number, color: string): 
   return { ...drawArc(els, arc, end, color, base, 8, 'class="jn-tie" '), rise: TIE_REACH + base - TIE_BASE, lifted: base > own }
 }
 
+// Whether an arc runs into the ink of a mark, or closer to it than ARC_AIR. Walked point by point:
+// a mark that reaches an arc's height stands beside one of its ends
+function arcTouches(arc: DrawnArc, mark: Mark): boolean {
+  const near = ARC_HALF_STROKE + ARC_AIR
+  if (mark.x1 > arc.x2 + near || mark.x2 < arc.x1 - near) return false
+  for (let i = 0; i <= 40; i++) {
+    const t = i / 40
+    const x = arc.x1 + t * (arc.x2 - arc.x1)
+    const rise = arc.base + 2 * arc.bow * t * (1 - t)
+    if (Math.hypot(Math.max(mark.x1 - x, 0, x - mark.x2), Math.max(mark.foot - rise, 0, rise - mark.top)) < near) return true
+  }
+  return false
+}
+
 // Something drawn above a line's baseline: where it lies across, and how high it reaches. An arc
 // drawn whole carries its curve (`base`, `bow`); a slur still open is only its box (`open`)
 interface Above { x1: number; x2: number; rise: number; base?: number; bow?: number; open?: true }
@@ -1051,6 +1066,36 @@ function drawScore(
   // they may run left of their bar. `lineStartX`: right of the line's measure number
   let lineAbove: Above[] = []
   let lineStartX = startX
+  // The line's ornaments and its drawn arcs (`at`: where in svgElements), for settleArcs, and the
+  // lowest ceiling of its bars
+  let lineInk: Placed[] = []
+  let lineArcs: { render: typeof renderSlurArc; arc: OpenArc; end: number; at: number }[] = []
+  let lineCeiling = SIGN_TOP
+  const arcOnLine = (render: typeof renderSlurArc, arc: OpenArc, end: number) => {
+    lineArcs.push({ render, arc: { ...arc }, end, at: svgElements.length })
+    return clearOfLabels(render(svgElements, arc, end, svgColor))
+  }
+  // An arc goes above the ornaments of its own notes. One of a note beside it can still stand where an
+  // end comes down: that arc is raised over it too. Only now are all the line's ornaments placed
+  const settleArcs = () => {
+    for (const { render, arc, end, at } of lineArcs) {
+      const out: string[] = []
+      let drawn = render(out, arc, end, svgColor)
+      for (;;) {
+        const hit = lineInk.filter(m => m.top + ARC_OVER > drawn.base && arcTouches(drawn, m))
+        if (hit.length === 0) break
+        arc.over = topOf(hit)
+        drawn = render(out, arc, end, svgColor)
+      }
+      if (out.length === 1) continue
+      svgElements[at] = out[out.length - 1]
+      clearOfLabels(drawn)
+      lack('sign', Math.ceil(drawn.rise - lineCeiling))
+    }
+    lineInk = []
+    lineArcs = []
+    lineCeiling = SIGN_TOP
+  }
   // Signs or words of an earlier bar that run past its end: the next bar's clear them
   let carried: Above[] = []
   // The digit drawn last, on the baseline `y`
@@ -1141,8 +1186,9 @@ function drawScore(
   // the multi-rest branch wrap through here.
   const wrapLine = () => {
     if (replaced) secondLine(replaced.x + DOUBLE_BAR_GAP, replaced.y)
-    if (slur.stop) clearOfLabels(renderSlurArc(svgElements, slur, currentX, svgColor))
-    if (tie.stop) clearOfLabels(renderTieArc(svgElements, tie, currentX, svgColor))
+    if (slur.stop) arcOnLine(renderSlurArc, slur, currentX)
+    if (tie.stop) arcOnLine(renderTieArc, tie, currentX)
+    settleArcs()
     voltaLabels = []
     lineAbove = []
     carried = []
@@ -1233,6 +1279,7 @@ function drawScore(
     // The highest anything over this bar may reach: a sign, words, ornaments and what is raised over them
     const ceilingAt = (x: number) => measureArr._volta !== undefined || (line === 0 && x < headerRight) ? SIGN_TOP_LOW
       : hairpinAbove ? SIGN_TOP_HAIRPIN : SIGN_TOP
+    lineCeiling = Math.min(lineCeiling, ceilingAt(measureStartX))
 
     const voltaHead = measureArr._volta !== undefined && prevVoltaNum !== measureArr._volta
     // Right of the measure number and of a volta's "N." label: where a sign or an arc may begin
@@ -1299,6 +1346,7 @@ function drawScore(
       const orns = placeOrnaments(measureArr[0], ornamentsAt.get(measureArr[0]) ?? [], currentX, 2, currentX + restRowEnd(meter, wmWidth), slot, slot.x2 - keep, keep, false)
       renderOrnaments(svgElements, orns, currentY, svgColor)
       above.push(...aboveOfOrnaments(orns))
+      lineInk.push(...orns)
       currentX = slot.x2
     }
 
@@ -1363,7 +1411,7 @@ function drawScore(
       // <slur stop/><slur start/>). Starting first overwrote the open arc's
       // origin, so the first arc was lost and the second one drawn from nowhere.
       if (slur.stop === note) {
-        above.push(clearOfLabels(renderSlurArc(svgElements, slur, x + numXOffset + 12, svgColor)))
+        above.push(arcOnLine(renderSlurArc, slur, x + numXOffset + 12))
         slur.stop = null
       }
       const pairedStop = slurEnds.get(note)
@@ -1378,7 +1426,7 @@ function drawScore(
 
       // A tie arc closes the same way (stop before start: in a chain 5/ 5/ 5/ the middle note does both)
       if (tie.stop === note) {
-        above.push(clearOfLabels(renderTieArc(svgElements, tie, x + numXOffset + TIE_END_DX, svgColor)))
+        above.push(arcOnLine(renderTieArc, tie, x + numXOffset + TIE_END_DX))
         tie.stop = null
       }
       const tieTo = tieEnds.get(note)
@@ -1406,6 +1454,7 @@ function drawScore(
 
       renderBeamingUnderlines(svgElements, measureArr, j, slotX, x, slotEnd, naturalWidth, currentY, cumulative, beamGroup, svgColor)
       above.push(...aboveOfNote(note, x, numXOffset, isRedrawn, orns))
+      lineInk.push(...orns)
       // How high this note's ornaments reach, with what is raised over them
       const reach = top === 0 ? 0 : Math.max(top,
         underSlur && top + ARC_OVER > SLUR_BASE ? top + ARC_OVER + SLUR_REACH - SLUR_BASE : 0,
@@ -1552,6 +1601,8 @@ function drawScore(
     // (computeOrigIdxMap mirrors this)
     if (!isWholeMeasureRest) origIdx++
   }
+
+  settleArcs()
 
   const totalHeight = Math.max(currentY + 40, maxBottomY + 8)
   // Stretched lines leave float noise (1194.0000000000002) in the width
