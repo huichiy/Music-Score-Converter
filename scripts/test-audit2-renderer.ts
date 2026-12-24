@@ -1086,6 +1086,22 @@ describe('A lone word label stays above what is under it', () => {
     measure([note({ octave: 2 }), note(), note(), note()], { _directions: ['Fine'] }), bar()])), 20)
 })
 
+describe('The dots of a repeat end are never over the last note', () => {
+  // The dots stand 6 to 10 left of the barline; `inkEnd` is where the last note's digit or duration dot ends
+  const gap = (o: Partial<NoteObject>, mpl = 0) => {
+    const svg = render([measure([note(), note(), note(), note(o)], { _repeatEnd: true }), bar()], '4/4', mpl)
+    const digit = mainNotes(svg).filter(t => t.attrs.includes('data-m="0" data-n="3"'))[0]
+    const inkEnd = digit.x + 10.8 + (o.dot ? 5 : 0)
+    return circles(svg, '2')[0].x - 2 - inkEnd
+  }
+  assertEq('16th, 32nd, dotted 16th and a triplet 8th: at least 1 clear',
+    [gap({ type: '16th' }), gap({ type: '32nd' }), gap({ type: '16th', dot: true }), gap({ type: 'eighth', tuplet: 3 })].map(g => g >= 1), [true, true, true, true])
+  assertEq('…and no further than it needs', gap({ type: '16th' }) < 2, true)
+  const width = (o: Partial<NoteObject>, meta: Meta) => lastBarline(render([measure([note(o)], meta), wholeRest()], '4/4', 0, 800))
+  assertEq('a quarter and an eighth have the room already: nothing moves', [{}, { type: 'eighth' as const }].map(o =>
+    width(o, { _repeatEnd: true }) - width(o, {})), [0, 0])
+})
+
 // ============================================================================
 
 console.log(`\n${'='.repeat(50)}`)

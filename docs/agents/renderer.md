@@ -71,6 +71,7 @@ Pre-compute cumulative beat positions per measure. Only connect beaming underlin
 ### Repeat signs
 - `_repeatStart`: thick + thin line + two dots, advances `currentX` by 12px (so `measureStartX` is captured before it, *Architecture Rules*).
 - `_repeatEnd`: two dots + thin + thick line, drawn after notes, in place of the normal barline *(Architecture Rules)*.
+- The sign stands inside the bar's last slot (`REPEAT_END_KEEP`, 10 left of the barline). A last note whose digit or duration dot comes within 1px of the dots (a 16th or shorter, a triplet eighth) gets a `tail` of what is missing (`roomOf`); any other note has the room and nothing changes.
 
 ### Double barline
 `_doubleBar` (never drawn on the last bar or beside `_repeatEnd`): the bar's normal barline, then a second thin line `DOUBLE_BAR_GAP` (4) to the right, where the next bar starts; its width is fixed, not stretched (`doubleWidthOf`). Both stand before the next bar's `1=X` / time-signature label. When the next bar starts with a repeat sign and no label, that sign replaces the pair: nothing is reserved, and the second line is drawn only if the next bar wraps (`replaced`, drawn by `wrapLine`); a planned line keeps its 4px free (`ItemWidth.atEnd`), so it ends flush with the others.

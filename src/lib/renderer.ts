@@ -538,16 +538,16 @@ function ornamentsByNote(measures: Measure[]): Map<NoteObject, Ornament[]> {
 
 const sideWidth = (ids: Ornament[]) => ids.reduce((sum, id) => sum + ORNAMENT_INK[id].w + 1, 0)
 
-// The width a note's before and after marks add to its slot: `lead` in front of the note, `tail`
-// behind it. Before marks always need their own; after marks only what the note has not got free
-// behind its last digit, dash or dot. `keep` is what a repeat end takes of the slot
+// The width a note's slot takes beyond the note: `lead` in front of it, `tail` behind it. Before
+// marks always need their own; after marks and a repeat end's dots (`keep`, what the sign takes of
+// the slot) only what the note has not got free behind its last digit, dash or dot
 interface Room { lead: number; tail: number }
 
 function roomOf(note: NoteObject, ids: Ornament[], keep: number): Room {
   const after = ids.filter(isAfter)
   const before = sideWidth(ids.filter(id => ORNAMENT_INK[id].side === 'before'))
   const lead = before > 0 ? before + BEFORE_GAP - 1 : 0
-  if (after.length === 0) return { lead, tail: 0 }
+  if (after.length === 0 && keep === 0) return { lead, tail: 0 }
   const width = noteWidthOf(note)
   return { lead, tail: Math.max(0, Math.ceil(sideWidth(after) + 1 + keep - (width - inkEndOf(note, digitOffsetOf(note), width)))) }
 }
