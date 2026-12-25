@@ -59,7 +59,8 @@ interface ScoreStore {
 
   // Editor A (click-to-edit)
   editModeA: boolean
-  popupNote: { m: number; n: number; note: NoteObject } | null
+  /** The note being edited: `data-m`, `data-n`, and in 总谱 the part (`data-p`) */
+  popupNote: { m: number; n: number; p?: number; note: NoteObject } | null
 
   // Editor B (text mode)
   editTextVisible: boolean
@@ -102,7 +103,7 @@ interface ScoreStore {
   setTransposeKey: (key: string) => void
   setMeasuresPerLine: (n: number) => void
   setEditModeA: (on: boolean) => void
-  setPopupNote: (note: { m: number; n: number; note: NoteObject } | null) => void
+  setPopupNote: (note: ScoreStore['popupNote']) => void
   setEditTextVisible: (v: boolean) => void
   setOcrFile: (file: File | null, source?: File) => void
   setIsOcrAnalyzing: (v: boolean) => void

@@ -82,14 +82,13 @@ export default function Toolbar({ onEditModeA, onEditModeB, onReset, sidebarHidd
       <div className="flex items-center gap-2 shrink-0">
         <button
           onClick={onEditModeA}
-          disabled={isFull}
           className={btnBase}
           style={{
-            background: !isFull && editModeA ? 'var(--color-accent)' : 'var(--color-surface-2)',
-            color: !isFull && editModeA ? '#fff' : 'var(--color-muted)',
+            background: editModeA ? 'var(--color-accent)' : 'var(--color-surface-2)',
+            color: editModeA ? '#fff' : 'var(--color-muted)',
             border: '1px solid var(--color-border)',
           }}
-          title={isFull ? '要改音符就切回单声部，或用「文本」' : '点击音符编辑'}
+          title="点击音符编辑"
         >
           ✏ 点击编辑
         </button>

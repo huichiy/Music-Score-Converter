@@ -16,13 +16,16 @@ const DEGREES = [1, 2, 3, 4, 5, 6, 7]
 // between notes, it showed the last note's values for one frame
 export default function EditNotePopup(props: EditNotePopupProps) {
   const popupNote = useScoreStore((s) => s.popupNote)
-  return popupNote && <NoteCard key={`${popupNote.m}-${popupNote.n}`} popupNote={popupNote} {...props} />
+  return popupNote && <NoteCard key={`${popupNote.p}-${popupNote.m}-${popupNote.n}`} popupNote={popupNote} {...props} />
 }
 
-function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popupNote: { m: number; n: number; note: NoteObject } }) {
+function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popupNote: { m: number; n: number; p?: number; note: NoteObject } }) {
   // Close only when the press began on the backdrop: dragging inside the card (a select,
   // a text selection) and releasing outside used to dismiss it
   const backdrop = useBackdropClose(onClose)
+
+  // In the full score: whose note it is
+  const partName = useScoreStore((s) => (popupNote.p === undefined ? '' : s.partNames[popupNote.p]))
 
   const n = popupNote.note
   // A rest has degree 0, which isn't a pitch: seed 1 so un-ticking 休止符 yields a real note
@@ -98,7 +101,7 @@ function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popu
   return (
     <div style={overlayStyle} {...backdrop}>
       <div style={cardStyle} onClick={(e) => e.stopPropagation()}>
-        <div style={{ fontWeight: 700, fontSize: '15px' }}>编辑音符</div>
+        <div style={{ fontWeight: 700, fontSize: '15px' }}>编辑音符{partName && ` · ${partName}`}</div>
 
         {/* Rest toggle */}
         <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px' }}>
