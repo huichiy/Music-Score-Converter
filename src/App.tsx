@@ -36,6 +36,7 @@ export default function App() {
   const {
     convert, cancelLoads, transpose, loadSample, changePartAndRender,
     switchScoreView, togglePartHidden, rerenderWithStore, loadFromText,
+    fullNoteAt, editFullNote,
   } = useFileHandler(mainContentRef)
   const playback = usePlayback(scoreOutputRef)
   // pause() does nothing unless something is playing or a first start is still loading
@@ -197,23 +198,34 @@ export default function App() {
   // `m` is the clicked element's data-m — the renderer's origIdx, NOT an index
   // into currentMeasures (whole rests and [N] blocks shift the two apart), so it
   // is mapped back here and in handleNoteConfirm. popupNote.m keeps the data-m.
-  const handleNoteClick = useCallback((m: number, n: number) => {
-    const { currentMeasures, scoreView } = useScoreStore.getState()
-    if (scoreView === 'full' || !currentMeasures) return
+  const handleNoteClick = useCallback((m: number, n: number, p?: number) => {
+    const { currentMeasures } = useScoreStore.getState()
+    if (p !== undefined) {
+      const note = fullNoteAt({ p, m, n })
+      if (note) store.setPopupNote({ m, n, p, note })
+      return
+    }
+    if (!currentMeasures) return
     const measure = currentMeasures[measureIdxFromOrigIdx(currentMeasures, m)]
     if (!Array.isArray(measure)) return
     const note = (measure as MeasureArray)[n]
     if (!note) return
     store.setPopupNote({ m, n, note })
-  }, [store])
+  }, [store, fullNoteAt])
 
   const handleEditModeAToggle = useCallback(() => {
-    if (useScoreStore.getState().scoreView === 'full') return
     store.setEditModeA(!store.editModeA)
     store.setPopupNote(null)
   }, [store])
 
   const handleNoteConfirm = useCallback((m: number, n: number, updated: Partial<NoteObject>) => {
+    const p = useScoreStore.getState().popupNote?.p
+    if (p !== undefined) {
+      const svg = editFullNote({ p, m, n }, updated)
+      if (svg) setSvgHtml(svg)
+      store.setPopupNote(null)
+      return
+    }
     const {
       currentMeasures, currentKeyStr, originalTimeStr, originalTitleStr, originalTempoStr,
       originalKeyStr, originalTransposeSemis, partSource, partNames, selectedPartIdx,
@@ -250,7 +262,7 @@ export default function App() {
 
     const svg = rerenderWithStore()
     if (svg) setSvgHtml(svg)
-  }, [store, rerenderWithStore])
+  }, [store, rerenderWithStore, editFullNote])
 
   // ── Edit Mode B: text editor ─────────────────────────────────
   const handleEditModeB = useCallback(() => {

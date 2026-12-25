@@ -4,13 +4,15 @@ import { useScoreStore } from '@/store/scoreStore'
 import { transposeNoteObjects } from '@/lib/parser'
 import { renderJianpuSVG } from '@/lib/renderer'
 import { buildFullScore, collectParts, keepEdit, transposeFullScore } from '@/lib/fullScore'
-import type { FullScore } from '@/lib/fullScore'
+import type { FullPart, FullScore } from '@/lib/fullScore'
+import { editFullScoreNote, fullScoreNote } from '@/lib/fullScoreEdit'
+import type { FullNoteAt } from '@/lib/fullScoreEdit'
 import { applyFullScoreTextEdit, carryRegister, prepareFullScoreParts, serializeFullScore } from '@/lib/fullScoreText'
 import { renderFullScoreSVG } from '@/lib/fullScoreSvg'
 import { parseFromText } from '@/lib/editor'
 import { loadScoreFile, parseSourcePart, ScoreFileError } from '@/lib/scoreFile'
 import type { ParsedPart, PartSource, XmlParser, MidiReader } from '@/lib/scoreFile'
-import type { Measure, MeasureArray } from '@/types/score'
+import type { Measure, MeasureArray, NoteObject } from '@/types/score'
 
 const SAMPLE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <score-partwise version="3.1">
@@ -292,6 +294,72 @@ export function useFileHandler(mainContentRef: React.RefObject<HTMLElement | nul
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Edited parts of the full score, in their own keys: draw it again, and keep the single part in step
+  const commitFullEdits = (changedEdits: Record<number, ParsedPart>, transposeKey: string): string => {
+    const {
+      currentMeasures, originalMeasures, originalKeyStr, originalTimeStr, originalTempoStr, originalTitleStr,
+      originalTransposeSemis, partSource, partNames, selectedPartIdx, partEdits, hiddenParts, currentFile,
+    } = useScoreStore.getState()
+    if (!partSource) throw new ScoreFileError('至少要选一个声部')
+    const nextPartEdits = { ...partEdits, ...changedEdits }
+    const fullRes = computeFullScore(partSource, partNames, nextPartEdits, hiddenParts, currentFile?.name ?? '', transposeKey)
+    if ('empty' in fullRes) {
+      throw new ScoreFileError(skippedNotice(fullRes.failed) || '至少要选一个声部')
+    }
+    const svg = renderFull(fullRes.shown)
+
+    const editedSelected = changedEdits[selectedPartIdx]
+    const nextOrigMeasures = editedSelected ? editedSelected.measures : (originalMeasures ?? fullRes.base.rows[0].measures)
+    const nextOrigKey = editedSelected ? editedSelected.keyStr : originalKeyStr
+    const nextOrigTime = editedSelected ? editedSelected.timeStr : originalTimeStr
+    const nextOrigTitle = editedSelected ? editedSelected.titleStr : originalTitleStr
+    const nextOrigTempo = editedSelected ? editedSelected.tempoStr : originalTempoStr
+    const nextOrigSemis = editedSelected ? editedSelected.transposeSemis : originalTransposeSemis
+    const nextSelKey = transposeKey || nextOrigKey
+    const nextSelCurrent = nextOrigMeasures
+      ? transposeNoteObjects(nextOrigMeasures, nextOrigKey, nextSelKey)
+      : (currentMeasures ?? [])
+
+    loadRun.current++
+    useScoreStore.getState().commitScore({
+      originalMeasures: nextOrigMeasures,
+      originalKeyStr: nextOrigKey,
+      originalTimeStr: nextOrigTime,
+      originalTitleStr: nextOrigTitle,
+      originalTempoStr: nextOrigTempo,
+      originalTransposeSemis: nextOrigSemis,
+      currentMeasures: nextSelCurrent,
+      currentKeyStr: nextSelKey,
+      transposeKey,
+      partEdits: nextPartEdits,
+      fullScore: fullRes.shown,
+      baseFullScore: fullRes.base,
+      scoreView: 'full',
+    })
+    return svg
+  }
+
+  const fullParts = (): { parts: FullPart[]; base: FullScore; shown: FullScore; transposeKey: string } | null => {
+    const { partSource, partNames, partEdits, hiddenParts, currentFile, baseFullScore, fullScore, transposeKey } = useScoreStore.getState()
+    if (!partSource || !baseFullScore || !fullScore) return null
+    const { parts } = collectParts(partSource, partNames, partEdits, hiddenParts, currentFile?.name ?? '', parseXml)
+    return { parts, base: baseFullScore, shown: fullScore, transposeKey }
+  }
+
+  // Click-to-edit in 总谱: the note under the click, and the page with it changed
+  const fullNoteAt = useCallback((at: FullNoteAt): NoteObject | null => {
+    const full = fullParts()
+    return full && fullScoreNote(full.parts, full.base, full.shown, at)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const editFullNote = useCallback((at: FullNoteAt, updated: Partial<NoteObject>): string | null => {
+    const full = fullParts()
+    const part = full && editFullScoreNote(full.parts, full.base, full.shown, at, updated)
+    return part ? commitFullEdits({ [at.p]: part }, full.transposeKey) : null
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   // Two callers. The text editor edits the loaded score in place, so a header it left
   // out falls back to that score's. OCR text is a different score: it must not inherit
   // the loaded file's title / key / tempo, and the old file's parts must go, or picking
@@ -312,42 +380,7 @@ export function useFileHandler(mainContentRef: React.RefObject<HTMLElement | nul
       const shownParts = prepareFullScoreParts(baseParts, transposeKey)
       const initialText = serializeFullScore(shownParts)
       const applied = applyFullScoreTextEdit(text, initialText, baseParts, shownParts, transposeKey)
-      const nextPartEdits = { ...partEdits, ...applied.changedEdits }
-      const fullRes = computeFullScore(partSource, partNames, nextPartEdits, hiddenParts, currentFile?.name ?? '', applied.transposeKey)
-      if ('empty' in fullRes) {
-        throw new ScoreFileError(skippedNotice(fullRes.failed) || '至少要选一个声部')
-      }
-      const svg = renderFull(fullRes.shown)
-
-      const editedSelected = applied.changedEdits[selectedPartIdx]
-      const nextOrigMeasures = editedSelected ? editedSelected.measures : (originalMeasures ?? fullRes.base.rows[0].measures)
-      const nextOrigKey = editedSelected ? editedSelected.keyStr : originalKeyStr
-      const nextOrigTime = editedSelected ? editedSelected.timeStr : originalTimeStr
-      const nextOrigTitle = editedSelected ? editedSelected.titleStr : originalTitleStr
-      const nextOrigTempo = editedSelected ? editedSelected.tempoStr : originalTempoStr
-      const nextOrigSemis = editedSelected ? editedSelected.transposeSemis : originalTransposeSemis
-      const nextSelKey = applied.transposeKey || nextOrigKey
-      const nextSelCurrent = nextOrigMeasures
-        ? transposeNoteObjects(nextOrigMeasures, nextOrigKey, nextSelKey)
-        : (currentMeasures ?? [])
-
-      loadRun.current++
-      useScoreStore.getState().commitScore({
-        originalMeasures: nextOrigMeasures,
-        originalKeyStr: nextOrigKey,
-        originalTimeStr: nextOrigTime,
-        originalTitleStr: nextOrigTitle,
-        originalTempoStr: nextOrigTempo,
-        originalTransposeSemis: nextOrigSemis,
-        currentMeasures: nextSelCurrent,
-        currentKeyStr: nextSelKey,
-        transposeKey: applied.transposeKey,
-        partEdits: nextPartEdits,
-        fullScore: fullRes.shown,
-        baseFullScore: fullRes.base,
-        scoreView: 'full',
-      })
-      return svg
+      return commitFullEdits(applied.changedEdits, applied.transposeKey)
     }
 
     const parsed = fresh
@@ -399,5 +432,6 @@ export function useFileHandler(mainContentRef: React.RefObject<HTMLElement | nul
   return {
     convert, cancelLoads, transpose, loadSample, changePartAndRender,
     switchScoreView, togglePartHidden, rerenderWithStore, loadFromText,
+    fullNoteAt, editFullNote,
   }
 }

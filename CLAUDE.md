@@ -55,6 +55,7 @@ Music-Score-Converter/
 │   ├── test-audit2-ocr.ts           — audit 2: model ids, request bodies, error wording, timeout, Worker cap, merge/normalize, prompts (no network)
 │   ├── test-line-breaks.ts          — a blank line starts a new line, a bare `||` draws a double line: Route B read / write, signs after a barline, rest runs, the drawing read back out of the SVG, imports, OCR blank lines; `-.` `-/` hold a note (read, save, draw, popup edit)
 │   ├── test-full-score.ts           — the full-score model (`fullScore.ts`), shared grid (`scoreGrid.ts`), per-row grid rendering (`renderRowOnGrid`), full-score page layout (`fullScoreSvg.ts`), store/part collection (`collectParts`, `keepEdit`), full-score playback (`buildFullPlayback`, `barBeats`, `octaveShifts`, `nearestNoteStart` by `partIdx`, `rowVolumeDb`, `polyphonyFor`, `buildRowTimelines` / `activeSpanAt`, 30×200 speed), paged export (`pageBreaks`, `sanitizeExportName`, `sliceSvgMarkup`, `assemblePagesZip`, `fullScoreSystems`), and full-score text editing (`sectionNames`, `serializeFullScore`, `parseFullScore`, `prepareFullScoreParts`, `applyFullScoreTextEdit`, `buildFullScoreCursorMap`, 200 random multi-part round-trips; reads `tests/full_score.xml`)
+│   ├── test-full-score-edit.ts      — click-to-edit in the full score: every note of several scores edited one at a time, in several keys (only that note changes, on the page and in sound)
 │   ├── test-print.ts                — the A4 PDF: line boxes, page layout for one part and the full score, the file's bytes
 │   ├── test-tempo.ts                — tempo changes: MusicXML / MIDI / ABC, Route B `♩=N`, the label, `buildTempoMap` / `secondsAt`, full-score text edits
 │   └── test-roundtrip-property.ts   — property test: 2000 seeded random scores through serializeToText → parseFromText keep measure count, bar lengths, expandRepeats order, playback events, markings and text (`ROUNDTRIP_SCORES=200000` for a deep check; a failure prints its replay seed)
@@ -87,6 +88,7 @@ Music-Score-Converter/
 │   │   ├── scoreFile.ts             — file → LoadedScore, pure (no store, no DOM): kind check, MusicXML/MXL/MIDI/ABC reading, part listing + melody scoring, transpose options
 │   │   ├── fullScore.ts             — the full score (总谱) as data: `familyOf` / `scoreOrder` (吹管 弹拨 打击 拉弦 人声 其他), `collectParts` (visible parts: `partEdits` before file, skips hidden, reports unparseable), `buildFullScore` (ticked parts → rows of equal bar count, shared marks, concert keys, `barBeats`), `transposeFullScore`
 │   │   ├── fullScoreText.ts         — full-score Route B text: `sectionNames`, `serializeFullScore`, `parseFullScore` / `parseFullScoreDetailed` (bar-count & section refusals, bar-length notices capped at 3 + `还有 N 处`), `prepareFullScoreParts`, `applyFullScoreTextEdit` (keeps unchanged parts untouched, applies `keepEdit` + `transposeSemis`), `buildFullScoreCursorMap` (sounded-bar caret ↔ preview mapping by `data-p` / `data-m` / `data-rest-m`)
+│   │   ├── fullScoreEdit.ts         — click-to-edit in the full score: a clicked note (`data-p` / `data-m` / `data-n`) back to its part, and that part with it changed
 │   │   ├── scoreGrid.ts             — shared horizontal layout grid for the full score: `planGrid` (`ScoreGrid`, `GridBar`), aligns equal beats across rows using `renderer.ts`'s width/room/line-breaking helpers
 │   │   ├── fullScoreSvg.ts          — full-score SVG page assembler: `renderFullScoreSVG` (`SystemBox`), stacks `renderRowOnGrid` lines into systems with part names, family brackets, system lines, group barlines, repeat signs, double lines and `renderHeader`
 │   │   ├── parser.ts                — MusicXML parser, MIDI reader (midiToJianpu), pitch conversion, transposition
@@ -296,7 +298,7 @@ Scope: optional, one lowercase word naming the area: `app`, `parser`, `renderer`
 - [x] ABC Notation (.abc) input support
 - [x] 转调 (Transposition) — dropdown selector
 - [x] OCR: 简谱 / 五线谱 image → Jianpu text (Beta)
-- [x] Route A click-to-edit popup
+- [x] Route A click-to-edit popup — in the full score too (2026-12, `.scratch/full-score-click-edit/`)
 - [x] Route B text editor (toolbar `≡`)
 - [x] Route B format v2 — 番茄式 syntax (`1/` `1.` `1-`), dynamics `&mf`, hairpins `<>!`, repeats `|: :|`, Fine/D.C./D.S., slurs `()`, articulations `1[>]`, grace notes `1[2]` — all round-trip
 - [x] Route B format v2.1 — chords/double stops `5:3`, 32nd notes `1///`, cross-barline ties (measure-start `-` per beat), rest extension `0 - - -`
