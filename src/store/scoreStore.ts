@@ -59,8 +59,8 @@ interface ScoreStore {
 
   // Editor A (click-to-edit)
   editModeA: boolean
-  /** The note being edited: `data-m`, `data-n`, and in 总谱 the part (`data-p`) */
-  popupNote: { m: number; n: number; p?: number; note: NoteObject } | null
+  /** The note being edited: `data-m`, `data-n`, and in 总谱 the part (`data-p`). With `rest`, a beat of a whole-bar rest: its bar (`data-rest-m`) and `data-b` */
+  popupNote: { m: number; n: number; p?: number; rest?: boolean; note: NoteObject } | null
 
   // Editor B (text mode)
   editTextVisible: boolean

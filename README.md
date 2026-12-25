@@ -21,6 +21,9 @@
   <tr>
     <td colspan="2"><img src="docs/screenshots/11-playback-light.png" alt="Playback in progress — the sounding note is highlighted in red while the progress bar, clock and speed slider track the performance" /></td>
   </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/12-full-score-light.png" alt="Full score of seven parts in jianpu during playback, the sounding notes in red" /></td>
+  </tr>
 </table>
 
 <p align="center"><em>Playback mid-performance: the sounding note turns red as it plays, with a seekable progress bar and a practice speed you set in BPM (30–240).</em></p>
@@ -344,6 +347,9 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
   <tr>
     <td><img src="docs/screenshots/07-text-editor-format-light.png" alt="Route B 文本编辑器（含格式说明）" /></td>
     <td><img src="docs/screenshots/08-ocr-settings-light.png" alt="OCR 设置面板" /></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/12-full-score-light.png" alt="总谱播放中：七个声部的简谱，正在响的音标成红色" /></td>
   </tr>
 </table>
 

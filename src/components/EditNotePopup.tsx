@@ -16,10 +16,10 @@ const DEGREES = [1, 2, 3, 4, 5, 6, 7]
 // between notes, it showed the last note's values for one frame
 export default function EditNotePopup(props: EditNotePopupProps) {
   const popupNote = useScoreStore((s) => s.popupNote)
-  return popupNote && <NoteCard key={`${popupNote.p}-${popupNote.m}-${popupNote.n}`} popupNote={popupNote} {...props} />
+  return popupNote && <NoteCard key={`${popupNote.p}-${popupNote.rest}-${popupNote.m}-${popupNote.n}`} popupNote={popupNote} {...props} />
 }
 
-function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popupNote: { m: number; n: number; p?: number; note: NoteObject } }) {
+function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popupNote: { m: number; n: number; p?: number; rest?: boolean; note: NoteObject } }) {
   // Close only when the press began on the backdrop: dragging inside the card (a select,
   // a text selection) and releasing outside used to dismiss it
   const backdrop = useBackdropClose(onClose)

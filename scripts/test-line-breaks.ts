@@ -462,6 +462,20 @@ function kept(label: string, p: ReturnType<typeof parseFromText>, body: string) 
   assertEq(label, [bodyOf(text), sounds(back), lengths(back.measures), arcsOf(back), write(back) === text], [body, sounds(p), lengths(p.measures), arcsOf(p), true])
 }
 
+describe('-~ holds a tuplet quarter', () => {
+  const tup = parse('~3 1 -~ 3 ~3:2 5 -~- | -~ 2 -~3 1/ 2/ 3/ ||').measures as MeasureArray[]
+  assertEq('two places of three, a half for `-~-`, a plain beat outside a tuplet', tup[0].map((n) => [n.degree, n.type, n.tie, n.tuplet ?? 0]),
+    [[1, 'quarter', false, 3], [1, 'quarter', true, 3], [3, 'quarter', false, 3], [5, 'quarter', false, 3], [5, 'half', true, 3]])
+  assertEq('`-~` then a digit is no hold', tup[1].map((n) => [n.degree, n.type, n.tie]).slice(0, 2), [[5, 'quarter', true], [2, 'quarter', false]])
+  assertEq('glued on it reads the same', parse('~3 1-~ 3').measures, parse('~3 1 -~ 3').measures)
+  // One long note over two places of a big triplet and on: struck twice before there was a sign for it
+  const long = '| 0 0 0 5 | ~3 -~ -~ 3 0 0 ||'
+  const struck = (ms: Measure[]) => buildPlaybackEvents(expandRepeats(ms), ms, 'C', '4/4').map((e) => [e.startBeat, e.durBeats].map((x) => Math.round(x * 1000) / 1000))
+  const once = parse(long).measures
+  assertEq('struck once', struck(once), [[3, 2.333], [5.333, 0.667]])
+  assertEq('and after 应用', struck(parseFromText(serializeToText(once, 'C', '4/4', '')).measures), struck(once))
+})
+
 describe('saving a held note', () => {
   kept('the old form stays', at('3/8', '( 5. | 5. ) | 1. ||'), '| ( 5. | 5. ) | 1. ||')
   kept('the third piece', at('3/8', '( 5. | 5. ) | -. | 1. ||'), '| ( 5. | 5. ) | -. | 1. ||')

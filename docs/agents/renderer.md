@@ -38,7 +38,7 @@ Strict check `isWholeRestMeasure()` (renderer.ts): `measure.length === 1 && meas
 A `{ _multiRest: N }` whose N is below 1 or not a number is a block of no length: `blockLengthOf()` reads it as 0 (renderer and `computeOrigIdxMap` share it) and the renderer drops it before line planning, so it costs no width, slot or line break.
 
 **Two index spaces, don't mix them:**
-- `data-m` = renderer `origIdx` (whole rests skip, a `[N]` block adds N). Anything that turns a clicked note's `data-m` into a `currentMeasures` index goes through `measureIdxFromOrigIdx()` (editor.ts) — Route A does. Playback events carry `origIdx` too.
+- `data-m` = renderer `origIdx` (whole rests skip, a `[N]` block adds N). A whole rest's `0`s have no `data-m`: they are `data-b` (the beat) inside a `data-rest-m` group, a click target in edit mode only. Anything that turns a clicked note's `data-m` into a `currentMeasures` index goes through `measureIdxFromOrigIdx()` (editor.ts) — Route A does. Playback events carry `origIdx` too.
 - `data-rest-m` = index into the array the renderer was **given** (before collapsing); a collapsed run (and its `[N]` block group) is keyed by its first measure. `collapseRestRunsIndexed()` returns that mapping; the text editor's `restMeasureIdx` uses `restRunStart()` to match.
 
 ### Beat-boundary beaming

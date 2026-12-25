@@ -1,9 +1,9 @@
 import type { Articulation, ChordNote, GraceNote, Measure, MeasureArray, NoteObject, Ornament } from '@/types/score'
 import { isUnpitched } from '../types/score'
-import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, joinsRestRun, restRunStart } from './renderer'
+import { blockLengthOf, isCollapsibleRest, isWholeRestMeasure, joinsRestRun, restRunStart, wholeRestSymbols } from './renderer'
 import { durationBeats, tupletFactor } from './duration'
 import { addDirections, classifyDirection } from './directions'
-import { barBeatsOf } from './meter'
+import { barBeatsOf, parseMeter } from './meter'
 import { ORNAMENTS, allowedOrnaments, ornamentOfText, withOrnament } from './ornaments'
 import { pitchInKey, splitDuration } from './parser'
 import { isPitchedTie, sameTiePitch, scoreArcs } from './slurs'
@@ -55,6 +55,35 @@ export function measureIdxFromOrigIdx(measures: Measure[], origIdx: number): num
     if (o === origIdx) return arrayIdx
   }
   return -1
+}
+
+/**
+ * A whole-bar rest as the rests the page draws for it, one a beat, so that one of them can be edited.
+ * The bar's marks stay, a breath goes to the last beat. null when it is no such bar, or when the beats
+ * drawn do not add up to it.
+ */
+export function restBeats(measures: Measure[], measureIdx: number, timeStr: string): MeasureArray | null {
+  const bar = measures[measureIdx]
+  if (!isWholeRestMeasure(bar)) return null
+  let time = timeStr
+  for (const m of measures.slice(0, measureIdx + 1)) time = (m as MeasureArray)._timeSig ?? time
+  const { beats, beatType } = parseMeter(time)
+  const { count, dotted, beamLines } = wholeRestSymbols(beats, beatType)
+  const type = (['quarter', 'eighth', '16th', '32nd'] as const)[beamLines]
+  if (Math.abs(count * durationBeats(type, dotted) - barBeatsOf(time)) > 1e-6) return null
+  const [rest] = bar as MeasureArray
+  const { ornaments, ...plain } = rest
+  const notes = Array.from({ length: count }, (_, i): NoteObject => ({
+    ...plain, type, dot: dotted, ...(ornaments && i === count - 1 ? { ornaments } : {}),
+  }))
+  return Object.assign(notes as MeasureArray, Object.fromEntries(Object.entries(bar).filter(([k]) => k.startsWith('_'))))
+}
+
+/** Whether the popup was confirmed on a beat of rest as it was */
+export function leavesRest(rest: NoteObject, updated: Partial<NoteObject>): boolean {
+  const now = editedNote(rest, updated)
+  return now.rest && now.type === rest.type && now.dot === rest.dot
+    && JSON.stringify(now.ornaments ?? []) === JSON.stringify(rest.ornaments ?? [])
 }
 
 // One note after a popup edit. `updated` is what the popup sends (degree, octave, type,
@@ -207,14 +236,14 @@ function graceNoteToText(g: GraceNote): string {
 
 /**
  * A tie continuation no arc carries, as dashes: one per beat (`-`), or one dash with the note's own
- * length (`-.`, `-/`), which also fills one tuplet slot. null for a whole-beat value in a tuplet
- * (quarter, half, whole): `-` there is a full beat outside the group
+ * length (`-.`, `-/`), which also fills one tuplet slot. A plain `-` in a tuplet is a full beat outside
+ * the group, so there a quarter is `-~`, a half `-~-`, as `1` and `1-` are for a note
  */
-function heldToken(note: NoteObject): string | null {
+function heldToken(note: NoteObject): string {
   const beats = durationBeats(note.type, note.dot)
   if (tupletFactor(note.tuplet) === 1 && Math.abs(beats - Math.round(beats)) < 1e-9) return '-'.repeat(Math.max(1, Math.round(beats)))
   const suffix = durationSuffix(note.type, note.dot)
-  return suffix && !suffix.startsWith('-') ? `-${suffix}` : null
+  return suffix && !suffix.startsWith('-') ? `-${suffix}` : `-~${suffix}`
 }
 
 // `strike`: a continuation a dash with a length cannot stand for: nothing comes before it (the first
@@ -225,8 +254,8 @@ function serializeNote(tied: NoteObject, strike = false): string {
     const held = heldToken(note)
     // The reader ignores a `-/` at the very start, so there it is struck, and the bar keeps its time
     // Plain dashes keep their old reading either way
-    if (held && (/^-+$/.test(held) || !strike)) return held
-    // Struck again: the one continuation text cannot write (JIANPU_FORMAT.md, 已知限制)
+    if (/^-+$/.test(held) || !strike) return held
+    // Struck again: the one continuation text cannot write
     note = { ...note, tie: false }
   }
 
@@ -307,8 +336,8 @@ type TieValue = { type: NoteObject['type']; dot: boolean }
  *
  * And the model holds one arc at a time, so a slur that begins or ends BETWEEN a tie's two notes
  * cannot nest with the tie's arc: the tie's links are all written as dashes and the slur is kept
- * (`( 1 5 ) -/`). Only when one of them has no dash (a tuplet quarter) is the arc written and the
- * slur left out (the known limit). A slur that runs through both notes, starts on the first or ends
+ * (`( 1 5 ) -/`). Only when one of them names another chord is the arc written and the
+ * slur left out. A slur that runs through both notes, starts on the first or ends
  * on the last nests cleanly.
  */
 function writableArcs(measures: Measure[], keyStr: string) {
@@ -415,7 +444,7 @@ function writableArcs(measures: Measure[], keyStr: string) {
     // here can be written as a dash, write them so and keep the slur: no arc, nothing folded
     if (!written.slice(before).some(([i, j]) => crossing(i, j).length > 0)) continue
     const chain = tiedAfter(measures, barAt.get(headBar)!, headBar.indexOf(from)).map(({ mi, ni }) => (measures[mi] as MeasureArray)[ni])
-    if (chain.every(n => heldToken(n) && !otherChords.has(n))) {
+    if (chain.every(n => !otherChords.has(n))) {
       written.length = before
       tieOpens.delete(from)
       for (const n of [from, ...chain]) {
@@ -807,8 +836,10 @@ function parseGraceNoteText(s: string): GraceNote | null {
 
 type TokenWithPos = { tok: string; start: number; end: number }
 
-// A dash with a length (`-.`, `-/`, `-//` …): holds the note before it that long
-const HELD_DASH = /^-(\.(?:\/{1,3})?|\/{1,3})$/
+// A dash with a length (`-.`, `-/`, `-//` …): holds the note before it that long. `-~` is a quarter in a
+// tuplet's place (`-~-` a half), which a plain `-` is not; a digit after the `~` makes it a tuplet mark
+const HELD_LENGTH = '(?:\\.(?:/{1,3})?|/{1,3}|~(?!\\d)-{0,3})'
+const HELD_DASH = new RegExp(`^-(${HELD_LENGTH})$`)
 
 // `[N]` is capped: the renderer draws a block as N measures' worth of rests
 const MAX_MULTI_REST = 999
@@ -825,7 +856,7 @@ const NOTE_AT = new RegExp(NOTE_SRC, 'y')
 // A chunk holding a dash with a length, piece by piece: that dash, a run of plain dashes (up to the
 // dash that carries the length), or a note whose own dashes stop there too
 const HELD_PIECE = new RegExp(
-  `-(?:\\.(?:/{1,3})?|/{1,3})|(?:-(?![./]))+|${NOTE_SRC.replace(NOTE_SUFFIX, '(?:(?:-(?![./]))+|\\.(?:/{1,3})?|/{1,3})?')}`, 'y')
+  `-${HELD_LENGTH}|(?:-(?![./~]))+|${NOTE_SRC.replace(NOTE_SUFFIX, '(?:(?:-(?![./~]))+|\\.(?:/{1,3})?|/{1,3})?')}`, 'y')
 const X_NOTE = new RegExp(`^[Xx](${NOTE_SUFFIX})$`)
 const VOLTA_AT = /\{\d+\}/y
 // A key change `1=D`: the header's key grammar (textHeader.ts), cut out of the body
@@ -1045,7 +1076,7 @@ function tokenize(text: string, offset: number = 0): TokenWithPos[] {
     if (j === i) { i++; continue }
     const chunk = text.slice(i, j)
     // A dash with a length glued on (`5-/`, `-/6/`) is read as if there were a space before and after it
-    const pieces = /-[./]/.test(chunk) ? splitGluedNotes(chunk, HELD_PIECE) : null
+    const pieces = /-(?:[./]|~(?!\d))/.test(chunk) ? splitGluedNotes(chunk, HELD_PIECE) : null
     if (pieces) for (const p of pieces) push(p.text, i + p.start, i + p.end)
     else push(chunk, i, j)
     i = j
@@ -1657,7 +1688,7 @@ export function parseFromText(
     if (heldDash) {
       const prev = lastSounding()
       if (!prev) continue
-      const { type, dot } = parseDurationSuffix(heldDash[1])
+      const { type, dot } = parseDurationSuffix(heldDash[1].replace('~', ''))
       const rest = prev === 'rest' || prev.rest
       const note = emptyNote(0, 0, '', type, dot, rest)
       if (prev !== 'rest' && !rest) {

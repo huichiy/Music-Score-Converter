@@ -10,7 +10,7 @@ import PlaybackBar from '@/components/PlaybackBar'
 import { usePlayback } from '@/hooks/usePlayback'
 import EditNotePopup from '@/components/EditNotePopup'
 import EditTextOverlay from '@/components/EditTextOverlay'
-import { measureIdxFromOrigIdx, withNoteEdited } from '@/lib/editor'
+import { leavesRest, measureIdxFromOrigIdx, restBeats, withNoteEdited } from '@/lib/editor'
 import { loadErrorMessage } from '@/lib/scoreFile'
 import type { NoteObject, MeasureArray } from '@/types/score'
 
@@ -198,19 +198,19 @@ export default function App() {
   // `m` is the clicked element's data-m — the renderer's origIdx, NOT an index
   // into currentMeasures (whole rests and [N] blocks shift the two apart), so it
   // is mapped back here and in handleNoteConfirm. popupNote.m keeps the data-m.
-  const handleNoteClick = useCallback((m: number, n: number, p?: number) => {
-    const { currentMeasures } = useScoreStore.getState()
+  const handleNoteClick = useCallback((m: number, n: number, p?: number, rest?: boolean) => {
+    const { currentMeasures, originalTimeStr } = useScoreStore.getState()
     if (p !== undefined) {
-      const note = fullNoteAt({ p, m, n })
-      if (note) store.setPopupNote({ m, n, p, note })
+      const note = fullNoteAt({ p, m, n, rest })
+      if (note) store.setPopupNote({ m, n, p, rest, note })
       return
     }
     if (!currentMeasures) return
-    const measure = currentMeasures[measureIdxFromOrigIdx(currentMeasures, m)]
+    const measure = rest ? restBeats(currentMeasures, m, originalTimeStr) : currentMeasures[measureIdxFromOrigIdx(currentMeasures, m)]
     if (!Array.isArray(measure)) return
     const note = (measure as MeasureArray)[n]
     if (!note) return
-    store.setPopupNote({ m, n, note })
+    store.setPopupNote({ m, n, rest, note })
   }, [store, fullNoteAt])
 
   const handleEditModeAToggle = useCallback(() => {
@@ -219,9 +219,9 @@ export default function App() {
   }, [store])
 
   const handleNoteConfirm = useCallback((m: number, n: number, updated: Partial<NoteObject>) => {
-    const p = useScoreStore.getState().popupNote?.p
+    const { p, rest, note: old } = useScoreStore.getState().popupNote ?? {}
     if (p !== undefined) {
-      const svg = editFullNote({ p, m, n }, updated)
+      const svg = editFullNote({ p, m, n, rest }, updated)
       if (svg) setSvgHtml(svg)
       store.setPopupNote(null)
       return
@@ -232,9 +232,16 @@ export default function App() {
     } = useScoreStore.getState()
     if (!currentMeasures) return
 
-    const measureIdx = measureIdxFromOrigIdx(currentMeasures, m)
+    const measureIdx = rest ? m : measureIdxFromOrigIdx(currentMeasures, m)
     if (measureIdx < 0) return
-    const newMeasures = withNoteEdited(currentMeasures, measureIdx, n, updated, currentKeyStr)
+    // A whole-bar rest is written out as its beats, once something is written in it
+    const beats = rest ? restBeats(currentMeasures, m, originalTimeStr) : null
+    if (beats && old && leavesRest(old, updated)) {
+      store.setPopupNote(null)
+      return
+    }
+    const measures = beats ? currentMeasures.map((x, i) => (i === m ? beats : x)) : currentMeasures
+    const newMeasures = withNoteEdited(measures, measureIdx, n, updated, currentKeyStr)
 
     store.setCurrent(newMeasures, currentKeyStr)
     // The edit now IS the score: rebase the "original" on it. Otherwise a score

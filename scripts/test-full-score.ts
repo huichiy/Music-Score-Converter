@@ -1101,6 +1101,18 @@ describe('a key typed in the full-score text: a transposing part stays in its re
   assertEq('no octave jumps', wrong.slice(0, 5), [])
 })
 
+describe('a short first bar that is no pickup stays none after an edit', () => {
+  const bars = (n: number, first: number) => part([...Array(n)].map((_, i) => bar(i === 0 ? first : 4)), { keyStr: 'D' })
+  const bar = (beats: number) => [...Array(beats)].map(() => note()) as unknown as MeasureArray
+  const parts: FullPart[] = [{ index: 0, name: '笛子', part: bars(4, 3) }, { index: 1, name: '二胡', part: bars(3, 4) }]
+  const text = serializeFullScore(prepareFullScoreParts(parts, ''))
+  const typed = text.replace(/1(?=\D*$)/, '5').replace(/(\[笛子\]\n.*?\|.*?\| )1/, '$15')
+  const { changedEdits } = applyFullScoreTextEdit(typed, text, parts, prepareFullScoreParts(parts, ''), '')
+  assertEq('the flute was edited', [!!changedEdits[0], changedEdits[0]?.measures[0]._pickup], [true, undefined])
+  const after = buildFullScore(parts.map((p) => ({ ...p, part: changedEdits[p.index] ?? p.part })))
+  assertEq('the erhu still starts with the flute', after.rows.map((r) => (r.measures[0] as MeasureArray)[0].rest), [false, false])
+})
+
 describe('familyOf: pinyin names, as MIDI and MuseScore files have them', () => {
   const by: [Family, string[]][] = [
     ['wind', ['Bangdi', 'Qudi', 'Xiao', 'Dongxiao', 'Guan', 'Xun', '喉管']],
