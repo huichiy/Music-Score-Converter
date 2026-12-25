@@ -1,5 +1,5 @@
 // Capture marketing screenshots for the README.
-// Run via: node scripts/screenshots.mjs  (dev server must already be on :7790)
+// Run via: node scripts/screenshots.mjs  (dev server must already be on :7790, or set SCREENSHOT_URL)
 
 import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
@@ -11,14 +11,18 @@ mkdirSync(OUT, { recursive: true })
 const VIEWPORT_DESKTOP = { width: 1440, height: 900 }
 const VIEWPORT_MOBILE = { width: 390, height: 844 }
 const VIEWPORT_TALL = { width: 1440, height: 1400 }   // landing + below-the-fold sections
-const URL = 'http://localhost:7790'
+const URL = process.env.SCREENSHOT_URL ?? 'http://localhost:7790'
 
 function delay(ms) { return new Promise(r => setTimeout(r, ms)) }
 
 async function setTheme(page, dark) {
-  await page.evaluate((d) => {
-    document.documentElement.setAttribute('data-theme', d ? 'dark' : 'light')
-  }, dark)
+  // With the app's own button: the score is drawn in the theme's colours, so setting the attribute
+  // by hand leaves it black on black
+  const isDark = () => page.evaluate(() => document.documentElement.getAttribute('data-theme') === 'dark')
+  if ((await isDark()) !== dark) await page.locator('button[title^="切换"]:visible').first().click()
+  await page.mouse.move(720, 800)   // or the pointer lights up whatever comes under it
+  await delay(300)
+  if ((await isDark()) !== dark) throw new Error('the theme did not switch')
 }
 
 async function shot(page, name) {
@@ -36,7 +40,9 @@ async function fullPageShot(page, name) {
 ;(async () => {
   // Autoplay must be allowed so the playback shot can capture a real mid-play
   // state (Tone.start() otherwise refuses in headless and nothing highlights).
-  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
+  const args = ['--autoplay-policy=no-user-gesture-required']
+  // Playwright's own browser may not be installed: then the machine's Chrome
+  const browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }))
   const context = await browser.newContext({ viewport: VIEWPORT_DESKTOP, deviceScaleFactor: 2 })
   const page = await context.newPage()
 
@@ -114,6 +120,7 @@ async function fullPageShot(page, name) {
 
   // ─── 6. Text editor with live preview + cursor sync ─────────────
   console.log('Text editor (dark)...')
+  await setTheme(page, true)
   await page.evaluate(() => {
     // Open Route B by clicking the ≡ button in toolbar
     const btns = Array.from(document.querySelectorAll('button'))

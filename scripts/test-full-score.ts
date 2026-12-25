@@ -4,11 +4,11 @@
 
 import { FAMILY_LABEL, familyOf, scoreOrder, buildFullScore, transposeFullScore, collectParts, keepEdit } from '../src/lib/fullScore'
 import type { Family, FullPart, FullRow, FullScore } from '../src/lib/fullScore'
-import { applyFullScoreTextEdit, buildFullScoreCursorMap, parseFullScore, parseFullScoreDetailed, prepareFullScoreParts, sectionNames, serializeFullScore } from '../src/lib/fullScoreText'
+import { applyFullScoreTextEdit, buildFullScoreCursorMap, carryRegister, parseFullScore, parseFullScoreDetailed, prepareFullScoreParts, sectionNames, serializeFullScore } from '../src/lib/fullScoreText'
 import type { TextSection } from '../src/lib/fullScoreText'
 import { useScoreStore } from '../src/store/scoreStore'
 import type { PartSource } from '../src/lib/scoreFile'
-import { computeOrigIdxMap, parseFromText } from '../src/lib/editor'
+import { computeOrigIdxMap, parseFromText, serializeToText } from '../src/lib/editor'
 import { noteBeats } from '../src/lib/duration'
 import { jianpuToSemitone, transposeNoteObjects } from '../src/lib/parser'
 import {
@@ -1050,6 +1050,55 @@ describe('full-score text: parts of unequal length, odd names, a key typed while
   const textB = serializeFullScore(inB)
   const e = applyFullScoreTextEdit(textB.replace(/1(?!=)/, '7'), textB, mixed, inB, 'B')
   assertEq('one key in two spellings is not a change of key', [e.transposeKey, Object.keys(e.changedEdits).length], ['B', 1])
+})
+
+describe('a key typed in the full-score text: a transposing part stays in its register', () => {
+  const read = (body: string, key: string, semis?: number): ParsedPart => {
+    const p = parseFromText(`Key: ${key}   Time: 4/4\n${body}`)
+    return part(p.measures as MeasureArray[], { keyStr: p.keyStr, ...(semis ? { transposeSemis: semis } : {}) })
+  }
+  const midi = (parts: FullPart[], index: number) => buildFullPlayback(buildFullScore(parts)).filter((e) => e.partIdx === index).map((e) => e.midi ?? 0)
+  // B♭ clarinet, written in C then `to`; two parts in D
+  const scoreOf = (semis: number, written: string, to: string): FullPart[] => [
+    { index: 0, name: '单簧管', part: read(`| 1 2 3:5 4[2] | 1=${to} 1 X 3 4 ||`, written, semis) },
+    { index: 1, name: '笛子', part: read('| 1 2 3 4 | 1 2 3 4 ||', 'D') },
+    { index: 2, name: '二胡', part: read('| 1 2 3 4 | 1 2 3 4 ||', 'D') },
+  ]
+  const type = (parts: FullPart[], tk: string, from: RegExp, to: string) => {
+    const shown = prepareFullScoreParts(parts, tk)
+    const text = serializeFullScore(shown)
+    const typed = text.replace(from, to)
+    const { changedEdits } = applyFullScoreTextEdit(typed, text, parts, shown, tk)
+    return { text, typed: parseFullScoreDetailed(typed, shown).parts, saved: parts.map((p) => ({ ...p, part: changedEdits[p.index] ?? p.part })) }
+  }
+  const digits = (parts: FullPart[]) => JSON.stringify(buildFullScore(parts).rows.map((r) => r.measures.map((m) => (Array.isArray(m) ? m.map((n) => [n.accidental, n.degree, n.octave]) : m))))
+  const wrong: string[] = []
+  let own = 0
+  let header = 0
+  for (const semis of [-2, -9, 3, -14]) for (const written of ['C', 'E', 'B', 'F', 'Bb']) for (const to of ['G', 'A', 'Db', 'Bb', 'E']) for (const tk of ['', 'G', 'Bb', 'F#']) {
+    if (written === to) continue
+    const parts = scoreOf(semis, written, to)
+    const { text, typed, saved } = type(parts, tk, /^Key: \S+/m, 'Key: A')
+    if (digits(saved) !== digits(typed)) wrong.push(`digits ${semis} ${written}>${to} ${tk}`)
+    const { part: p } = saved[0]
+    const again = parseFromText(serializeToText(p.measures, p.keyStr, p.timeStr, '', ''))
+    const one = [{ ...saved[0], part: carryRegister({ ...p, measures: again.measures as MeasureArray[], keyStr: again.keyStr }, p) }, ...saved.slice(1)]
+    if (midi(one, 0).join() !== midi(saved, 0).join()) wrong.push(`saved again on its own ${semis} ${written}>${to} ${tk}`)
+    const before = midi(parts, 0)
+    const steps = [...new Set(midi(saved, 0).map((m, i) => m - before[i]))]
+    // Its own `1=` line was not touched: nothing moves. In the header's key it moves with the flute, up to the change
+    if (/\[单簧管\]\n1=/.test(text)) {
+      own++
+      if (tk && steps.join() !== '0') wrong.push(`own ${semis} ${written}>${to} ${tk}: ${steps}`)
+    } else {
+      header++
+      const flute = midi(saved, 1)[0] - midi(parts, 1)[0]
+      if (midi(saved, 0)[0] - before[0] !== flute) wrong.push(`header ${semis} ${written}>${to} ${tk}: ${midi(saved, 0)[0] - before[0]}, flute ${flute}`)
+      if (midi(saved, 0).slice(-3).join() !== before.slice(-3).join()) wrong.push(`after the change ${semis} ${written}>${to} ${tk}`)
+    }
+  }
+  assertEq('both kinds are there', [own > 0, header > 0], [true, true])
+  assertEq('no octave jumps', wrong.slice(0, 5), [])
 })
 
 describe('familyOf: pinyin names, as MIDI and MuseScore files have them', () => {

@@ -168,6 +168,14 @@ function movedKey(key: string, semis: number): string {
   return mod12(semis) === 0 ? key : shiftKey(key, semis, key)
 }
 
+/**
+ * What a transposing part's sound lacks after its digits are read in the concert key: 0 or a whole number of
+ * octaves. `written` is the key on the player's page: 1=C a tone down is 1=B♭, read as the B♭ above.
+ */
+export function octaveShiftOf(written: string, semis: number): number {
+  return semis - (tonicSemiOf(movedKey(written, semis)) - tonicSemiOf(written))
+}
+
 /** The written length of a bar in beats, or null when it is one whole-bar rest (as long as the meter says) */
 function writtenBeats(bar: MeasureArray): number | null {
   if (isWholeRestMeasure(bar)) return null
@@ -327,7 +335,6 @@ export function buildFullScore(parts: FullPart[]): FullScore {
 
   const rows: FullRow[] = ordered.map((p, r) => {
     const key = sameKey(keys[r], header) ? header : keys[r]
-    const shiftIn = (written: string) => semis[r] - (tonicSemiOf(movedKey(written, semis[r])) - tonicSemiOf(written))
     let written = p.part.keyStr
     const octaveShifts: number[] = []
     let measures = bars[r]
@@ -337,7 +344,7 @@ export function buildFullScore(parts: FullPart[]): FullScore {
         written = m._key
         m._key = movedKey(written, semis[r])
       }
-      octaveShifts.push(shiftIn(written))
+      octaveShifts.push((m as MeasureArray)._octaveShift ?? octaveShiftOf(written, semis[r]))
     }
     if (!sameKey(key, header)) measures = withKeyMark(measures, key)
     return {

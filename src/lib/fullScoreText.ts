@@ -2,7 +2,7 @@
 // Pure: no store, no DOM. Reuses `serializeToText`, `parseFromText`, `scoreOrder`, `keepEdit`,
 // `parseHeaderLine`, `readKey`, `noteBeats`, `barBeatsOf`, `blockLengthOf`, `isWholeRestMeasure`.
 
-import { keepEdit, levelBars, scoreOrder } from './fullScore'
+import { keepEdit, levelBars, octaveShiftOf, scoreOrder } from './fullScore'
 import type { FullPart, FullScore } from './fullScore'
 import type { ParsedPart } from './scoreFile'
 import { computeOrigIdxMap, parseFromText, serializeToText } from './editor'
@@ -125,6 +125,75 @@ export function sectionNames(rows: { index: number; name: string }[]): TextSecti
     out.push({ name, index: rows[i].index })
   }
   return out
+}
+
+// ── Register of transposing parts ─────────────────────────────
+
+/** What a stretch of bars in one written key sounds off its digits, in semitones */
+interface Register { bar: number; key: string; shift: number }
+
+function registers({ measures, keyStr }: ParsedPart, semis: number): Register[] {
+  const out: Register[] = []
+  let key = keyStr
+  let bar = 0
+  for (const m of measures as Measure[]) {
+    if (Array.isArray(m)) {
+      const { _key, _octaveShift } = m as MeasureArray
+      key = _key ?? key
+      const shift = _octaveShift ?? octaveShiftOf(key, semis)
+      if (_key || shift !== out[out.length - 1]?.shift) out.push({ bar, key, shift })
+    }
+    bar += Array.isArray(m) ? 1 : blockLengthOf(m)
+  }
+  return out
+}
+
+/**
+ * The part with `_octaveShift` on the bars that do not sound where their written key alone puts them.
+ * A key that was there before keeps its shift; `forNew` gives the shift of a key that was not.
+ */
+function withRegisters(part: ParsedPart, semis: number, was: Register[], forNew: (key: string, bar: number, last: number | undefined) => number): ParsedPart {
+  let key = part.keyStr
+  let shift: number | undefined
+  let bar = 0
+  const measures = (part.measures as Measure[]).map((m) => {
+    const at = bar
+    bar += Array.isArray(m) ? 1 : blockLengthOf(m)
+    if (!Array.isArray(m)) return m
+    const own = (m as MeasureArray)._key
+    key = own ?? key
+    const here = was.find((r) => r.bar === at && sameKey(r.key, key))
+    if (here) shift = here.shift
+    else if (own || shift === undefined) shift = was.find((r) => sameKey(r.key, key))?.shift ?? forNew(key, at, shift)
+    const out = Object.assign([...m] as MeasureArray, Object.fromEntries(Object.entries(m).filter(([k]) => k.startsWith('_'))))
+    delete out._octaveShift
+    if (shift !== octaveShiftOf(key, semis)) out._octaveShift = shift
+    return out
+  })
+  return { ...part, measures: measures as MeasureArray[] }
+}
+
+/**
+ * Full-score text: a key typed there is the concert key, and the digits are read in it as in every other
+ * part. The written key follows, and from some keys to others that alone puts a transposing part an octave
+ * off, so a stretch whose key was retyped keeps the shift it had. `before` is the part as it was, `moved`
+ * the semitones the text showed its keys transposed by, when `part` stays in the keys of the text.
+ */
+function keepRegister(part: ParsedPart, before: ParsedPart, moved: number): ParsedPart {
+  const semis = before.transposeSemis ?? 0
+  if (mod12(semis) === 0) return part
+  const was = registers(before, semis).map((r) => ({ ...r, key: shiftKey(r.key, moved, r.key) }))
+  // The opening key retyped: its stretch is the old first one, whatever later stretch has that key too
+  const first = was[0]
+  const known = first && !sameKey(first.key, part.keyStr) ? [{ ...first, key: part.keyStr }, ...was.slice(1)] : was
+  return withRegisters(part, semis, known, (key, bar, last) => was.find((r) => r.bar === bar)?.shift ?? last ?? octaveShiftOf(key, semis))
+}
+
+/** One part's own text: the marks `keepRegister` left are not in it. They stay where the key has stayed. */
+export function carryRegister(part: ParsedPart, before: ParsedPart): ParsedPart {
+  if (!before.measures.some((m) => m._octaveShift !== undefined)) return part
+  const semis = before.transposeSemis ?? 0
+  return withRegisters(part, semis, registers(before, semis), (key) => octaveShiftOf(key, semis))
 }
 
 // ── Tempo changes ────────────────────────────────────────────
@@ -732,14 +801,14 @@ export function applyFullScoreTextEdit(
       writtenKey = orig.part.keyStr
     }
 
-    changedEdits[orig.index] = {
+    changedEdits[orig.index] = keepRegister({
       measures: writtenMeasures,
       keyStr: writtenKey,
       timeStr: newConcertPart.timeStr,
       titleStr: parsedNew.title || orig.part.titleStr,
       tempoStr: parsedNew.tempo,
       ...(orig.part.transposeSemis ? { transposeSemis: orig.part.transposeSemis } : {}),
-    }
+    }, orig.part, manualKeyChange ? tonicSemiOf(shownConcertKey) - tonicSemiOf(baseConcertKey) : 0)
   }
 
   return {
