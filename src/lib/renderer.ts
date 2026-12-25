@@ -1499,7 +1499,7 @@ function drawScore(
       svgElements.push(`<g class="jn-rest-group"${restPartAttr} data-rest-m="${restIdx[i]}">`)
       for (let b = 0; b < sym.count; b++) {
         const zx = gbar ? gbar.digitAt(b * beatStep) : currentX + b * step + 2
-        svgElements.push(`<text x="${zx}" y="${currentY}" font-family="${FONT_FAMILY}" font-size="18" fill="${svgColor}">0</text>`)
+        svgElements.push(`<text x="${zx}" y="${currentY}" font-family="${FONT_FAMILY}" font-size="18" fill="${svgColor}" class="jn-rest-beat" data-b="${b}">0</text>`)
         // Same dot as a dotted note's, same underlines as a short note's
         if (sym.dotted) {
           svgElements.push(`<circle cx="${zx + DIGIT_WIDTH + 3}" cy="${currentY - 4}" r="1.5" fill="${svgColor}"/>`)

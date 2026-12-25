@@ -183,6 +183,19 @@ async function fullPageShot(page, name) {
   await page.keyboard.press('Escape')
   await delay(300)
 
+  // ─── 12. Full score, mid-play ───────────────────────────────────
+  console.log('Full score (light)...')
+  await page.goto(URL, { waitUntil: 'networkidle' })
+  await setTheme(page, false)
+  await page.locator('button').filter({ hasText: '开始使用' }).first().click()
+  await page.locator('input[type=file]').first().setInputFiles('tests/full_score.xml')
+  await page.getByText('总谱', { exact: true }).first().click()
+  await page.waitForSelector('.jn-part-name')
+  await page.locator('button').filter({ hasText: /^▶$/ }).first().click()
+  await page.waitForSelector('.jn-note-playing', { timeout: 15000 })
+  await delay(1500)
+  await shot(page, '12-full-score-light.png')
+
   // ─── 10. Mobile layout ──────────────────────────────────────────
   console.log('Mobile landing...')
   await page.setViewportSize(VIEWPORT_MOBILE)

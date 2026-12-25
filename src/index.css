@@ -132,6 +132,12 @@
     cursor: pointer;
   }
 
+  /* A beat of a whole-bar rest: only the editor has a use for it */
+  .score-output.edit-mode .jn-rest-beat {
+    cursor: pointer;
+  }
+
+  .score-output.edit-mode .jn-rest-beat:hover,
   .score-output.edit-mode .jn-note:hover {
     opacity: 0.7;
   }

@@ -3,7 +3,9 @@
 
 import { parseHTML } from 'linkedom'
 import { readFileSync } from 'node:fs'
-import { computeOrigIdxMap, parseFromText } from '../src/lib/editor'
+import { computeOrigIdxMap, parseFromText, restBeats, serializeToText } from '../src/lib/editor'
+import { noteBeats } from '../src/lib/duration'
+import { isWholeRestMeasure } from '../src/lib/renderer'
 import { buildFullScore, collectParts, transposeFullScore } from '../src/lib/fullScore'
 import type { FullPart, FullScore } from '../src/lib/fullScore'
 import { editFullScoreNote, fullScoreNote } from '../src/lib/fullScoreEdit'
@@ -35,6 +37,9 @@ const clicks = (shown: FullScore): FullNoteAt[] => shown.rows.flatMap((row) =>
     const bar = row.measures[i]
     return Array.isArray(bar) ? bar.map((_, n) => ({ p: row.index, m, n })) : []
   }))
+/** ...and every beat of its whole-bar rests */
+const restClicks = (shown: FullScore): FullNoteAt[] => shown.rows.flatMap((row) => row.measures.flatMap((bar, m) =>
+  (isWholeRestMeasure(bar) ? restBeats(row.measures, m, shown.timeStr)!.map((_, n) => ({ p: row.index, m, n, rest: true })) : [])))
 const rowsOf = (s: FullScore) => s.rows.map((r) => ({ p: r.index, notes: r.measures.map((m) => (m as MeasureArray).map((n) => ({ ...n }))) }))
 const face = (n: NoteObject) => [n.degree, n.octave, n.accidental, n.type, n.dot, n.rest]
 
@@ -42,21 +47,13 @@ const face = (n: NoteObject) => [n.degree, n.octave, n.accidental, n.type, n.dot
 function tryAll(label: string, parts: FullPart[], keys: string[]) {
   const wrong: string[] = []
   let edited = 0
-  const refused = new Set<string>()
   for (const key of keys) {
     const { base, shown } = page(parts, key)
     const before = rowsOf(shown)
     const soundBefore = buildFullPlayback(shown)
     for (const at of clicks(shown)) {
       const note = fullScoreNote(parts, base, shown, at)
-      if (!note) {
-        // Only a bar the part rests all through is out of reach
-        const row = shown.rows.find((r) => r.index === at.p)!
-        const bar = row.measures[[...computeOrigIdxMap(row.measures)].find(([, m]) => m === at.m)![0]] as MeasureArray
-        if (bar.some((x) => !x.rest)) wrong.push(`${key || 'own key'} part ${at.p} m ${at.m} n ${at.n}: cannot be reached`)
-        refused.add(`${at.p}/${at.m}/${at.n}`)
-        continue
-      }
+      if (!note) { wrong.push(`${key || 'own key'} part ${at.p} m ${at.m} n ${at.n}: cannot be reached`); continue }
       edited++
       const where = `${key || 'own key'} part ${at.p} m ${at.m} n ${at.n}`
       const degree = (note.degree % 7) + 1
@@ -75,13 +72,39 @@ function tryAll(label: string, parts: FullPart[], keys: string[]) {
       if (differ.filter((d) => !d.tie).length > 1) wrong.push(`${where}: ${differ.length} notes changed`)
       const sound = buildFullPlayback(now)
       if (JSON.stringify(sound.filter((e) => e.partIdx !== at.p)) !== JSON.stringify(soundBefore.filter((e) => e.partIdx !== at.p))) wrong.push(`${where}: another part sounds different`)
+      const lengths = (x: FullScore) => JSON.stringify(x.barBeats)
+      if (lengths(now) !== lengths(shown)) wrong.push(`${where}: a bar got another length`)
       // Confirming without a change changes nothing
       const same = editFullScoreNote(parts, base, shown, at, { ...note, ornaments: note.ornaments ?? [] })
       const again = same && page(parts.map((p) => (p.index === at.p ? { ...p, part: same } : p)), key).shown
       if (!again || JSON.stringify(rowsOf(again).map((r) => r.notes.map((m) => m.map(face)))) !== JSON.stringify(before.map((r) => r.notes.map((m) => m.map(face))))) wrong.push(`${where}: OK without a change`)
     }
+    for (const at of restClicks(shown)) {
+      const where = `${key || 'own key'} part ${at.p} bar ${at.m} beat ${at.n}`
+      const note = fullScoreNote(parts, base, shown, at)
+      if (!note?.rest) { wrong.push(`${where}: cannot be reached`); continue }
+      edited++
+      const save = (updated: Partial<NoteObject>) => {
+        const part = editFullScoreNote(parts, base, shown, at, updated)!
+        return { part, now: page(parts.map((p) => (p.index === at.p ? { ...p, part } : p)), key).shown }
+      }
+      const { now } = save({ degree: 3, octave: -1, accidental: '', type: note.type, dot: note.dot, rest: false, ornaments: [] })
+      const row = now.rows.find((r) => r.index === at.p)!
+      const bar = row.measures[at.m] as MeasureArray
+      if (bar.map((x) => (x.rest ? 0 : x.degree)).join() !== bar.map((_, i) => (i === at.n ? 3 : 0)).join() || bar[at.n].octave !== -1) wrong.push(`${where}: ${bar.map((x) => x.degree)}`)
+      if (Math.abs(bar.reduce((sum, x) => sum + noteBeats(x), 0) - now.barBeats[at.m]) > 1e-6) wrong.push(`${where}: the bar does not add up`)
+      const others = (s: FullScore) => JSON.stringify(s.rows.map((r) => r.measures.map((m, i) => (r.index === at.p && i === at.m ? 0 : [Object.entries(m).filter(([k]) => k.startsWith('_')), (m as MeasureArray).map(face)]))))
+      if (others(now) !== others(shown)) wrong.push(`${where}: something else changed`)
+      if (JSON.stringify(now.barBeats) !== JSON.stringify(shown.barBeats)) wrong.push(`${where}: a bar got another length`)
+      const own = parts.find((p) => p.index === at.p)!.part
+      if (save({ degree: 0, type: note.type, dot: note.dot, rest: true, ornaments: [] }).part !== own) wrong.push(`${where}: OK without a change`)
+      // The part alone reads its new measures back from text
+      const { part } = save({ degree: 3, octave: -1, accidental: '', rest: false })
+      const back = parseFromText(serializeToText(part.measures, part.keyStr, part.timeStr, '', ''))
+      if (back.measures.length !== part.measures.length) wrong.push(`${where}: ${part.measures.length} measures, ${back.measures.length} from the text`)
+    }
   }
-  assertEq(`${label} (${edited} edits, ${refused.size} rests out of reach)`, wrong.slice(0, 5), [])
+  assertEq(`${label} (${edited} edits)`, wrong.slice(0, 5), [])
 }
 
 console.log('\n── every note, one at a time ──')
@@ -100,6 +123,13 @@ tryAll('transposing instruments, one with a key change', [
 tryAll('a pickup one part comes in after', [
   read(0, '笛子', '| 5 | 1 2 3 4 | 1 2 3 4 ||', 'D'),
   read(1, '二胡', '| 1 2 3 4 | 5 6 7 1 ||', 'D'),
+  read(2, '大提琴', '| 1 2 3 4 ||', 'D'),
+], KEYS)
+tryAll('blocks with a line break and a double line, a meter change, a short part', [
+  read(0, '笛子', '| 1 2 3 4 | @6/8 1. 2. | 1. 2. | @3/4 1 2 3 | 1 2 3 | 1 2 3 ||', 'D'),
+  read(1, '二胡', '| [6] ||', 'D'),
+  read(2, '中阮', '| 1 - - - |\n\n[3] || 1 2 3 ||', 'D'),
+  read(3, '单簧管', '| 1 2 3 4 | [2] ||', 'C', -2),
 ], KEYS)
 tryAll('an X and a rest become notes', [
   read(0, '鼓', '| X 0 X/ X/ X | X - 0 X ||', 'C'),

@@ -7,7 +7,7 @@ import { buildFullScore, collectParts, keepEdit, transposeFullScore } from '@/li
 import type { FullPart, FullScore } from '@/lib/fullScore'
 import { editFullScoreNote, fullScoreNote } from '@/lib/fullScoreEdit'
 import type { FullNoteAt } from '@/lib/fullScoreEdit'
-import { applyFullScoreTextEdit, carryRegister, prepareFullScoreParts, serializeFullScore } from '@/lib/fullScoreText'
+import { applyFullScoreTextEdit, carryRegister, keepPickup, prepareFullScoreParts, serializeFullScore } from '@/lib/fullScoreText'
 import { renderFullScoreSVG } from '@/lib/fullScoreSvg'
 import { parseFromText } from '@/lib/editor'
 import { loadScoreFile, parseSourcePart, ScoreFileError } from '@/lib/scoreFile'
@@ -400,7 +400,8 @@ export function useFileHandler(mainContentRef: React.RefObject<HTMLElement | nul
     const several = !fresh && !!partSource && partNames.length > 1
     const kept = several ? keepEdit(saved, originalKeyStr, currentKeyStr) : { part: saved, transposed: false }
     if (several && originalMeasures) {
-      kept.part = carryRegister(kept.part, { ...saved, measures: originalMeasures as MeasureArray[], keyStr: originalKeyStr })
+      const before = { ...saved, measures: originalMeasures as MeasureArray[], keyStr: originalKeyStr }
+      kept.part = carryRegister(keepPickup(kept.part, before), before)
     }
     const svg = renderScore(parsed.measures, parsed.keyStr, parsed.timeStr, title, parsed.tempoStr)
 

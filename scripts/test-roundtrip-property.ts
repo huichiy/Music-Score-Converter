@@ -266,11 +266,6 @@ function addSlurs(measures: Measure[], rnd: () => number) {
     const start = notes[i]
     const stop = notes[j]
     if (stop.rest || stop.tie) { i++; continue }
-    // Known limit (JIANPU_FORMAT.md, 已知限制, 一次只有一条弧线): a slur that ends on the first note of
-    // a tie only an arc can write (`needsArc`) cannot nest with that arc and is left out of the text
-    let k = j + 1
-    while (k < notes.length && notes[k].tie && !needsArc(notes[k])) k++
-    if (k < notes.length && notes[k].tie) { i++; continue }
     // Known limit (JIANPU_FORMAT.md, 已知限制, 只括两个相同音的连线会读成延音线; ADR 0001): an arc
     // around exactly two written notes of one pitch is a tie. Ties written as dashes are no notes.
     const between = notes.slice(i + 1, j)
@@ -279,36 +274,6 @@ function addSlurs(measures: Measure[], rnd: () => number) {
     stop.slurStop = true
     i = rnd() < 0.3 ? j : j + 1
   }
-}
-
-// A continuation no dash writes: a tuplet member a whole number of beats long as written (a quarter,
-// half or whole note), since `-` there is a full beat outside the group
-const needsArc = (n: NoteObject) => n.tie && !!n.tuplet && durationBeats(n.type, n.dot) % 1 === 0
-
-// Known limit (JIANPU_FORMAT.md, 已知限制, 连音里的延音): the text has one arc for a held note, and it
-// goes to the first continuation dashes cannot write. A chain with a `needsArc` link anywhere else is
-// left out, as is one in a held X, which has no arc
-function beyondText(measures: Measure[]): boolean {
-  let head: NoteObject | null = null
-  // Whether an earlier link of this chain already took the arc
-  let taken = false
-  // The head and the whole-beat links of its bar, which are written as dashes: the reader adds them
-  // up, and a sum no single value spells comes back as two pieces, the second taking the arc
-  let joined = 0
-  for (const m of measures) {
-    joined = 0
-    if (!Array.isArray(m)) { head = null; continue }
-    for (const n of m as NoteObject[]) {
-      if (!n.tie) { head = n.rest ? null : n; taken = false; joined = noteBeats(n); continue }
-      if (needsArc(n) && (taken || head?.degree === 0)) return true
-      if (!!n.tuplet || noteBeats(n) % 1 !== 0) { taken = true; joined = 0 }
-      else if (joined > 0) {
-        joined += noteBeats(n)
-        if (!VALUES.some((x) => x.beats === joined)) taken = true
-      }
-    }
-  }
-  return false
 }
 
 // ── What a player would notice ──────────────────────────────────────────────
@@ -384,11 +349,9 @@ function roundTripDiffs(score: Generated): { text: string; diffs: string[] } {
 
 const started = Date.now()
 let failed = 0
-let beyond = 0
 for (let i = 0; i < SCORES; i++) {
   const seed = SEED + i
   const score = generateScore(seed)
-  if (beyondText(score.measures)) { beyond++; continue }
   const { text, diffs } = roundTripDiffs(score)
   if (diffs.length === 0) continue
   failed++
@@ -401,6 +364,5 @@ for (let i = 0; i < SCORES; i++) {
 }
 const secs = ((Date.now() - started) / 1000).toFixed(1)
 if (failed === 0) console.log(`  ✓ ${SCORES} random scores (seeds ${SEED}–${SEED + SCORES - 1}) unchanged by 应用 (${secs}s)`)
-console.log(`  ${beyond} left out: a tie chain past what the text can say (beyondText)`)
-console.log(`\nResults: ${SCORES - failed - beyond} passed, ${failed} failed`)
+console.log(`\nResults: ${SCORES - failed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

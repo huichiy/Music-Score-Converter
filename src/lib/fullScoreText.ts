@@ -196,6 +196,23 @@ export function carryRegister(part: ParsedPart, before: ParsedPart): ParsedPart 
   return withRegisters(part, semis, registers(before, semis), (key) => octaveShiftOf(key, semis))
 }
 
+// ── Pickup ───────────────────────────────────────────────────
+
+/**
+ * The text has no sign for a pickup: the reader takes a short first bar for one. When that bar is as long
+ * as it was it stays what it was, or a part one bar shorter than the others would be moved a bar on.
+ */
+export function keepPickup(part: ParsedPart, before: ParsedPart): ParsedPart {
+  const [now, was] = [part.measures[0], before.measures[0]] as (Measure | undefined)[]
+  if (!Array.isArray(now) || !Array.isArray(was)) return part
+  const beats = (m: Measure) => (m as MeasureArray).reduce((sum, n) => sum + noteBeats(n), 0)
+  if (Math.abs(beats(now) - beats(was)) > 1e-6 || !!(now as MeasureArray)._pickup === !!(was as MeasureArray)._pickup) return part
+  const first = Object.assign([...now] as MeasureArray, Object.fromEntries(Object.entries(now).filter(([k]) => k.startsWith('_'))))
+  if ((was as MeasureArray)._pickup) first._pickup = true
+  else delete first._pickup
+  return { ...part, measures: [first, ...part.measures.slice(1)] }
+}
+
 // ── Tempo changes ────────────────────────────────────────────
 
 /** `♩=N` of every sounded bar, a `[N]` block counted as N bars */
@@ -801,14 +818,14 @@ export function applyFullScoreTextEdit(
       writtenKey = orig.part.keyStr
     }
 
-    changedEdits[orig.index] = keepRegister({
+    changedEdits[orig.index] = keepRegister(keepPickup({
       measures: writtenMeasures,
       keyStr: writtenKey,
       timeStr: newConcertPart.timeStr,
       titleStr: parsedNew.title || orig.part.titleStr,
       tempoStr: parsedNew.tempo,
       ...(orig.part.transposeSemis ? { transposeSemis: orig.part.transposeSemis } : {}),
-    }, orig.part, manualKeyChange ? tonicSemiOf(shownConcertKey) - tonicSemiOf(baseConcertKey) : 0)
+    }, levelled[i].part), orig.part, manualKeyChange ? tonicSemiOf(shownConcertKey) - tonicSemiOf(baseConcertKey) : 0)
   }
 
   return {

@@ -3,7 +3,7 @@ import { useScoreStore } from '@/store/scoreStore'
 interface ScoreOutputProps {
   svgHtml: string
   outputRef: React.RefObject<HTMLDivElement>
-  onNoteClick: (m: number, n: number, p?: number) => void
+  onNoteClick: (m: number, n: number, p?: number, rest?: boolean) => void
   onNoteSeek?: (m: number, n: number, p?: number) => void
 }
 
@@ -14,6 +14,13 @@ export default function ScoreOutput({ svgHtml, outputRef, onNoteClick, onNoteSee
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as Element
+    // A beat of a whole-bar rest can only be edited: there is nothing to play from
+    const beatEl = target.closest('[data-b]') as HTMLElement | null
+    if (beatEl) {
+      const bar = beatEl.closest('[data-rest-m]') as HTMLElement | null
+      if (editModeA && bar) onNoteClick(parseInt(bar.dataset.restM!), parseInt(beatEl.dataset.b!), isFull ? parseInt(bar.dataset.p!) : undefined, true)
+      return
+    }
     const noteEl = target.closest('[data-m]') as HTMLElement | null
     if (!noteEl) return
     const m = parseInt(noteEl.dataset.m ?? '-1')
