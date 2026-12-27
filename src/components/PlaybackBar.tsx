@@ -1,6 +1,7 @@
 import type { usePlayback } from '@/hooks/usePlayback'
 import { secondsAt, tempoAt } from '@/lib/playback'
 import SpeedControl from './SpeedControl'
+import { useT } from '@/hooks/useT'
 
 interface PlaybackBarProps {
   playback: ReturnType<typeof usePlayback>
@@ -12,6 +13,7 @@ function fmt(seconds: number): string {
 }
 
 export default function PlaybackBar({ playback }: PlaybackBarProps) {
+  const t = useT()
   const { status, canPlay, error, play, pause, stop, positionBeats, totalBeats, seekBeat, tempos, rate, setRate } = playback
   const isPlaying = status === 'playing'
   // Wall-clock at the current speed: the score's own tempos scaled by the slider
@@ -26,7 +28,7 @@ export default function PlaybackBar({ playback }: PlaybackBarProps) {
       <button
         onClick={() => (isPlaying ? pause() : play())}
         disabled={!canPlay}
-        title={isPlaying ? '暂停' : status === 'paused' ? '继续' : '播放'}
+        title={isPlaying ? t('暂停') : status === 'paused' ? t('继续') : t('播放')}
         className="rounded-lg cursor-pointer disabled:opacity-40 shrink-0"
         style={{
           width: 34, height: 30,
@@ -41,7 +43,7 @@ export default function PlaybackBar({ playback }: PlaybackBarProps) {
       <button
         onClick={stop}
         disabled={!canPlay || status === 'idle'}
-        title="停止"
+        title={t('停止')}
         className="rounded-lg cursor-pointer disabled:opacity-40 shrink-0"
         style={{
           width: 30, height: 30,
@@ -60,7 +62,7 @@ export default function PlaybackBar({ playback }: PlaybackBarProps) {
         value={Math.min(positionBeats, totalBeats)}
         onChange={(e) => seekBeat(parseFloat(e.target.value))}
         disabled={!canPlay}
-        title="拖动跳转"
+        title={t('拖动跳转')}
         style={{ flex: 1, minWidth: 80, accentColor: 'var(--color-accent)', cursor: 'pointer' }}
       />
 
@@ -73,7 +75,7 @@ export default function PlaybackBar({ playback }: PlaybackBarProps) {
 
       <SpeedControl written={written} rate={rate} setRate={setRate} disabled={!canPlay} />
 
-      {error && <span className="text-xs shrink-0" style={{ color: 'var(--color-accent)' }}>{error}</span>}
+      {error && <span className="text-xs shrink-0" style={{ color: 'var(--color-accent)' }}>{t(error)}</span>}
     </div>
   )
 }

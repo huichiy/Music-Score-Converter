@@ -1,11 +1,13 @@
 import { useScoreStore } from '@/store/scoreStore'
 import { saveMyPart, clearMyPart, loadMyPart, isGenericPartName } from '@/lib/partMatch'
+import { useT } from '@/hooks/useT'
 
 interface PartSelectorProps {
   onPartChange: (idx: number) => Promise<boolean>
 }
 
 export default function PartSelector({ onPartChange }: PartSelectorProps) {
+  const t = useT()
   const partNames = useScoreStore((s) => s.partNames)
   const selectedPartIdx = useScoreStore((s) => s.selectedPartIdx)
   const showPartSelector = useScoreStore((s) => s.showPartSelector)
@@ -42,7 +44,7 @@ export default function PartSelector({ onPartChange }: PartSelectorProps) {
   return (
     <div className="space-y-2">
       <label className="text-xs font-medium uppercase tracking-widest" style={{ color: 'var(--color-muted)' }}>
-        声部
+        {t('声部')}
       </label>
       <select
         value={selectedPartIdx}
@@ -55,7 +57,7 @@ export default function PartSelector({ onPartChange }: PartSelectorProps) {
         }}
       >
         {showAutoDetect && (
-          <option value={selectedPartIdx}>🎯 自动选择: {partNames[selectedPartIdx]}</option>
+          <option value={selectedPartIdx}>{t('🎯 自动选择: {0}', partNames[selectedPartIdx])}</option>
         )}
         {partNames.map((name, i) => (
           <option key={i} value={i}>{name}</option>
@@ -64,10 +66,10 @@ export default function PartSelector({ onPartChange }: PartSelectorProps) {
 
       {matchedMyPart && remembered && (
         <div className="flex items-center justify-between gap-2" style={{ fontSize: 10, color: 'var(--color-muted)' }}>
-          <span>已记住你的声部：{remembered}</span>
+          <span>{t('已记住你的声部：{0}', remembered)}</span>
           <button
             onClick={handleForget}
-            title="改回自动选择主旋律"
+            title={t('改回自动选择主旋律')}
             style={{
               background: 'none',
               border: 'none',
@@ -78,7 +80,7 @@ export default function PartSelector({ onPartChange }: PartSelectorProps) {
               textDecoration: 'underline',
             }}
           >
-            忘记
+            {t('忘记')}
           </button>
         </div>
       )}

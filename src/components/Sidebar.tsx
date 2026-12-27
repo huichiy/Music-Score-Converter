@@ -1,11 +1,13 @@
 import { useScoreStore } from '@/store/scoreStore'
 import FileUpload from './FileUpload'
+import LangToggle from './LangToggle'
 import PartSelector from './PartSelector'
 import FullScorePanel from './FullScorePanel'
 import TransposeSelect from './TransposeSelect'
 import MeasuresPerLineSelect from './MeasuresPerLineSelect'
 import ExportButtons from './ExportButtons'
 import OcrSection from './OcrSection'
+import { useT } from '@/hooks/useT'
 
 interface SidebarProps {
   onFile: (file: File) => void
@@ -36,8 +38,10 @@ export default function Sidebar({
   onBackToLanding,
   hidden,
 }: SidebarProps) {
+  const t = useT()
   const showPartSelector = useScoreStore((s) => s.showPartSelector)
   const scoreView = useScoreStore((s) => s.scoreView)
+  const lang = useScoreStore((s) => s.lang)
   // `hidden`, not unmounted: an OCR result, a running export and what is typed in it stay
   return (
     <aside id="app-sidebar" hidden={hidden} className="app-sidebar flex flex-col overflow-y-auto scrollbar-hide">
@@ -56,28 +60,39 @@ export default function Sidebar({
               color: 'var(--color-muted)',
               fontSize: '15px',
             }}
-            title="回到首页"
+            title={t('回到首页')}
           >
             ←
           </button>
           <div>
-            <div className="font-bold text-base">简谱转换</div>
-            <div className="text-xs" style={{ color: 'var(--color-muted)' }}>Jianpu Converter</div>
+            <div className="font-bold text-base">{t('简谱转换')}</div>
+            <div className="text-xs" style={{ color: 'var(--color-muted)' }}>{lang === 'zh' ? 'Jianpu Converter' : '简谱转换'}</div>
           </div>
         </div>
-        <button
-          onClick={onThemeToggle}
-          className="w-8 h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer"
-          style={{
-            background: 'var(--color-surface-2)',
-            border: '1px solid var(--color-border)',
-            color: 'var(--color-muted)',
-            fontSize: '14px',
-          }}
-          title={isDark ? '切换亮色' : '切换暗色'}
-        >
-          {isDark ? '☀' : '☾'}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <LangToggle
+            className="w-8 h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer"
+            style={{
+              background: 'var(--color-surface-2)',
+              border: '1px solid var(--color-border)',
+              color: 'var(--color-muted)',
+              fontSize: '12px',
+            }}
+          />
+          <button
+            onClick={onThemeToggle}
+            className="w-8 h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer"
+            style={{
+              background: 'var(--color-surface-2)',
+              border: '1px solid var(--color-border)',
+              color: 'var(--color-muted)',
+              fontSize: '14px',
+            }}
+            title={isDark ? t('切换亮色') : t('切换暗色')}
+          >
+            {isDark ? '☀' : '☾'}
+          </button>
+        </div>
       </div>
 
       {/* Controls */}
@@ -99,7 +114,7 @@ export default function Sidebar({
                   border: 'none',
                 }}
               >
-                {view === 'part' ? '单声部' : '总谱'}
+                {view === 'part' ? t('单声部') : t('总谱')}
               </button>
             ))}
           </div>

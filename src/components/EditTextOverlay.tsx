@@ -16,6 +16,7 @@ import {
 } from '@/lib/fullScoreText'
 import type { FullScoreCursorMap } from '@/lib/fullScoreText'
 import type { XmlParser } from '@/lib/scoreFile'
+import { useT } from '@/hooks/useT'
 
 const parseXml: XmlParser = (text) => new DOMParser().parseFromString(text, 'text/xml')
 
@@ -183,6 +184,7 @@ type FullCaretTarget =
   | { kind: 'rest'; partIndex: number; restBarStart: number; restBarEnd: number }
 
 export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProps) {
+  const t = useT()
   const editTextVisible = useScoreStore((s) => s.editTextVisible)
   const scoreView = useScoreStore((s) => s.scoreView)
   const partSource = useScoreStore((s) => s.partSource)
@@ -536,12 +538,12 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
         flexShrink: 0,
       }}>
         <div style={{ fontSize: '12px', fontWeight: 500, color: 'var(--color-muted)', letterSpacing: '0.02em', whiteSpace: 'nowrap' }}>
-          简谱 · Jianpu Notation
+          {t('简谱 · Jianpu Notation')}
         </div>
 
         {!isMobile && saveError && (
           <div role="alert" style={{ flex: 1, minWidth: 0, margin: '0 12px', fontSize: '12px', color: 'var(--color-accent)', textAlign: 'right' }}>
-            {saveError}
+            {t(saveError)}
           </div>
         )}
 
@@ -558,7 +560,7 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
               cursor: 'pointer',
             }}
           >
-            ? 格式
+            {t('? 格式')}
           </button>
           <button
             onClick={onClose}
@@ -572,7 +574,7 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
               cursor: 'pointer',
             }}
           >
-            取消
+            {t('取消')}
           </button>
           <button
             onClick={handleSave}
@@ -587,7 +589,7 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
               cursor: 'pointer',
             }}
           >
-            保存并渲染
+            {t('保存并渲染')}
           </button>
         </div>
       </div>
@@ -605,7 +607,7 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
             flexShrink: 0,
           }}
         >
-          {saveError}
+          {t(saveError)}
         </div>
       )}
 
@@ -657,7 +659,7 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
               }}
             >
               {notices.map((msg) => (
-                <div key={msg}>{msg}</div>
+                <div key={msg}>{t(msg)}</div>
               ))}
             </div>
           )}
@@ -711,7 +713,7 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
               marginBottom: '16px',
               textTransform: 'uppercase',
             }}>
-              格式说明
+              {t('格式说明')}
             </div>
 
             {GUIDE_SECTIONS.map(({ label, items }) => (
@@ -723,7 +725,7 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
                   color: 'var(--color-muted)',
                   marginBottom: '6px',
                   textTransform: 'uppercase',
-                }}>{label}</div>
+                }}>{t(label)}</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   {items.map(([sym, desc]) => (
                     <div key={sym} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -738,9 +740,9 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
                         textAlign: 'center',
                         flexShrink: 0,
                       }}>
-                        {sym}
+                        {t(sym)}
                       </code>
-                      <span style={{ fontSize: '11px', color: 'var(--color-muted)' }}>{desc}</span>
+                      <span style={{ fontSize: '11px', color: 'var(--color-muted)' }}>{t(desc)}</span>
                     </div>
                   ))}
                 </div>
@@ -755,7 +757,7 @@ export default function EditTextOverlay({ onSave, onClose }: EditTextOverlayProp
               color: 'var(--color-muted)',
               lineHeight: '1.6',
             }}>
-              ⌘↵ 保存 · Esc 取消
+              {t('⌘↵ 保存 · Esc 取消')}
             </div>
           </div>
         )}

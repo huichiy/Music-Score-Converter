@@ -5,6 +5,7 @@ import {
   MODEL_OPTIONS, DEFAULT_MODELS,
   type OcrConfig, type OcrProvider,
 } from '@/lib/vision'
+import { useT } from '@/hooks/useT'
 
 interface OcrSettingsProps {
   open: boolean
@@ -28,6 +29,7 @@ const PROVIDER_LINKS: Partial<Record<OcrProvider, { label: string; url: string }
 }
 
 export default function OcrSettings({ open, onClose }: OcrSettingsProps) {
+  const t = useT()
   const [config, setConfig] = useState<OcrConfig>({ provider: 'auto' })
   const [showKey, setShowKey] = useState(false)
   // Must stay above the early return below (hook order). Closes only when the
@@ -52,11 +54,11 @@ export default function OcrSettings({ open, onClose }: OcrSettingsProps) {
 
   const handleSave = () => {
     if (needsKey && !config.apiKey?.trim()) {
-      alert('请填写 API key')
+      alert(t('请填写 API key'))
       return
     }
     if (needsUrl && !config.customUrl?.trim()) {
-      alert('请填写 Custom endpoint URL')
+      alert(t('请填写 Custom endpoint URL'))
       return
     }
     const saved = saveOcrConfig({
@@ -66,12 +68,12 @@ export default function OcrSettings({ open, onClose }: OcrSettingsProps) {
       model: config.model?.trim() || undefined,   // blank → the provider's default
     })
     // The setting still applies until the tab closes; only remembering it failed
-    if (!saved) alert('浏览器禁止保存设置（可能是隐私模式或已屏蔽网站数据）——本次使用有效，关闭页面后需要重新填写')
+    if (!saved) alert(t('浏览器禁止保存设置（可能是隐私模式或已屏蔽网站数据）——本次使用有效，关闭页面后需要重新填写'))
     onClose()
   }
 
   const handleReset = () => {
-    if (!confirm('清除当前识别设置？将恢复为默认（Worker 代理）')) return
+    if (!confirm(t('清除当前识别设置？将恢复为默认（Worker 代理）'))) return
     clearOcrConfig()
     setConfig({ provider: 'auto' })
   }
@@ -99,9 +101,9 @@ export default function OcrSettings({ open, onClose }: OcrSettingsProps) {
       >
         {/* Header */}
         <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--color-border)', flexShrink: 0 }}>
-          <div style={{ fontSize: 14, fontWeight: 600 }}>识别设置</div>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>{t('识别设置')}</div>
           <div style={{ fontSize: 11, color: 'var(--color-muted)', marginTop: 2 }}>
-            选择视觉识别模型 — Key 只存在你的浏览器，永不上传
+            {t('选择视觉识别模型 — Key 只存在你的浏览器，永不上传')}
           </div>
         </div>
 
@@ -134,8 +136,8 @@ export default function OcrSettings({ open, onClose }: OcrSettingsProps) {
                     style={{ marginTop: 3, accentColor: 'var(--color-accent)' }}
                   />
                   <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-foreground)' }}>{name}</div>
-                    <div style={{ fontSize: 11, color: 'var(--color-muted)', marginTop: 2 }}>{desc}</div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-foreground)' }}>{t(name)}</div>
+                    <div style={{ fontSize: 11, color: 'var(--color-muted)', marginTop: 2 }}>{t(desc)}</div>
                   </div>
                 </label>
               )
@@ -175,7 +177,7 @@ export default function OcrSettings({ open, onClose }: OcrSettingsProps) {
                 style={inputStyle}
               />
               <div style={{ fontSize: 10, color: 'var(--color-muted)', marginTop: 6, lineHeight: 1.6 }}>
-                填服务商的模型 id，如 openai/gpt-6-luna（OpenRouter）。留空用 {DEFAULT_MODELS.custom}。
+                {t('填服务商的模型 id，如 openai/gpt-6-luna（OpenRouter）。留空用 {0}。', DEFAULT_MODELS.custom ?? '')}
               </div>
             </div>
           )}
@@ -193,7 +195,7 @@ export default function OcrSettings({ open, onClose }: OcrSettingsProps) {
               >
                 {modelOptions.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.label}{m.note ? `  ·  ${m.note}` : ''}
+                    {m.label}{m.note ? `  ·  ${t(m.note)}` : ''}
                   </option>
                 ))}
               </select>
@@ -210,7 +212,7 @@ export default function OcrSettings({ open, onClose }: OcrSettingsProps) {
                 {providerLink && (
                   <a href={providerLink.url} target="_blank" rel="noopener noreferrer"
                     style={{ fontSize: 11, color: 'var(--color-accent)', textDecoration: 'none' }}>
-                    {providerLink.label} →
+                    {t(providerLink.label)} →
                   </a>
                 )}
               </div>
@@ -234,11 +236,11 @@ export default function OcrSettings({ open, onClose }: OcrSettingsProps) {
                     cursor: 'pointer',
                   }}
                 >
-                  {showKey ? '隐藏' : '显示'}
+                  {showKey ? t('隐藏') : t('显示')}
                 </button>
               </div>
               <div style={{ fontSize: 10, color: 'var(--color-muted)', marginTop: 6, lineHeight: 1.6 }}>
-                Key 仅保存在你的浏览器 localStorage，永不上传，也不会进 git。
+                {t('Key 仅保存在你的浏览器 localStorage，永不上传，也不会进 git。')}
               </div>
             </div>
           )}
@@ -249,10 +251,10 @@ export default function OcrSettings({ open, onClose }: OcrSettingsProps) {
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           padding: '12px 20px', borderTop: '1px solid var(--color-border)', flexShrink: 0, gap: 8,
         }}>
-          <button onClick={handleReset} style={ghostButtonStyle}>清除设置</button>
+          <button onClick={handleReset} style={ghostButtonStyle}>{t('清除设置')}</button>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={onClose} style={ghostButtonStyle}>取消</button>
-            <button onClick={handleSave} style={primaryButtonStyle}>保存</button>
+            <button onClick={onClose} style={ghostButtonStyle}>{t('取消')}</button>
+            <button onClick={handleSave} style={primaryButtonStyle}>{t('保存')}</button>
           </div>
         </div>
       </div>

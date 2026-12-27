@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { computeCropRect, fitDisplaySize, scaleRect, type Rect } from '@/lib/cropTools'
 import { canvasToOcrFile } from '@/lib/pdfTools'
 import { useBackdropClose } from '@/hooks/useBackdropClose'
+import { useT } from '@/hooks/useT'
 
 interface ImageCropperProps {
   source: HTMLCanvasElement | File   // PDF page → canvas (rendered @2.0x); image → File
@@ -20,6 +21,7 @@ const MINH = 22
 type DragMode = 'move' | 'tl' | 'tr' | 'bl' | 'br'
 
 export default function ImageCropper({ source, title, cropName, onCrop, onWhole, onCancel }: ImageCropperProps) {
+  const t = useT()
   const [previewUrl, setPreviewUrl] = useState('')
   const [srcSize, setSrcSize] = useState({ w: 0, h: 0 })
   const [dispSize, setDispSize] = useState({ w: 0, h: 0 })
@@ -164,17 +166,17 @@ export default function ImageCropper({ source, title, cropName, onCrop, onWhole,
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '13px 18px', borderBottom: '1px solid var(--color-border)' }}>
           <div>
-            <div style={{ fontSize: 14, fontWeight: 600 }}>框选要识别的声部</div>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>{t('框选要识别的声部')}</div>
             <div style={{ fontSize: 11, color: 'var(--color-muted)', marginTop: 2 }}>{title}</div>
           </div>
-          <button onClick={onCancel} style={{ padding: '4px 12px', fontSize: 12, background: 'var(--color-surface-2)', border: '1px solid var(--color-border)', borderRadius: 6, color: 'var(--color-muted)', cursor: 'pointer' }}>取消</button>
+          <button onClick={onCancel} style={{ padding: '4px 12px', fontSize: 12, background: 'var(--color-surface-2)', border: '1px solid var(--color-border)', borderRadius: 6, color: 'var(--color-muted)', cursor: 'pointer' }}>{t('取消')}</button>
         </div>
 
         <div ref={bodyRef} style={{ padding: 16, overflow: 'auto', scrollbarGutter: 'stable' }}>
           {error && (
-            <div style={{ padding: 12, marginBottom: 12, background: 'color-mix(in srgb, var(--color-accent) 12%, transparent)', border: '1px solid color-mix(in srgb, var(--color-accent) 30%, transparent)', borderRadius: 6, color: 'var(--color-accent)', fontSize: 12 }}>{error}</div>
+            <div style={{ padding: 12, marginBottom: 12, background: 'color-mix(in srgb, var(--color-accent) 12%, transparent)', border: '1px solid color-mix(in srgb, var(--color-accent) 30%, transparent)', borderRadius: 6, color: 'var(--color-accent)', fontSize: 12 }}>{t(error)}</div>
           )}
-          <p style={{ fontSize: 11, color: 'var(--color-muted)', margin: '0 0 10px' }}>拖动红框移动，拖四角缩放。默认框住最上面一行（总谱里通常是笛子）。</p>
+          <p style={{ fontSize: 11, color: 'var(--color-muted)', margin: '0 0 10px' }}>{t('拖动红框移动，拖四角缩放。默认框住最上面一行（总谱里通常是笛子）。')}</p>
           {previewUrl && dispSize.w > 0 && (
             <div style={{ position: 'relative', width: dispSize.w, maxWidth: '100%', margin: '0 auto', userSelect: 'none', overflow: 'hidden', borderRadius: 8, border: '1px solid var(--color-border)' }}>
               <img src={previewUrl} width={dispSize.w} height={dispSize.h} draggable={false} style={{ display: 'block', width: dispSize.w, height: dispSize.h, background: '#fff' }} />
@@ -192,8 +194,8 @@ export default function ImageCropper({ source, title, cropName, onCrop, onWhole,
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '13px 18px', borderTop: '1px solid var(--color-border)', background: 'var(--color-surface-2)' }}>
-          <button onClick={onWhole} style={{ padding: '8px 16px', fontSize: 13, fontWeight: 600, borderRadius: 8, cursor: 'pointer', background: 'var(--color-surface)', border: '1px solid var(--color-border)', color: 'var(--color-muted)' }}>{source instanceof HTMLCanvasElement ? '整页送识别' : '整张送识别'}</button>
-          <button onClick={doCrop} disabled={!canCrop} style={{ padding: '8px 18px', fontSize: 13, fontWeight: 600, borderRadius: 8, cursor: canCrop ? 'pointer' : 'not-allowed', background: 'var(--color-accent)', color: '#fff', border: 'none', opacity: canCrop ? 1 : 0.4 }}>框选送识别</button>
+          <button onClick={onWhole} style={{ padding: '8px 16px', fontSize: 13, fontWeight: 600, borderRadius: 8, cursor: 'pointer', background: 'var(--color-surface)', border: '1px solid var(--color-border)', color: 'var(--color-muted)' }}>{source instanceof HTMLCanvasElement ? t('整页送识别') : t('整张送识别')}</button>
+          <button onClick={doCrop} disabled={!canCrop} style={{ padding: '8px 18px', fontSize: 13, fontWeight: 600, borderRadius: 8, cursor: canCrop ? 'pointer' : 'not-allowed', background: 'var(--color-accent)', color: '#fff', border: 'none', opacity: canCrop ? 1 : 0.4 }}>{t('框选送识别')}</button>
         </div>
       </div>
     </div>

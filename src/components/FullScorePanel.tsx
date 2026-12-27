@@ -1,6 +1,7 @@
 import { useScoreStore } from '@/store/scoreStore'
 import { FAMILY_LABEL, familyOf, scoreOrder } from '@/lib/fullScore'
 import type { Family } from '@/lib/fullScore'
+import { useT } from '@/hooks/useT'
 
 interface FullScorePanelProps {
   onTogglePart: (index: number, hidden: boolean) => void
@@ -12,6 +13,7 @@ interface FamilyBucket {
 }
 
 export default function FullScorePanel({ onTogglePart }: FullScorePanelProps) {
+  const t = useT()
   const partNames = useScoreStore((s) => s.partNames)
   const showPartSelector = useScoreStore((s) => s.showPartSelector)
   const scoreView = useScoreStore((s) => s.scoreView)
@@ -36,7 +38,7 @@ export default function FullScorePanel({ onTogglePart }: FullScorePanelProps) {
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium uppercase tracking-widest" style={{ color: 'var(--color-muted)' }}>
-          显示声部
+          {t('显示声部')}
         </span>
         <span className="text-xs font-mono" style={{ color: 'var(--color-muted)' }}>
           {visibleCount}/{partNames.length}
@@ -57,7 +59,7 @@ export default function FullScorePanel({ onTogglePart }: FullScorePanelProps) {
               className="text-xs font-medium"
               style={{ color: 'var(--color-muted)', fontSize: '11px', letterSpacing: '0.04em' }}
             >
-              {FAMILY_LABEL[family]}
+              {t(FAMILY_LABEL[family])}
             </div>
             <div className="space-y-1">
               {indices.map((idx) => {
@@ -72,7 +74,7 @@ export default function FullScorePanel({ onTogglePart }: FullScorePanelProps) {
                       color: checked ? 'var(--color-foreground)' : 'var(--color-muted)',
                       opacity: isLastTicked ? 0.65 : 1,
                     }}
-                    title={isLastTicked ? '至少保留一个声部' : name}
+                    title={isLastTicked ? t('至少保留一个声部') : name}
                   >
                     <input
                       type="checkbox"

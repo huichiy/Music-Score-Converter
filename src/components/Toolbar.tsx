@@ -1,4 +1,5 @@
 import { useScoreStore } from '@/store/scoreStore'
+import { useT } from '@/hooks/useT'
 
 interface ToolbarProps {
   onEditModeA: () => void
@@ -9,6 +10,7 @@ interface ToolbarProps {
 }
 
 export default function Toolbar({ onEditModeA, onEditModeB, onReset, sidebarHidden, onToggleSidebar }: ToolbarProps) {
+  const t = useT()
   const originalTitleStr = useScoreStore((s) => s.originalTitleStr)
   const originalKeyStr = useScoreStore((s) => s.originalKeyStr)
   const originalTimeStr = useScoreStore((s) => s.originalTimeStr)
@@ -20,7 +22,7 @@ export default function Toolbar({ onEditModeA, onEditModeB, onReset, sidebarHidd
   const fullScore = useScoreStore((s) => s.fullScore)
 
   const isFull = scoreView === 'full'
-  const displayTitle = (isFull && fullScore?.titleStr) || originalTitleStr || '未命名'
+  const displayTitle = (isFull && fullScore?.titleStr) || originalTitleStr || t('未命名')
   const displayKey = isFull
     ? (fullScore?.keyStr || transposeKey || originalKeyStr)
     : (transposeKey || currentKeyStr || originalKeyStr)
@@ -44,8 +46,8 @@ export default function Toolbar({ onEditModeA, onEditModeB, onReset, sidebarHidd
           onClick={onToggleSidebar}
           aria-expanded={!sidebarHidden}
           aria-controls="app-sidebar"
-          aria-label={sidebarHidden ? '显示侧栏' : '隐藏侧栏'}
-          title={sidebarHidden ? '显示侧栏' : '隐藏侧栏'}
+          aria-label={sidebarHidden ? t('显示侧栏') : t('隐藏侧栏')}
+          title={sidebarHidden ? t('显示侧栏') : t('隐藏侧栏')}
           className="w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer shrink-0"
           style={{
             background: 'var(--color-surface-2)',
@@ -88,9 +90,9 @@ export default function Toolbar({ onEditModeA, onEditModeB, onReset, sidebarHidd
             color: editModeA ? '#fff' : 'var(--color-muted)',
             border: '1px solid var(--color-border)',
           }}
-          title="点击音符编辑"
+          title={t('点击音符编辑')}
         >
-          ✏ 点击编辑
+          {t('✏ 点击编辑')}
         </button>
         <button
           onClick={onEditModeB}
@@ -100,15 +102,15 @@ export default function Toolbar({ onEditModeA, onEditModeB, onReset, sidebarHidd
             color: editTextVisible ? '#fff' : 'var(--color-muted)',
             border: '1px solid var(--color-border)',
           }}
-          title="文本编辑模式"
+          title={t('文本编辑模式')}
         >
-          ≡ 文本
+          {t('≡ 文本')}
         </button>
 
         {/* Reset — destructive, separated, minimal */}
         <button
           onClick={onReset}
-          title="重置 / 返回"
+          title={t('重置 / 返回')}
           style={{
             marginLeft: 6,
             background: 'none',

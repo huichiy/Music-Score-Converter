@@ -4,6 +4,7 @@ import type { NoteObject, Ornament } from '@/types/score'
 import { offeredOrnaments } from '@/lib/editor'
 import { ORNAMENTS, withOrnament } from '@/lib/ornaments'
 import { useBackdropClose } from '@/hooks/useBackdropClose'
+import { useT } from '@/hooks/useT'
 
 interface EditNotePopupProps {
   onConfirm: (m: number, n: number, updated: Partial<NoteObject>) => void
@@ -20,6 +21,7 @@ export default function EditNotePopup(props: EditNotePopupProps) {
 }
 
 function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popupNote: { m: number; n: number; p?: number; rest?: boolean; note: NoteObject } }) {
+  const t = useT()
   // Close only when the press began on the backdrop: dragging inside the card (a select,
   // a text selection) and releasing outside used to dismiss it
   const backdrop = useBackdropClose(onClose)
@@ -101,7 +103,7 @@ function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popu
   return (
     <div style={overlayStyle} {...backdrop}>
       <div style={cardStyle} onClick={(e) => e.stopPropagation()}>
-        <div style={{ fontWeight: 700, fontSize: '15px' }}>编辑音符{partName && ` · ${partName}`}</div>
+        <div style={{ fontWeight: 700, fontSize: '15px' }}>{t('编辑音符')}{partName && ` · ${partName}`}</div>
 
         {/* Rest toggle */}
         <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px' }}>
@@ -111,14 +113,14 @@ function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popu
             onChange={(e) => setIsRest(e.target.checked)}
             style={{ accentColor: 'var(--color-accent)', width: '14px', height: '14px' }}
           />
-          休止符
+          {t('休止符')}
         </label>
 
         {!isRest && (
           <>
             {/* Degree */}
             <div>
-              <span style={labelStyle}>音级</span>
+              <span style={labelStyle}>{t('音级')}</span>
               <div style={{ display: 'flex', gap: '6px' }}>
                 {DEGREES.map((d) => (
                   <button
@@ -144,7 +146,7 @@ function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popu
 
             {/* Octave */}
             <div>
-              <span style={labelStyle}>八度</span>
+              <span style={labelStyle}>{t('八度')}</span>
               {/* ±3 so low parts (大提琴 / 革胡 / 大阮) are reachable — they sit
                   three octaves below the tonic often enough to matter */}
               <div style={{ display: 'flex', gap: '4px' }}>
@@ -171,7 +173,7 @@ function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popu
 
             {/* Accidental */}
             <div>
-              <span style={labelStyle}>升降号</span>
+              <span style={labelStyle}>{t('升降号')}</span>
               <div style={{ display: 'flex', gap: '6px' }}>
                 {(['#', '', 'b'] as const).map((a) => (
                   <button
@@ -198,14 +200,14 @@ function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popu
 
         {/* Note type */}
         <div>
-          <span style={labelStyle}>时值</span>
+          <span style={labelStyle}>{t('时值')}</span>
           <select value={type} onChange={(e) => setType(e.target.value as NoteObject['type'])} style={selectStyle}>
-            <option value="whole">全音符</option>
-            <option value="half">二分音符</option>
-            <option value="quarter">四分音符</option>
-            <option value="eighth">八分音符</option>
-            <option value="16th">十六分音符</option>
-            <option value="32nd">三十二分音符</option>
+            <option value="whole">{t('全音符')}</option>
+            <option value="half">{t('二分音符')}</option>
+            <option value="quarter">{t('四分音符')}</option>
+            <option value="eighth">{t('八分音符')}</option>
+            <option value="16th">{t('十六分音符')}</option>
+            <option value="32nd">{t('三十二分音符')}</option>
           </select>
         </div>
 
@@ -217,13 +219,13 @@ function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popu
             onChange={(e) => setDot(e.target.checked)}
             style={{ accentColor: 'var(--color-accent)', width: '14px', height: '14px' }}
           />
-          附点
+          {t('附点')}
         </label>
 
         {/* 装饰音 */}
         {offered.length > 0 && (
           <div>
-            <span style={labelStyle}>装饰音</span>
+            <span style={labelStyle}>{t('装饰音')}</span>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
               {ORNAMENTS.filter((o) => offered.includes(o.id)).map(({ id, name }) => {
                 const on = ornaments.includes(id)
@@ -242,7 +244,7 @@ function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popu
                       cursor: 'pointer',
                     }}
                   >
-                    {name}
+                    {t(name)}
                   </button>
                 )
               })}
@@ -266,7 +268,7 @@ function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popu
               cursor: 'pointer',
             }}
           >
-            确认
+            {t('确认')}
           </button>
           <button
             onClick={onClose}
@@ -281,7 +283,7 @@ function NoteCard({ popupNote, onConfirm, onClose }: EditNotePopupProps & { popu
               cursor: 'pointer',
             }}
           >
-            取消
+            {t('取消')}
           </button>
         </div>
       </div>

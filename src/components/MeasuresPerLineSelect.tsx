@@ -1,7 +1,9 @@
 import { useScoreStore } from '@/store/scoreStore'
 import { MEASURES_PER_LINE_OPTIONS, saveMeasuresPerLine } from '@/lib/layoutPrefs'
+import { useT } from '@/hooks/useT'
 
 export default function MeasuresPerLineSelect() {
+  const t = useT()
   const isConverted = useScoreStore((s) => s.isConverted)
   const measuresPerLine = useScoreStore((s) => s.measuresPerLine)
   const setMeasuresPerLine = useScoreStore((s) => s.setMeasuresPerLine)
@@ -16,7 +18,7 @@ export default function MeasuresPerLineSelect() {
   return (
     <div className="space-y-2">
       <label className="text-xs font-medium uppercase tracking-widest" style={{ color: 'var(--color-muted)' }}>
-        每行小节数
+        {t('每行小节数')}
       </label>
       <div style={{ position: 'relative' }}>
         <select
@@ -32,7 +34,7 @@ export default function MeasuresPerLineSelect() {
         >
           {MEASURES_PER_LINE_OPTIONS.map((n) => (
             <option key={n} value={n}>
-              {n === 0 ? '自动（按宽度换行）' : `${n} 小节`}
+              {n === 0 ? t('自动（按宽度换行）') : t('{0} 小节', n)}
             </option>
           ))}
         </select>

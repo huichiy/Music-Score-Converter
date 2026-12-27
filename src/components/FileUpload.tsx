@@ -1,5 +1,6 @@
 import { useRef, useState, useCallback } from 'react'
 import { useScoreStore } from '@/store/scoreStore'
+import { useT } from '@/hooks/useT'
 
 interface FileUploadProps {
   onFile: (file: File) => void
@@ -9,6 +10,7 @@ interface FileUploadProps {
 const ACCEPT = '.xml,.musicxml,.mxl,.mid,.midi,.abc'
 
 export default function FileUpload({ onFile }: FileUploadProps) {
+  const t = useT()
   const inputRef = useRef<HTMLInputElement>(null)
   const [isDragging, setIsDragging] = useState(false)
   const currentFile = useScoreStore((s) => s.currentFile)
@@ -32,7 +34,7 @@ export default function FileUpload({ onFile }: FileUploadProps) {
   return (
     <div className="space-y-2">
       <label className="text-xs font-medium uppercase tracking-widest" style={{ color: 'var(--color-muted)' }}>
-        乐谱文件
+        {t('乐谱文件')}
       </label>
       <div
         onClick={() => inputRef.current?.click()}
@@ -51,14 +53,14 @@ export default function FileUpload({ onFile }: FileUploadProps) {
               {currentFile.name}
             </div>
             <div className="text-xs" style={{ color: 'var(--color-muted)' }}>
-              点击更换文件
+              {t('点击更换文件')}
             </div>
           </div>
         ) : (
           <div className="space-y-1">
-            <div className="text-sm font-medium">拖放文件到这里</div>
+            <div className="text-sm font-medium">{t('拖放文件到这里')}</div>
             <div className="text-xs" style={{ color: 'var(--color-muted)' }}>
-              或点击选择文件
+              {t('或点击选择文件')}
             </div>
             <div className="text-xs mt-1" style={{ color: 'var(--color-muted)', fontSize: '10px' }}>
               XML / MusicXML · MXL · MID · ABC
@@ -69,7 +71,7 @@ export default function FileUpload({ onFile }: FileUploadProps) {
       {/* A tester double-clicked the exported .xml and macOS opened it in Word */}
       {!currentFile && (
         <p className="text-xs leading-relaxed" style={{ color: 'var(--color-muted)' }}>
-          从 Noteflight / MuseScore 导出 MusicXML（.xml / .musicxml / .mxl）后拖进来。别双击 .xml，Mac 会用 Word 打开它。
+          {t('从 Noteflight / MuseScore 导出 MusicXML（.xml / .musicxml / .mxl）后拖进来。别双击 .xml，Mac 会用 Word 打开它。')}
         </p>
       )}
       <input

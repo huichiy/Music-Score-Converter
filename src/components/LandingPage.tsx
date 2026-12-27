@@ -1,6 +1,9 @@
 import { useState, useMemo } from 'react'
 import { renderJianpuSVG } from '@/lib/renderer'
 import type { Measure, MeasureArray, NoteObject } from '@/types/score'
+import { useT } from '@/hooks/useT'
+import { useScoreStore } from '@/store/scoreStore'
+import LangToggle from './LangToggle'
 
 interface LandingPageProps {
   onEnterTool: () => void
@@ -44,6 +47,8 @@ const PIPELINE = [
 
 // ─────────────────────────────────────────────────────────────────
 export default function LandingPage({ onEnterTool, onLoadSample, isDark, onThemeToggle }: LandingPageProps) {
+  const t = useT()
+  const lang = useScoreStore((s) => s.lang)
   const [hoveredNum,   setHoveredNum]   = useState<number | null>(null)
   const [hoveredScale, setHoveredScale] = useState<number | null>(null)
   const [expandedStep, setExpandedStep] = useState<number | null>(null)
@@ -88,20 +93,29 @@ export default function LandingPage({ onEnterTool, onLoadSample, isDark, onTheme
         >
           GitHub
         </a>
-        <button
-          onClick={onThemeToggle}
-          title={isDark ? '切换亮色' : '切换暗色'}
-          style={{
-            background: 'none', border: `0.5px solid ${c.border}`,
-            borderRadius: 6, padding: '5px 10px',
-            fontSize: 13, color: c.muted, cursor: 'pointer',
-            transition: 'color 0.15s, border-color 0.15s',
-          }}
-          onMouseEnter={e => { e.currentTarget.style.color = c.fg; e.currentTarget.style.borderColor = c.fg }}
-          onMouseLeave={e => { e.currentTarget.style.color = c.muted; e.currentTarget.style.borderColor = c.border }}
-        >
-          {isDark ? '☀' : '☾'}
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <LangToggle
+            style={{
+              background: 'none', border: `0.5px solid ${c.border}`,
+              borderRadius: 6, padding: '5px 10px',
+              fontSize: 13, color: c.muted, cursor: 'pointer',
+            }}
+          />
+          <button
+            onClick={onThemeToggle}
+            title={isDark ? t('切换亮色') : t('切换暗色')}
+            style={{
+              background: 'none', border: `0.5px solid ${c.border}`,
+              borderRadius: 6, padding: '5px 10px',
+              fontSize: 13, color: c.muted, cursor: 'pointer',
+              transition: 'color 0.15s, border-color 0.15s',
+            }}
+            onMouseEnter={e => { e.currentTarget.style.color = c.fg; e.currentTarget.style.borderColor = c.fg }}
+            onMouseLeave={e => { e.currentTarget.style.color = c.muted; e.currentTarget.style.borderColor = c.border }}
+          >
+            {isDark ? '☀' : '☾'}
+          </button>
+        </div>
       </div>
 
       {/* ── Hero ──────────────────────────────────────────────────── */}
@@ -132,7 +146,7 @@ export default function LandingPage({ onEnterTool, onLoadSample, isDark, onTheme
           marginBottom: 32,
         }}>
           <div style={{ width: 6, height: 6, borderRadius: '50%', background: c.accent }} />
-          免费 · 无需安装 · 浏览器直接使用
+          {t('免费 · 无需安装 · 浏览器直接使用')}
         </div>
 
         {/* Numbers 1–7 with solfège (Feature A) */}
@@ -187,12 +201,12 @@ export default function LandingPage({ onEnterTool, onLoadSample, isDark, onTheme
           color: c.fg, lineHeight: 1.3,
           marginTop: 24, marginBottom: 8,
         }}>
-          From Staff Lines to <span style={{ color: c.accent }}>简谱</span>
+          From Staff Lines to <span style={{ color: c.accent }}>{t('简谱')}</span>
         </div>
 
         {/* Description */}
         <div style={{ fontSize: 13, color: c.muted, lineHeight: 1.85, maxWidth: 520, marginBottom: 24 }}>
-          将西方乐谱转换为中文简谱——专为中乐团演奏者打造。
+          {t('将西方乐谱转换为中文简谱——专为中乐团演奏者打造。')}
         </div>
 
         {/* CTAs — single primary entry into the tool, plus a "try sample" escape hatch */}
@@ -214,7 +228,7 @@ export default function LandingPage({ onEnterTool, onLoadSample, isDark, onTheme
             onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.opacity = '0.94' }}
             onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.opacity = '1' }}
           >
-            开始使用 →
+            {t('开始使用 →')}
           </button>
 
           <button
@@ -232,7 +246,7 @@ export default function LandingPage({ onEnterTool, onLoadSample, isDark, onTheme
             onMouseEnter={e => { e.currentTarget.style.color = c.fg; e.currentTarget.style.borderColor = c.fg }}
             onMouseLeave={e => { e.currentTarget.style.color = c.muted; e.currentTarget.style.borderColor = c.border }}
           >
-            试试示例
+            {t('试试示例')}
           </button>
         </div>
       </div>
@@ -247,15 +261,15 @@ export default function LandingPage({ onEnterTool, onLoadSample, isDark, onTheme
             WHAT IS JIANPU
           </span>
           <div style={{ fontFamily: "Georgia, serif", fontSize: 20, fontWeight: 700, fontStyle: 'italic', color: c.fg, marginBottom: 12 }}>
-            什么是简谱？
+            {t('什么是简谱？')}
           </div>
           <div style={{ fontSize: 13, color: c.muted, lineHeight: 1.95 }}>
-            简谱用数字 <strong style={{ color: c.fg }}>1–7</strong> 代表音阶，八度用点表示，时值用下划线和横线标记。<br />
-            在中国、东南亚及全球华人音乐圈广泛使用。<br /><br />
+            {t('简谱用数字')} <strong style={{ color: c.fg }}>1–7</strong> {t('代表音阶，八度用点表示，时值用下划线和横线标记。')}<br />
+            {t('在中国、东南亚及全球华人音乐圈广泛使用。')}<br /><br />
             <span style={{ fontFamily: 'monospace', fontSize: 12 }}>
-              <span className="lp-legend-item"><span style={{ color: c.fg }}>1̇</span> 上方点 = 高八度</span>
-              <span className="lp-legend-item"><span style={{ color: c.fg }}>2̲</span> 下划线 = 八分音符</span>
-              <span className="lp-legend-item"><span style={{ color: c.fg }}>0</span> = 休止符</span>
+              <span className="lp-legend-item"><span style={{ color: c.fg }}>1̇</span> {t('上方点 = 高八度')}</span>
+              <span className="lp-legend-item"><span style={{ color: c.fg }}>2̲</span> {t('下划线 = 八分音符')}</span>
+              <span className="lp-legend-item"><span style={{ color: c.fg }}>0</span> {t('= 休止符')}</span>
             </span>
           </div>
         </div>
@@ -263,7 +277,7 @@ export default function LandingPage({ onEnterTool, onLoadSample, isDark, onTheme
         {/* Scale grid — cross-highlight with hero (Feature A×B) */}
         <div className="lp-scale">
           <span style={{ fontSize: 9, letterSpacing: 2, textTransform: 'uppercase', color: c.muted, display: 'block', marginBottom: 10 }}>
-            音阶
+            {t('音阶')}
           </span>
           <div className="lp-scale-row" style={{ marginBottom: 6 }}>
             {[1,2,3,4,5,6,7].map((n) => {
@@ -323,7 +337,7 @@ export default function LandingPage({ onEnterTool, onLoadSample, isDark, onTheme
           />
         </div>
         <div style={{ fontSize: 11, color: c.muted, marginTop: 8 }}>
-          实际转换后即显示，可导出 PNG
+          {t('实际转换后即显示，可导出 PNG')}
         </div>
       </div>
 
@@ -334,11 +348,13 @@ export default function LandingPage({ onEnterTool, onLoadSample, isDark, onTheme
         </span>
         <div style={{ marginBottom: 20 }}>
           <span style={{ fontFamily: "Georgia, serif", fontSize: 20, fontWeight: 700, color: c.fg }}>
-            从文件到简谱，四步完成
+            {t('从文件到简谱，四步完成')}
           </span>
-          <span style={{ fontFamily: "Georgia, serif", fontSize: 14, fontStyle: 'italic', color: c.muted, marginLeft: 14, display: 'inline-block' }}>
-            Four-step pipeline
-          </span>
+          {lang === 'zh' && (
+            <span style={{ fontFamily: "Georgia, serif", fontSize: 14, fontStyle: 'italic', color: c.muted, marginLeft: 14, display: 'inline-block' }}>
+              Four-step pipeline
+            </span>
+          )}
         </div>
         <div className="lp-pipeline">
           {PIPELINE.map((step, i) => (
@@ -365,6 +381,7 @@ function PipelineStep({ step, isFirst, isLast, isExpanded, onToggle }: {
   isExpanded: boolean
   onToggle: () => void
 }) {
+  const t = useT()
   const [hovered, setHovered] = useState(false)
   const c = {
     border:   'var(--color-border)',
@@ -413,8 +430,8 @@ function PipelineStep({ step, isFirst, isLast, isExpanded, onToggle }: {
             −
           </span>
         </div>
-        <div style={{ fontSize: 12, fontWeight: 600, color: c.fg, marginBottom: 4 }}>{step.title}</div>
-        <div style={{ fontSize: 11, color: c.muted, lineHeight: 1.6 }}>{step.desc}</div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: c.fg, marginBottom: 4 }}>{t(step.title)}</div>
+        <div style={{ fontSize: 11, color: c.muted, lineHeight: 1.6 }}>{t(step.desc)}</div>
 
         <div className={`lp-step-detail${isExpanded ? ' is-open' : ''}`}>
           <div style={{
@@ -422,7 +439,7 @@ function PipelineStep({ step, isFirst, isLast, isExpanded, onToggle }: {
             marginTop: 12, paddingTop: 12,
             borderTop: `0.5px solid ${c.border}`,
           }}>
-            {step.detail}
+            {t(step.detail)}
           </div>
         </div>
       </div>

@@ -5,6 +5,7 @@ import { parseFromText } from '@/lib/editor'
 import PdfPagePicker from './PdfPagePicker'
 import ImageCropper from './ImageCropper'
 import OcrSettings from './OcrSettings'
+import { useT } from '@/hooks/useT'
 
 interface OcrSectionProps {
   onOcrScore: (svgHtml: string) => void
@@ -16,6 +17,7 @@ function isPdf(file: File): boolean {
 }
 
 export default function OcrSection({ onOcrScore, loadFromText }: OcrSectionProps) {
+  const t = useT()
   const [isOpen, setIsOpen] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [pendingPdf, setPendingPdf] = useState<File | null>(null)
@@ -100,13 +102,13 @@ export default function OcrSection({ onOcrScore, loadFromText }: OcrSectionProps
           className="flex-1 flex items-center justify-between text-xs font-medium uppercase tracking-widest cursor-pointer"
           style={{ color: 'var(--color-muted)', background: 'none', border: 'none', padding: 0 }}
         >
-          <span>图片识别</span>
+          <span>{t('图片识别')}</span>
           <span>{isOpen ? '▲' : '▼'}</span>
         </button>
         {isOpen && (
           <button
             onClick={(e) => { e.stopPropagation(); setSettingsOpen(true) }}
-            title="识别设置 (BYOK)"
+            title={t('识别设置 (BYOK)')}
             className="cursor-pointer"
             style={{
               fontSize: 10, padding: '2px 8px',
@@ -115,7 +117,7 @@ export default function OcrSection({ onOcrScore, loadFromText }: OcrSectionProps
               borderRadius: 4, color: 'var(--color-muted)',
             }}
           >
-            ⚙ 模型
+            {t('⚙ 模型')}
           </button>
         )}
       </div>
@@ -135,7 +137,7 @@ export default function OcrSection({ onOcrScore, loadFromText }: OcrSectionProps
                   border: 'none',
                 }}
               >
-                {mode === 'jianpu' ? '简谱' : '五线谱'}
+                {mode === 'jianpu' ? t('简谱') : t('五线谱')}
               </button>
             ))}
           </div>
@@ -158,13 +160,13 @@ export default function OcrSection({ onOcrScore, loadFromText }: OcrSectionProps
               <div className="text-xs space-y-0.5">
                 <div className="truncate font-medium">{ocrFile.name}</div>
                 {isCrop && cropBase && (
-                  <div className="truncate" style={{ color: 'var(--color-muted)', fontSize: '10px' }}>框选自 {cropBase.name}</div>
+                  <div className="truncate" style={{ color: 'var(--color-muted)', fontSize: '10px' }}>{t('框选自 {0}', cropBase.name)}</div>
                 )}
-                <div style={{ color: 'var(--color-muted)' }}>{isOcrAnalyzing ? '识别中，请稍候…' : '点击更换图片'}</div>
+                <div style={{ color: 'var(--color-muted)' }}>{isOcrAnalyzing ? t('识别中，请稍候…') : t('点击更换图片')}</div>
               </div>
             ) : (
               <div className="text-xs space-y-0.5" style={{ color: 'var(--color-muted)' }}>
-                <div>拖放图片或点击选择</div>
+                <div>{t('拖放图片或点击选择')}</div>
                 <div style={{ fontSize: '10px' }}>JPG · PNG · WebP · PDF</div>
               </div>
             )}
@@ -182,7 +184,7 @@ export default function OcrSection({ onOcrScore, loadFromText }: OcrSectionProps
           {/* Error */}
           {ocrError && (
             <p className="text-xs rounded-lg px-3 py-2" style={{ background: 'color-mix(in srgb, var(--color-accent) 15%, transparent)', color: 'var(--color-accent)' }}>
-              {ocrError}
+              {t(ocrError)}
             </p>
           )}
 
@@ -195,7 +197,7 @@ export default function OcrSection({ onOcrScore, loadFromText }: OcrSectionProps
                 className="rounded-lg py-2 px-3 text-sm font-medium transition-colors cursor-pointer disabled:opacity-40 shrink-0"
                 style={{ background: 'var(--color-surface-2)', color: 'var(--color-accent)', border: '1px solid var(--color-accent)' }}
               >
-                框选区域
+                {t('框选区域')}
               </button>
             )}
             <button
@@ -204,7 +206,7 @@ export default function OcrSection({ onOcrScore, loadFromText }: OcrSectionProps
               className="flex-1 rounded-lg py-2 text-sm font-medium transition-colors cursor-pointer disabled:opacity-40"
               style={{ background: 'var(--color-accent)', color: '#fff', border: 'none' }}
             >
-              {isOcrAnalyzing ? '识别中…' : '开始识别'}
+              {isOcrAnalyzing ? t('识别中…') : t('开始识别')}
             </button>
             {/* The only way out of a request that never answers on the first run
                 (there is no result box with 重置 yet). Keeps the file and any result. */}
@@ -214,7 +216,7 @@ export default function OcrSection({ onOcrScore, loadFromText }: OcrSectionProps
                 className="rounded-lg py-2 px-3 text-sm font-medium transition-colors cursor-pointer shrink-0"
                 style={{ background: 'var(--color-surface-2)', color: 'var(--color-muted)', border: '1px solid var(--color-border)' }}
               >
-                取消
+                {t('取消')}
               </button>
             )}
           </div>
@@ -237,7 +239,7 @@ export default function OcrSection({ onOcrScore, loadFromText }: OcrSectionProps
                 }}
               />
               <p className="text-xs" style={{ color: 'var(--color-muted)', fontSize: 10 }}>
-                识别结果可直接修改，改完点「渲染为简谱」
+                {t('识别结果可直接修改，改完点「渲染为简谱」')}
               </p>
               <div className="flex gap-2">
                 <button
@@ -246,14 +248,14 @@ export default function OcrSection({ onOcrScore, loadFromText }: OcrSectionProps
                   className="flex-1 rounded-lg py-1.5 text-xs font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   style={{ background: 'var(--color-accent)', color: '#fff', border: 'none' }}
                 >
-                  渲染为简谱
+                  {t('渲染为简谱')}
                 </button>
                 <button
                   onClick={resetOcr}
                   className="flex-1 rounded-lg py-1.5 text-xs font-medium cursor-pointer"
                   style={{ background: 'var(--color-surface-2)', border: '1px solid var(--color-border)', color: 'var(--color-muted)' }}
                 >
-                  重置
+                  {t('重置')}
                 </button>
               </div>
             </div>

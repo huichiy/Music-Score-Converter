@@ -1,11 +1,13 @@
 import { useScoreStore } from '@/store/scoreStore'
 import { transposeOptions } from '@/lib/scoreFile'
+import { useT } from '@/hooks/useT'
 
 interface TransposeSelectProps {
   onTranspose: (key: string) => void
 }
 
 export default function TransposeSelect({ onTranspose }: TransposeSelectProps) {
+  const t = useT()
   const isConverted = useScoreStore((s) => s.isConverted)
   const scoreView = useScoreStore((s) => s.scoreView)
   const originalKeyStr = useScoreStore((s) => s.originalKeyStr)
@@ -21,7 +23,7 @@ export default function TransposeSelect({ onTranspose }: TransposeSelectProps) {
   return (
     <div className="space-y-2">
       <label className="text-xs font-medium uppercase tracking-widest" style={{ color: 'var(--color-muted)' }}>
-        转调
+        {t('转调')}
       </label>
       <div style={{ position: 'relative' }}>
         <select
@@ -36,7 +38,7 @@ export default function TransposeSelect({ onTranspose }: TransposeSelectProps) {
           }}
         >
           {transposeOptions(baseKey).map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
+            <option key={o.value} value={o.value}>{t(o.label)}</option>
           ))}
         </select>
         <span style={{
