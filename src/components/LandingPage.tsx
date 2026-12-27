@@ -33,7 +33,7 @@ const DEGREE_ITALIC = [false, false, false, true, false, false, true]
 
 const PIPELINE = [
   { n: '01', title: '读取 · Ingest',  desc: '上传 MusicXML、MIDI、ABC 或图片',
-    detail: 'MusicXML (.xml/.mxl) · MIDI (.mid) · ABC Notation (.abc) · 图片 OCR（Gemini 视觉）' },
+    detail: 'MusicXML (.xml/.mxl) · MIDI (.mid) · ABC Notation (.abc) · 图片识别（Gemini 视觉）' },
   { n: '02', title: '解析 · Parse',   desc: '提取音符、调性、时值、拍号',
     detail: '解析音高、时值、升降号；支持中途调性变化、多声部、和弦、多小节休止' },
   { n: '03', title: '映射 · Map',     desc: '音高映射为简谱音级 1–7',

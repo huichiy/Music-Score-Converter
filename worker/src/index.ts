@@ -126,7 +126,7 @@ export function geminiToText(data: {
  * shows as is, anything else passes a slice of Gemini's own text through.
  */
 export function upstreamErrorMessage(status: number, upstreamText: string): string {
-  if (status === 429) return '识别额度已用完或请求太频繁，请稍后再试，或在「OCR 设置」填自己的 API key'
+  if (status === 429) return '识别额度已用完或请求太频繁，请稍后再试，或在「识别设置」填自己的 API key'
   if (status === 503 || status === 524) return '识别模型正忙，请过一会儿再试'
   return `Gemini ${status}: ${upstreamText.slice(0, 400)}`
 }

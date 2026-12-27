@@ -64,7 +64,7 @@ export function withTimeout<T>(
 /** 429 for the user's OWN key (OpenAI / Groq / Gemini / custom). */
 export const OWN_KEY_429_MSG = '你的 API key 额度不足或请求太频繁（HTTP 429）'
 /** 429 on the built-in channel: the shared free quota ran out, the user can bring their own key. */
-export const DEFAULT_CHANNEL_429_MSG = '识别额度已用完或请求太频繁（HTTP 429），请稍后再试，或在「OCR 设置」填自己的 API key'
+export const DEFAULT_CHANNEL_429_MSG = '识别额度已用完或请求太频繁（HTTP 429），请稍后再试，或在「识别设置」填自己的 API key'
 /** 503 / 524: the model is overloaded or timed out upstream — not the user's fault, retrying helps. */
 export const isBusyStatus = (status: number) => status === 503 || status === 524
 export const busyMsg = (status: number) => `识别模型正忙（HTTP ${status}），请过一会儿再试`

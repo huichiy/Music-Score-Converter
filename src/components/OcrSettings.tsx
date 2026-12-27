@@ -71,7 +71,7 @@ export default function OcrSettings({ open, onClose }: OcrSettingsProps) {
   }
 
   const handleReset = () => {
-    if (!confirm('清除当前 OCR 设置？将恢复为默认（Worker 代理）')) return
+    if (!confirm('清除当前识别设置？将恢复为默认（Worker 代理）')) return
     clearOcrConfig()
     setConfig({ provider: 'auto' })
   }
@@ -99,7 +99,7 @@ export default function OcrSettings({ open, onClose }: OcrSettingsProps) {
       >
         {/* Header */}
         <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--color-border)', flexShrink: 0 }}>
-          <div style={{ fontSize: 14, fontWeight: 600 }}>OCR 设置</div>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>识别设置</div>
           <div style={{ fontSize: 11, color: 'var(--color-muted)', marginTop: 2 }}>
             选择视觉识别模型 — Key 只存在你的浏览器，永不上传
           </div>

@@ -26,9 +26,11 @@ npm run test       # every scripts/test-*.ts in sequence via tsx (the list is pa
 - Imports use the `@/` alias → `src/` (defined in `vite.config.ts`); follow it in new files, with one caveat: **value** imports between files under `src/lib/` must be relative (`./parser`), because the tsx test runner doesn't resolve the alias for value imports. Type-only imports (`import type … from '@/types/score'`) are always fine.
 - Vite `base` is `/Music-Score-Converter/` in production builds (GitHub Pages subpath) and `/` in dev.
 
-OCR keys: the app reads `VITE_OCR_WORKER_URL` at build time (the Cloudflare Worker URL). Users can also paste a personal API key in the "OCR 设置" modal (BYOK, stored in `localStorage` under `jianpu.ocr.config.v1`, see `OCR_CONFIG_KEY` in `src/lib/vision/types.ts`). Neither path embeds keys in the bundle.
+Wording: the site says 「图片识别」 / 「识别设置」 and the README says OMR (the input is music, not text); code, file names and these docs keep `ocr`.
 
-Local OCR dev: put `VITE_OCR_WORKER_URL=<worker url>` in `.env.local` (gitignored) and restart the dev server — otherwise 默认 answers 「未配置 OCR」 and OCR needs BYOK. The production worker URL can be recovered from the deployed Pages bundle if forgotten.
+OCR keys: the app reads `VITE_OCR_WORKER_URL` at build time (the Cloudflare Worker URL). Users can also paste a personal API key in the "识别设置" modal (BYOK, stored in `localStorage` under `jianpu.ocr.config.v1`, see `OCR_CONFIG_KEY` in `src/lib/vision/types.ts`). Neither path embeds keys in the bundle.
+
+Local OCR dev: put `VITE_OCR_WORKER_URL=<worker url>` in `.env.local` (gitignored) and restart the dev server — otherwise 默认 answers 「未设置图片识别」 and OCR needs BYOK. The production worker URL can be recovered from the deployed Pages bundle if forgotten.
 
 ## File Structure
 ```

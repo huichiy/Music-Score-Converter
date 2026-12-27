@@ -160,7 +160,7 @@ async function fullPageShot(page, name) {
   console.log('OCR Settings modal (light)...')
   await page.evaluate(() => {
     const btns = Array.from(document.querySelectorAll('button'))
-    const ocrToggle = btns.find(b => b.textContent?.includes('OCR'))
+    const ocrToggle = btns.find(b => b.textContent?.includes('图片识别'))
     ocrToggle?.click()
   })
   await delay(200)
