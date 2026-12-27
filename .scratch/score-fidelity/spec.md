@@ -1,6 +1,6 @@
 # Spec: what the score says survives editing, playback and import
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Problem Statement
 
