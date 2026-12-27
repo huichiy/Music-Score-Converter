@@ -1,4 +1,5 @@
 // Capture marketing screenshots for the README.
+// Chinese interface in docs/screenshots, English in docs/screenshots/en (only the shots the README shows).
 // Run via: node scripts/screenshots.mjs  (dev server must already be on :7790, or set SCREENSHOT_URL)
 
 import { chromium } from 'playwright'
@@ -6,7 +7,14 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const OUT = 'docs/screenshots'
-mkdirSync(OUT, { recursive: true })
+mkdirSync(join(OUT, 'en'), { recursive: true })
+
+// What the script looks for on the page, in each language
+const WORDS = {
+  zh: { theme: '切换', sample: '试试示例', start: '开始使用', text: '文本', format: '格式', ocr: '图片识别', model: '模型', full: '总谱' },
+  en: { theme: 'theme', sample: 'Try a sample', start: 'Start', text: 'as text', format: 'Format', ocr: 'Read a picture', model: 'Model', full: 'Full score' },
+}
+const EN_SHOTS = ['01', '02', '04', '05', '07', '08', '11', '12']
 
 const VIEWPORT_DESKTOP = { width: 1440, height: 900 }
 const VIEWPORT_MOBILE = { width: 390, height: 844 }
@@ -15,83 +23,69 @@ const URL = process.env.SCREENSHOT_URL ?? 'http://localhost:7790'
 
 function delay(ms) { return new Promise(r => setTimeout(r, ms)) }
 
-async function setTheme(page, dark) {
+async function setTheme(page, dark, word) {
   // With the app's own button: the score is drawn in the theme's colours, so setting the attribute
   // by hand leaves it black on black
   const isDark = () => page.evaluate(() => document.documentElement.getAttribute('data-theme') === 'dark')
-  if ((await isDark()) !== dark) await page.locator('button[title^="切换"]:visible').first().click()
+  if ((await isDark()) !== dark) await page.locator(`button[title*="${word}"]:visible`).first().click()
   await page.mouse.move(720, 800)   // or the pointer lights up whatever comes under it
   await delay(300)
   if ((await isDark()) !== dark) throw new Error('the theme did not switch')
 }
 
-async function shot(page, name) {
-  const path = join(OUT, name)
-  await page.screenshot({ path, fullPage: false })
-  console.log('  ✓', path)
-}
 
-async function fullPageShot(page, name) {
-  const path = join(OUT, name)
-  await page.screenshot({ path, fullPage: true })
-  console.log('  ✓', path)
-}
-
-;(async () => {
-  // Autoplay must be allowed so the playback shot can capture a real mid-play
-  // state (Tone.start() otherwise refuses in headless and nothing highlights).
-  const args = ['--autoplay-policy=no-user-gesture-required']
-  // Playwright's own browser may not be installed: then the machine's Chrome
-  const browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }))
+async function capture(browser, lang) {
+  const w = WORDS[lang]
   const context = await browser.newContext({ viewport: VIEWPORT_DESKTOP, deviceScaleFactor: 2 })
+  await context.addInitScript((l) => localStorage.setItem('jianpu.lang.v1', l), lang)
   const page = await context.newPage()
+  const shot = async (name, fullPage = false) => {
+    if (lang === 'en' && !EN_SHOTS.includes(name.slice(0, 2))) return
+    const path = join(OUT, lang === 'en' ? 'en' : '', name)
+    await page.screenshot({ path, fullPage })
+    console.log('  ✓', path)
+  }
 
   // ─── 1. Landing — light theme, hero ─────────────────────────────
-  console.log('Landing (light, hero)...')
   await page.goto(URL, { waitUntil: 'networkidle' })
-  await setTheme(page, false)
+  await setTheme(page, false, w.theme)
   await delay(300)
-  await shot(page, '01-landing-light.png')
+  await shot('01-landing-light.png')
 
   // ─── 2. Landing — dark theme, hero ──────────────────────────────
-  console.log('Landing (dark, hero)...')
-  await setTheme(page, true)
+  await setTheme(page, true, w.theme)
   await delay(300)
-  await shot(page, '02-landing-dark.png')
+  await shot('02-landing-dark.png')
 
   // ─── 3. Full landing — light, tall viewport to capture intro sections ──
-  console.log('Landing (light, full page)...')
   await page.setViewportSize(VIEWPORT_TALL)
-  await setTheme(page, false)
+  await setTheme(page, false, w.theme)
   await delay(300)
-  await fullPageShot(page, '03-landing-full.png')
+  await shot('03-landing-full.png', true)
 
   // Back to desktop size
   await page.setViewportSize(VIEWPORT_DESKTOP)
 
   // ─── 4. Tool layer + sample score (light) ───────────────────────
-  console.log('Tool + sample score (light)...')
-  await setTheme(page, false)
-  await page.evaluate(() => {
+  await setTheme(page, false, w.theme)
+  await page.evaluate((word) => {
     const btns = Array.from(document.querySelectorAll('button'))
-    const sample = btns.find(b => b.textContent?.includes('试试示例'))
+    const sample = btns.find(b => b.textContent?.includes(word))
     sample?.click()
-  })
+  }, w.sample)
   await delay(1500)
-  await shot(page, '04-tool-light.png')
+  await shot('04-tool-light.png')
 
   // ─── 5. Tool layer + sample score (dark) ────────────────────────
-  console.log('Tool + sample score (dark)...')
-  await setTheme(page, true)
+  await setTheme(page, true, w.theme)
   await delay(500)
-  await shot(page, '05-tool-dark.png')
+  await shot('05-tool-dark.png')
 
   // ─── 5b. Playback mid-play — highlighted note + progress underway ──
   // Captured while actually playing: the sounding note carries
   // .jn-note-playing and the progress bar has advanced, which shows the
   // feature far better than an idle transport strip would.
-  console.log('Playback mid-play (light)...')
-  await setTheme(page, false)
+  await setTheme(page, false, w.theme)
   await delay(300)
   {
     const playBtn = page.locator('button').filter({ hasText: /^▶$/ }).first()
@@ -106,7 +100,7 @@ async function fullPageShot(page, name) {
       await delay(2500)
       const painted = await page.evaluate(() => !!document.querySelector('.jn-note-playing'))
       if (!painted) console.warn('  ! no .jn-note-playing found — capturing anyway')
-      await shot(page, '11-playback-light.png')
+      await shot('11-playback-light.png')
       // Stop so later shots start from a clean state
       await page.evaluate(() => {
         const stop = [...document.querySelectorAll('button')].find(b => b.textContent === '■' && !b.disabled)
@@ -119,58 +113,55 @@ async function fullPageShot(page, name) {
   }
 
   // ─── 6. Text editor with live preview + cursor sync ─────────────
-  console.log('Text editor (dark)...')
-  await setTheme(page, true)
-  await page.evaluate(() => {
+  await setTheme(page, true, w.theme)
+  await page.evaluate((word) => {
     // Open Route B by clicking the ≡ button in toolbar
     const btns = Array.from(document.querySelectorAll('button'))
-    const editTextBtn = btns.find(b => b.title?.includes('文本') || b.getAttribute('aria-label')?.includes('文本'))
+    const editTextBtn = btns.find(b => b.title?.includes(word) || b.getAttribute('aria-label')?.includes(word))
     editTextBtn?.click()
-  })
+  }, w.text)
   await delay(1000)
-  await shot(page, '06-text-editor-dark.png')
+  await shot('06-text-editor-dark.png')
 
   // Close text editor for next shots
   await page.keyboard.press('Escape')
   await delay(300)
 
   // ─── 7. Text editor with format drawer open ─────────────────────
-  console.log('Text editor with format drawer (light)...')
-  await setTheme(page, false)
+  await setTheme(page, false, w.theme)
   await delay(300)
-  await page.evaluate(() => {
+  await page.evaluate((word) => {
     const btns = Array.from(document.querySelectorAll('button'))
-    const editTextBtn = btns.find(b => b.title?.includes('文本') || b.getAttribute('aria-label')?.includes('文本'))
+    const editTextBtn = btns.find(b => b.title?.includes(word) || b.getAttribute('aria-label')?.includes(word))
     editTextBtn?.click()
-  })
+  }, w.text)
   await delay(500)
-  await page.evaluate(() => {
+  await page.evaluate((word) => {
     const btns = Array.from(document.querySelectorAll('button'))
-    const formatBtn = btns.find(b => b.textContent?.includes('格式'))
+    const formatBtn = btns.find(b => b.textContent?.includes(word))
     formatBtn?.click()
-  })
+  }, w.format)
   await delay(500)
-  await shot(page, '07-text-editor-format-light.png')
+  await shot('07-text-editor-format-light.png')
 
   // Close
   await page.keyboard.press('Escape')
   await delay(300)
 
   // ─── 8. OCR Settings modal (BYOK) ───────────────────────────────
-  console.log('OCR Settings modal (light)...')
-  await page.evaluate(() => {
+  await page.evaluate((word) => {
     const btns = Array.from(document.querySelectorAll('button'))
-    const ocrToggle = btns.find(b => b.textContent?.includes('图片识别'))
+    const ocrToggle = btns.find(b => b.textContent?.includes(word))
     ocrToggle?.click()
-  })
+  }, w.ocr)
   await delay(200)
-  await page.evaluate(() => {
+  await page.evaluate((word) => {
     const btns = Array.from(document.querySelectorAll('button'))
-    const settingsBtn = btns.find(b => b.textContent?.includes('模型'))
+    const settingsBtn = btns.find(b => b.textContent?.includes(word))
     settingsBtn?.click()
-  })
+  }, w.model)
   await delay(500)
-  await shot(page, '08-ocr-settings-light.png')
+  await shot('08-ocr-settings-light.png')
 
   // Switch to gemini to show BYOK fields
   await page.evaluate(() => {
@@ -178,32 +169,40 @@ async function fullPageShot(page, name) {
     radios[2]?.click()  // gemini
   })
   await delay(300)
-  await shot(page, '09-ocr-settings-byok-light.png')
+  await shot('09-ocr-settings-byok-light.png')
 
   await page.keyboard.press('Escape')
   await delay(300)
 
   // ─── 12. Full score, mid-play ───────────────────────────────────
-  console.log('Full score (light)...')
   await page.goto(URL, { waitUntil: 'networkidle' })
-  await setTheme(page, false)
-  await page.locator('button').filter({ hasText: '开始使用' }).first().click()
+  await setTheme(page, false, w.theme)
+  await page.locator('button').filter({ hasText: w.start }).first().click()
   await page.locator('input[type=file]').first().setInputFiles('tests/full_score.xml')
-  await page.getByText('总谱', { exact: true }).first().click()
+  await page.getByText(w.full, { exact: true }).first().click()
   await page.waitForSelector('.jn-part-name')
   await page.locator('button').filter({ hasText: /^▶$/ }).first().click()
   await page.waitForSelector('.jn-note-playing', { timeout: 15000 })
   await delay(1500)
-  await shot(page, '12-full-score-light.png')
+  await shot('12-full-score-light.png')
 
   // ─── 10. Mobile layout ──────────────────────────────────────────
-  console.log('Mobile landing...')
   await page.setViewportSize(VIEWPORT_MOBILE)
   await page.goto(URL, { waitUntil: 'networkidle' })
-  await setTheme(page, false)
+  await setTheme(page, false, w.theme)
   await delay(500)
-  await shot(page, '10-mobile-landing.png')
+  await shot('10-mobile-landing.png')
 
+  await context.close()
+}
+
+;(async () => {
+  // Autoplay must be allowed so the playback shot can capture a real mid-play
+  // state (Tone.start() otherwise refuses in headless and nothing highlights).
+  const args = ['--autoplay-policy=no-user-gesture-required']
+  // Playwright's own browser may not be installed: then the machine's Chrome
+  const browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }))
+  await Promise.all(Object.keys(WORDS).map((lang) => capture(browser, lang)))
   await browser.close()
   console.log('Done.')
 })().catch((e) => { console.error(e); process.exit(1) })

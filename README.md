@@ -7,26 +7,26 @@
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/01-landing-light.png" alt="Landing page — light theme" /></td>
-    <td><img src="docs/screenshots/02-landing-dark.png" alt="Landing page — dark theme" /></td>
+    <td><img src="docs/screenshots/en/01-landing-light.png" alt="Landing page — light theme" /></td>
+    <td><img src="docs/screenshots/en/02-landing-dark.png" alt="Landing page — dark theme" /></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/04-tool-light.png" alt="Conversion tool — light theme" /></td>
-    <td><img src="docs/screenshots/05-tool-dark.png" alt="Conversion tool — dark theme" /></td>
+    <td><img src="docs/screenshots/en/04-tool-light.png" alt="Conversion tool — light theme" /></td>
+    <td><img src="docs/screenshots/en/05-tool-dark.png" alt="Conversion tool — dark theme" /></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/07-text-editor-format-light.png" alt="Route B text editor with format reference" /></td>
-    <td><img src="docs/screenshots/08-ocr-settings-light.png" alt="OMR settings panel" /></td>
+    <td><img src="docs/screenshots/en/07-text-editor-format-light.png" alt="Route B text editor with format reference" /></td>
+    <td><img src="docs/screenshots/en/08-ocr-settings-light.png" alt="OMR settings panel" /></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/11-playback-light.png" alt="Playback in progress — the sounding note is highlighted in red while the progress bar, clock and speed slider track the performance" /></td>
+    <td colspan="2"><img src="docs/screenshots/en/11-playback-light.png" alt="Playback in progress — the sounding note is highlighted in red while the progress bar, clock and speed slider track the performance" /></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/12-full-score-light.png" alt="Full score of seven parts in jianpu during playback, the sounding notes in red" /></td>
+    <td colspan="2"><img src="docs/screenshots/en/12-full-score-light.png" alt="Full score of seven parts in jianpu during playback, the sounding notes in red" /></td>
   </tr>
 </table>
 
-<p align="center"><em>Playback mid-performance: the sounding note turns red as it plays, with a seekable progress bar and a practice speed you set in BPM (30–240).</em></p>
+<p align="center"><em>Playback, for one part and for the full score: the sounding notes turn red, with a seekable progress bar and a practice speed you set in BPM (30–240).</em></p>
 
 ---
 
@@ -62,16 +62,16 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **Transposition** | Dropdown selector transposes the score to any target key — essential for 笛子 players switching instrument lengths |
 | **Measures per Line** | Four measures per line by default, the way Chinese orchestra parts are printed (or 2 / 3 / 5 / 6, or auto-wrap by width). Lines are stretched edge to edge so barlines line up; on a narrow screen a line holds fewer measures instead of shrinking the score. Your choice is remembered |
 | **中 / EN** | The `EN` / `中` button at the top switches the whole interface, error messages and format guide included; the choice is remembered. The score, part names and text format stay as they are |
-| **Click-to-Edit (Route A)** | Click any number in the rendered score to open a popup and change pitch, duration, accidental, octave or 笛子 ornaments; re-renders instantly. In the full score the popup names the instrument, and only that part changes |
-| **Text Editor (Route B)** | Toolbar `≡` button opens a dedicated full-screen editor with a 番茄简谱-aligned text format, live preview underneath, and bidirectional cursor sync between text and rendered notes. Opening a score and pressing 应用 keeps its notes, lengths and playback: mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties (`( 5/ \| 5/ )`) all round-trip |
-| **PDF Input + Page Picker** | Drop a multi-page PDF into the 图片识别 (OMR) drop zone — page thumbnails appear; click a page, then box-select the part you want or use the whole page for OMR |
-| **Box-Select Crop** | On a 总谱 (full score) page or photo, drag a box around one instrument's row (e.g. 笛子) and send just that strip to OMR — crop images too via the 框选区域 button; iterate row by row into the editable result box |
+| **Click-to-Edit (Route A)** | Click any number in the rendered score, a beat of a silent bar included, to open a popup and change pitch, duration, accidental, octave or 笛子 ornaments; re-renders instantly. In the full score the popup names the instrument, and only that part changes |
+| **Text Editor (Route B)** | Toolbar `≡` button opens a dedicated full-screen editor with a 番茄简谱-aligned text format, live preview underneath, and bidirectional cursor sync between text and rendered notes. Opening a score and pressing **Save** keeps its notes, lengths and playback: mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties (`( 5/ \| 5/ )`) all round-trip |
+| **PDF Input + Page Picker** | Drop a multi-page PDF into the **Read a picture** drop zone — page thumbnails appear; click a page, then box-select the part you want or use the whole page for OMR |
+| **Box-Select Crop** | On a 总谱 (full score) page or photo, drag a box around one instrument's row (e.g. 笛子) and send just that strip to OMR — crop images too via the **Select area** button; iterate row by row into the editable result box |
 | **Playback** | Hear the converted score: repeats and voltas are expanded like a real performance, the sounding note is highlighted as it plays, and you get pause/resume, a draggable progress bar, click-a-note-to-start-there, and a practice speed you set in BPM (30–240) for checking dense passages. Percussion `X` notes play as a short drum hit, a little quieter than the melody |
 | **OMR (Optical Music Recognition) — Jianpu** | Upload a Jianpu image (`.jpg`, `.png`, `.webp`, `.pdf`) — AI transcribes it straight into the Route B text format; the result is editable and renders as a real score with one click (Beta) |
 | **OMR — Staff to Jianpu** | Upload a Western staff notation image — AI converts it to editable, renderable Jianpu text (Beta) |
 | **BYOK Multi-Provider OMR** | Default OMR runs Gemini 3.6 Flash via a Cloudflare Worker proxy (key stays on the Worker, never in the JS bundle). Power users can paste their own key for Gemini, Claude, OpenAI, Groq, or any OpenAI-compatible endpoint — keys live in browser `localStorage` only |
 | **SVG Score Rendering** | Output is a fully scalable SVG with correct measure layout, barlines, line wrapping, and multi-measure rest brackets |
-| **Full Score (总谱)** | For multi-part MusicXML / MIDI files, switch between **单声部** and **总谱** in the sidebar: tick the parts you want, ordered by instrument family (吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他) with brackets on multi-part families and beat-aligned columns across every row; supports ensemble playback, full-score text editing (`[笛子]` sections with live aligned preview and bidirectional cursor sync), transposition, measures per line, and dark mode |
+| **Full Score (总谱)** | For multi-part MusicXML / MIDI files, switch between **One part** and **Full score** in the sidebar: tick the parts you want, ordered by instrument family (winds, plucked, percussion, bowed, voices, others) with brackets on multi-part families and beat-aligned columns across every row; supports ensemble playback, full-score text editing (`[笛子]` sections with live aligned preview and bidirectional cursor sync), transposition, measures per line, and dark mode |
 | **Multiple Export Formats** | A4 `.PDF` ready to print, for one part or the full score; `.PNG` and `.JPEG` via Canvas renderer; a long full score splits between whole systems into A4 pages ready to print (12 mm margins, page numbers) and downloads as a `.zip` (`<title>_1.png`, …) |
 | **Try with Sample File** | One-click demo with a built-in sample score — no file upload needed to try the tool |
 | **Two Themes** | A warm light theme and a dark theme; the SVG output re-renders on theme switch |
@@ -98,7 +98,7 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | [pdfjs-dist](https://github.com/mozilla/pdf.js/) | Render PDF pages to image for OMR (lazy-loaded) |
 | [Google Gemini](https://ai.google.dev/) | Vision AI for OMR (default, via Worker proxy) |
 | [Anthropic Claude](https://www.anthropic.com/) · [OpenAI](https://openai.com/) · [Groq](https://groq.com/) | Optional BYOK vision providers |
-| [Cloudflare Workers](https://workers.cloudflare.com/) | Optional API-key proxy (~120 LoC, free tier) |
+| [Cloudflare Workers](https://workers.cloudflare.com/) | Optional API-key proxy (free tier) |
 | GitHub Pages | Hosting |
 
 File parsing, rendering, transposition, and export run **entirely client-side**. OMR is the only network call — it goes either to a Cloudflare Worker proxy (default, key kept off the bundle) or directly to your chosen provider (BYOK).
@@ -111,7 +111,7 @@ File parsing, rendering, transposition, and export run **entirely client-side**.
 Music-Score-Converter/
 ├── docs/
 │   ├── JIANPU_FORMAT.md          — Route B text editor format spec
-│   └── screenshots/              — README screenshots
+│   └── screenshots/              — README screenshots (Chinese; English in `en/`)
 ├── scripts/
 │   ├── test-*.ts                 — Unit tests (run by `npm run test`)
 │   └── screenshots.mjs           — README screenshot capture (Playwright)
@@ -129,6 +129,7 @@ Music-Score-Converter/
 │   │   ├── FullScorePanel.tsx    — Full-score part selector grouped by instrument family
 │   │   ├── ImageCropper.tsx      — Box-select crop (PDF page / image → cropped PNG)
 │   │   ├── LandingPage.tsx       — Pre-conversion welcome screen
+│   │   ├── LangToggle.tsx        — The 中 / EN button
 │   │   ├── OcrSection.tsx        — OMR panel
 │   │   ├── OcrSettings.tsx       — BYOK provider / model / API key modal
 │   │   ├── MeasuresPerLineSelect.tsx — Measures-per-line selector
@@ -137,27 +138,41 @@ Music-Score-Converter/
 │   │   ├── PlaybackBar.tsx       — Transport strip (play/pause/stop, seek, speed)
 │   │   ├── ScoreOutput.tsx       — Rendered SVG container
 │   │   ├── Sidebar.tsx           — Upload + options + export sidebar
+│   │   ├── SpeedControl.tsx      — Practice speed in BPM
 │   │   ├── Toolbar.tsx           — Top toolbar with editor entry points
 │   │   └── TransposeSelect.tsx   — Key transposition dropdown
 │   ├── hooks/
+│   │   ├── useBackdropClose.ts   — Closes a dialog on a click beside it, not on a drag
 │   │   ├── useFileHandler.ts     — File parsing + render orchestration
 │   │   ├── useOcr.ts             — OMR runner (delegates to vision adapter)
-│   │   └── usePlayback.ts        — Playback orchestration + highlight/progress loop
+│   │   ├── usePlayback.ts        — Playback orchestration + highlight/progress loop
+│   │   └── useT.ts               — The interface text in the language chosen
 │   ├── lib/
 │   │   ├── abcParser.ts          — ABC notation parser
 │   │   ├── cropTools.ts          — Display → source pixel mapping for the cropper
+│   │   ├── directions.ts         — Fine / D.C. / D.S. / Segno / Coda from a direction's text
+│   │   ├── duration.ts           — How many beats a note lasts
 │   │   ├── editor.ts             — Route B text serialize / parse + position tracking
 │   │   ├── exportPages.ts        — A4 page breaks, filename sanitizing and SVG slicing for full-score export
 │   │   ├── fullScore.ts          — Full-score data model (family order, shared marks, concert keys)
+│   │   ├── fullScoreEdit.ts      — Click-to-edit in the full score
 │   │   ├── fullScoreSvg.ts       — Full-score SVG assembler (names, brackets, systems)
 │   │   ├── fullScoreText.ts      — Full-score Route B text serialize / parse, bar validation and cursor mapping
+│   │   ├── i18n.ts               — 中 / EN: the English for every Chinese string
+│   │   ├── langPrefs.ts          — Remembered interface language
+│   │   ├── meter.ts              — Time signatures
 │   │   ├── parser.ts             — MusicXML parser + pitch conversion + transposition
 │   │   ├── layoutPrefs.ts        — Measures-per-line options + remembered choice
 │   │   ├── ornaments.ts          — The 笛子 ornaments: text spellings, order, names, which notes take which
 │   │   ├── partMatch.ts          — Remembers which part is yours across scores
 │   │   ├── pdfTools.ts           — Lazy-loaded pdfjs wrapper
+│   │   ├── pdfWriter.ts          — Writes the exported PDF
+│   │   ├── printLayout.ts        — A4 layout for the PDF
 │   │   ├── playback.ts           — Pure scheduler: repeat/volta expansion → timed events
+│   │   ├── scoreFile.ts          — File → score: kinds, parts, friendly errors
 │   │   ├── scoreGrid.ts          — Shared horizontal beat grid for full-score alignment
+│   │   ├── slurs.ts              — Pairs slur and tie ends
+│   │   ├── textHeader.ts         — Route B header lines
 │   │   ├── tonePlayer.ts         — Lazy Tone.js audio layer (only file importing tone)
 │   │   ├── renderer.ts           — SVG layout engine
 │   │   ├── downloader.ts         — PDF / PNG / JPEG export (single image or multi-page `.zip`)
@@ -169,6 +184,7 @@ Music-Score-Converter/
 │   │       │   ├── openai.ts     — OpenAI (GPT-6 family)
 │   │       │   ├── groq.ts       — Groq (Qwen vision; dev fallback)
 │   │       │   ├── custom.ts     — Any OpenAI-compatible endpoint
+│   │       │   ├── worker.ts     — The built-in default channel
 │   │       │   └── openaiCompat.ts — Shared chat-completions helper
 │   │       ├── types.ts          — VisionAdapter interface + provider config
 │   │       ├── prompts.ts        — System / user prompts (shared across providers)
@@ -217,6 +233,7 @@ The text format is aligned with the 番茄简谱 convention so users familiar wi
 - `&mf` `<` `>` `!` for dynamics and hairpins
 - `|:` `:|` `||&fine` `||&dc` for repeats and directions, `||` for a double barline, a blank line to start a new line on the page
 - `-.` `-/` `-//` hold the note before for 1½, ½, ¼ beat without striking it again (`-` is one beat)
+- `♩=96` a new tempo and `1=D` a new key, at the start of a bar
 - `(1 2 3)` slurs, `1[>]` `1[.]` articulations, `1[2]` grace notes
 - `1[tr]` `1[又]` `1[打]` `1[~]` and the other 笛子 ornaments, several on one note if needed (`1[2][tr][>]`)
 - `[N]` multi-measure rest compression
@@ -236,7 +253,7 @@ A custom layout engine in `renderer.ts` iterates over note objects and:
 | Format | Method |
 |---|---|
 | `.PDF` | The score is laid out again for A4 (always black on white) and saved as one PDF, one 300 dpi picture per page; no line is ever split |
-| `.PNG` / `.JPEG` | SVG serialized → Blob URL → drawn onto a 2× Canvas via `document.fonts.ready` to ensure font loading before rasterization. In **总谱** (full score) mode, scores longer than one A4 page are split cleanly between whole systems, rendered page by page at 2×, and packed into `<title>.zip` (`<title>_1.png` / `.jpg`, …) with JSZip |
+| `.PNG` / `.JPEG` | SVG serialized → Blob URL → drawn onto a 2× Canvas via `document.fonts.ready` to ensure font loading before rasterization. In full-score mode, scores longer than one A4 page are split cleanly between whole systems, rendered page by page at 2×, and packed into `<title>.zip` (`<title>_1.png` / `.jpg`, …) with JSZip |
 
 ---
 
@@ -271,14 +288,14 @@ npm run test
 
 ### Forking & deploying your own copy
 
-OMR will work in BYOK mode out of the box — users paste their own API key in 图片识别 → ⚙ 模型 (recognition settings). If you want OMR to "just work" without users configuring anything, deploy the included Cloudflare Worker (see [`worker/README.md`](worker/README.md)) and set:
+OMR will work in BYOK mode out of the box — users paste their own API key under **Read a picture → ⚙ Model**. If you want OMR to "just work" without users configuring anything, deploy the included Cloudflare Worker (see [`worker/README.md`](worker/README.md)) and set:
 
 ```bash
 # Build-time secret (GitHub Actions reads this from repo Settings → Secrets)
 VITE_OCR_WORKER_URL=https://your-worker.your-name.workers.dev
 ```
 
-Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message asking for a key in 图片识别 → ⚙ 模型 (recognition settings), so OMR is BYOK-only.
+Without `VITE_OCR_WORKER_URL`, choosing the "Default" provider shows a message asking for a key in the recognition settings, so OMR is BYOK-only.
 
 ---
 
@@ -290,7 +307,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **MIDI triplets approximate** | MIDI has no semantic triplet encoding; durations are snapped to nearest binary value |
 | **MIDI key detection** | Relies on the key signature event in the MIDI header; files exported without this metadata default to C major |
 | **Only four ornaments sound** | 颤音, 叠音, 打音 and 波音 are played; 花舌, slides, 历音 and the rest are drawn only. MusicXML import reads the standard ornament marks (see `docs/JIANPU_FORMAT.md`); marks other software invented have to be added by hand |
-| **Text editor keeps the notes, not every printed word** | Pressing 应用 changes no pitch, length or playback order, but free-text directions (rit.) are dropped, and "D.S. al Coda" prints as "D.S."; a few rare forms (a long note held inside a triplet) are struck again — see `docs/JIANPU_FORMAT.md` |
+| **Text editor keeps the notes, not every printed word** | Pressing **Save** changes no pitch, length or playback order, but free-text directions (rit.) are dropped, and "D.S. al Coda" prints as "D.S." — see `docs/JIANPU_FORMAT.md` |
 
 ---
 
@@ -323,11 +340,13 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - [x] Measures-per-line setting (default 4, lines justified) and an export hint on the upload area — from orchestra pilot feedback
 - [x] Percussion `X` notes sound in playback — one drum hit for every instrument, quieter than the melody
 - [x] Score fidelity — the text editor keeps mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties; To Coda and third endings play; short ties drawn as digit + arc; MIDI tracks selectable as parts
-- [x] Held notes stay one note after 应用, across barlines too; direction tags (`&segno`, `&ds` …) anywhere in a bar, several on one bar too (`||&tocoda&ds`); Segno / Coda drawn as signs
+- [x] Held notes stay one note after a save, across barlines and inside tuplets too; direction tags (`&segno`, `&ds` …) anywhere in a bar, several on one bar too (`||&tocoda&ds`); Segno / Coda drawn as signs
 - [x] 笛子 ornaments — typed, edited, drawn and imported from MusicXML; 颤音 / 叠音 / 打音 / 波音 sound in playback
 - [x] Text editor: a blank line starts a new line on the page, `||` draws a double barline, `-.` `-/` hold a note for any length
 - [x] Full score (总谱) — beat-aligned multi-part score view with family brackets, ensemble playback, full-score text editor (`[part]` sections), and multi-page A4 `.zip` export (PNG / JPEG)
 - [x] A4 PDF export, a sidebar you can hide, and tempo changes inside a piece
+- [x] Click-to-edit in the full score and on the beats of silent bars, and a practice speed in BPM
+- [x] The interface in Chinese or English
 - [ ] Multi-voice rendering — duet parts side by side
 
 ---
@@ -348,6 +367,9 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
   <tr>
     <td><img src="docs/screenshots/07-text-editor-format-light.png" alt="Route B 文本编辑器（含格式说明）" /></td>
     <td><img src="docs/screenshots/08-ocr-settings-light.png" alt="识别设置面板" /></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/11-playback-light.png" alt="播放中：正在响的音标成红色，上面有进度条、时间和速度" /></td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/12-full-score-light.png" alt="总谱播放中：七个声部的简谱，正在响的音标成红色" /></td>
@@ -380,7 +402,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **智能旋律识别** | 多声部文件（MusicXML 的声部，或 MIDI 的音轨）综合乐器名称关键词、音符密度与平均音高自动评分选择主旋律声部。认得吹管（笛、箫、唢呐、笙、管子）、拉弦（二胡、高胡、中胡、板胡、京胡）与弹拨（琵琶、柳琴、古筝、三弦）；大阮、中阮、扬琴、革胡、低音、打击等通常作伴奏的声部会降权。**你就是拉这些声部的？** 用声部选择器选一次，之后会记住你的乐器——以后每份总谱都默认给你自己的声部，不用再选 |
 | **精准乐理解析** | 处理调号、中途变调、临时升降号、跨小节延音线、附点音符及所有标准时值 |
 | **标准简谱输出** | 输出包含增时线（每个一拍）、按拍分组的减时线与高低八度点；不是整拍的延音按简谱写法画成「数字再写一次 + 延音线」 |
-| **速度与力度** | 提取 BPM；渲染固定力度（`p` `f` `mf` `ff` `sfz` 等）与渐强渐弱 hairpin |
+| **速度与力度** | 读取速度和曲子中途的变速（`♩=120`），谱上会写出来，播放也跟着变；渲染固定力度（`p` `f` `mf` `ff` `sfz` 等）与渐强渐弱 hairpin |
 | **反复与指示** | 渲染 `\|:` `:\|` 反复纵线；显示 D.C.、D.S.、Fine、To Coda，Segno 和 Coda 画成符号、放在小节开头；播放时 D.S. / D.C. 之后会跳到 Coda，跳房子的每一房（包括第三房）都会按顺序播放 |
 | **连线与和弦** | 连音线弧形；双音/和弦垂直堆叠在主旋律下方 |
 | **表情记号与倚音** | 重音、staccato、tenuto、marcato、fermata、倚音 |
@@ -388,9 +410,11 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **转调** | 下拉菜单一键转到目标调——笛子换调必备 |
 | **每行小节数** | 默认每行 4 小节，跟华乐团分谱的排法一样（也可选 2 / 3 / 5 / 6，或「自动」按宽度换行）。每行左右撑满、小节线对齐；屏幕太窄时自动少放几个小节，不会把谱缩小。会记住你的选择 |
 | **中英文界面** | 右上角（工具里在左边栏顶部）的 `EN` / `中` 按钮切换整个界面，错误提示和格式说明也一起换，会记住你的选择。乐谱、声部名和文本格式不变 |
-| **点击编辑（Route A）** | 点击渲染谱面上任何数字，弹出 popup 改音高 / 时值 / 升降号 / 八度 / 笛子装饰音；总谱里也可以点，弹窗会写是哪个乐器，只改那个声部 |
-| **文本编辑器（Route B）** | 工具栏 `≡` 按钮打开全屏编辑器：上下分栏，文本在上，实时预览在下，光标双向同步；格式说明可侧滑抽屉显示。文本格式对齐番茄简谱约定。打开文本编辑器直接按「应用」，音符、时值和播放都不变：中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音、短延音（`( 5/ \| 5/ )`）都能保留 |
+| **点击编辑（Route A）** | 点击渲染谱面上任何数字（整小节休止的每一拍也可以），弹出 popup 改音高 / 时值 / 升降号 / 八度 / 笛子装饰音；总谱里也可以点，弹窗会写是哪个乐器，只改那个声部 |
+| **文本编辑器（Route B）** | 工具栏 `≡` 按钮打开全屏编辑器：上下分栏，文本在上，实时预览在下，光标双向同步；格式说明可侧滑抽屉显示。文本格式对齐番茄简谱约定。打开文本编辑器直接按「保存并渲染」，音符、时值和播放都不变：中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音、短延音（`( 5/ \| 5/ )`）都能保留 |
 | **PDF 输入 + 页面选择器** | 把多页 PDF 拖进「图片识别」区，弹出页面缩略图网格，点任一页后框选要的部分，或整页送识别 |
+| **框选裁剪** | 在总谱的 PDF 页或照片上，用框框住一个乐器那一行（例如笛子），只把那一行送去识别；图片也可以用「框选区域」。可以一行一行来，结果会接在后面 |
+| **播放** | 按反复和跳房子完整展开来播放，正在响的音会标成红色；可以暂停、拖进度条、点一个音从那里开始，练习速度可以直接设成 BPM（30–240）。打击乐 `X` 会响短短一声鼓，比旋律轻一点 |
 | **OMR（乐谱图片识别）— 简谱** | 上传简谱图片（JPG / PNG / PDF），AI 直接转录成 Route B 文本格式——识别结果可手改，一键渲染成真谱（Beta）|
 | **OMR（乐谱图片识别）— 五线谱转简谱** | 上传五线谱图片，AI 转换成可编辑、可渲染的简谱文本（Beta）|
 | **BYOK 多模型 OMR** | 默认走 Cloudflare Worker 代理 Gemini 3.6 Flash（key 在 Worker 里，不进 bundle）。进阶用户可在「识别设置」里粘自己的 key，切换 Gemini / Claude / OpenAI / Groq / 任意 OpenAI 兼容端点。Key 只存浏览器 localStorage |
@@ -422,7 +446,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **Tone.js** | 播放引擎（懒加载，仅点播放时下载） |
 | Google Gemini | 视觉 OMR（默认，经 Worker 代理）|
 | Claude / OpenAI / Groq | BYOK 备选视觉模型 |
-| Cloudflare Workers | 可选的 API key 代理（~120 行，免费层）|
+| Cloudflare Workers | 可选的 API key 代理（免费层）|
 | GitHub Pages | 部署 |
 
 文件解析、渲染、转调、导出**全部在浏览器端完成**。唯一会触发网络请求的是 OMR——默认走 Cloudflare Worker 代理（key 在 Worker 里），或者直接调用你 BYOK 的提供商。
@@ -448,6 +472,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - `&mf` 力度、`<` `>` `!` 渐强渐弱
 - `|:` `:|` `||&fine` `||&dc` 反复与段落，`||` 双线，空一行 = 谱面换行
 - `-.` `-/` `-//` 前面的音再按住一拍半、半拍、四分之一拍，不再吹一次（`-` 是一拍）
+- `♩=96` 变速、`1=D` 变调，写在小节开头
 - `(1 2 3)` 连线、`1[>]` `1[.]` 表情、`1[2]` 倚音
 - `1[tr]` `1[又]` `1[打]` `1[~]` 等笛子装饰音，一个音可以叠加几个（`1[2][tr][>]`）
 - `[N]` 多小节休止压缩
@@ -479,7 +504,7 @@ npm run build       # 类型检查 + 打包到 dist/
 npm run preview     # 本地预览生产 bundle
 ```
 
-跑 Route B round-trip 测试：
+跑全部测试：
 
 ```bash
 npm run test
@@ -506,7 +531,7 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 | **MIDI 三连音近似** | MIDI 无三连音语义，时值对齐至最近二进制 |
 | **MIDI 调号依赖文件头** | 无调号元数据时默认 C 大调 |
 | **装饰音只有四种会出声** | 颤音、叠音、打音、波音会播放；花舌、滑音、历音等只画不响。MusicXML 导入只读标准记号（见 `docs/JIANPU_FORMAT.md`），其他软件自创的记号要手动加 |
-| **文本编辑器只保证音符不变** | 按「应用」不会改音高、时值和播放顺序，但自由方向文字（rit.）会丢，「D.S. al Coda」会印成「D.S.」；少数很少见的写法（三连音里连着按住的长音）会再发一次声——详见 `docs/JIANPU_FORMAT.md` |
+| **文本编辑器只保证音符不变** | 按「保存并渲染」不会改音高、时值和播放顺序，但自由方向文字（rit.）会丢，「D.S. al Coda」会印成「D.S.」——详见 `docs/JIANPU_FORMAT.md` |
 
 ---
 
@@ -538,11 +563,13 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 - [x] 每行小节数设置（默认 4 小节、左右对齐）与上传区导出提示——来自乐团试用反馈
 - [x] 打击乐 `X` 音符播放时会响——所有乐器同一个鼓声，比旋律轻一些
 - [x] 乐谱保真——文本编辑器保留中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音与短延音；播放跟随 To Coda 和第三房；短延音画成「数字 + 延音线」；MIDI 音轨可选声部
-- [x] 按住的长音应用后仍只发一次声（跨小节也一样）；方向标签（`&segno` `&ds` 等）可写在小节里任何位置，一个小节可以有几个（`||&tocoda&ds`）；Segno / Coda 画成符号
+- [x] 按住的长音保存后仍只发一次声（跨小节、在连音里也一样）；方向标签（`&segno` `&ds` 等）可写在小节里任何位置，一个小节可以有几个（`||&tocoda&ds`）；Segno / Coda 画成符号
 - [x] 笛子装饰音——文本、弹窗、谱面、MusicXML 导入；颤音 / 叠音 / 打音 / 波音 播放出声
 - [x] 文本编辑器：空一行 = 谱面换行，`||` 画双线，`-.` `-/` 让长音按住任意长度
 - [x] 总谱（多声部）—— 拍点对齐排版、乐器族括弧、合奏播放、总谱文本编辑（`[声部名]` 分段），以及按整行 A4 分页的 `.zip` 导出（PNG / JPEG）
 - [x] 导出 A4 PDF、可隐藏的侧栏、中途变速（`♩=120`）
+- [x] 总谱和整小节休止也能点击编辑，练习速度可以设 BPM
+- [x] 中英文界面
 - [ ] 多声部并排渲染
 
 ---
