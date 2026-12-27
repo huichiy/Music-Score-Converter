@@ -184,7 +184,7 @@ describe('item 4: error wording follows the channel', async () => {
     eq(`${name}: 429 is about the user's own key`, msg, own)
   }
   const wmsg = await withFetch({ status: 429, json: {} }, () => rejectMsg(createWorkerAdapter('https://w.workers.dev').transcribe(IMG, 'jianpu')))
-  eq('worker path: 429 keeps the default-channel wording', [wmsg?.includes('OCR 设置'), wmsg?.includes('你的 API key')], [true, false])
+  eq('worker path: 429 keeps the default-channel wording', [wmsg?.includes('识别设置'), wmsg?.includes('你的 API key')], [true, false])
 
   for (const status of [503, 524]) {
     const busy = `识别模型正忙（HTTP ${status}），请过一会儿再试`
@@ -313,7 +313,7 @@ describe('item 3: malformed content parts are ignored, not a crash', async () =>
 
 describe('item 3: upstream errors become friendly, status kept', async () => {
   const tooMany = await callWorker(chat([img]), { status: 429, text: '{"error":"quota"}' })
-  eq('429', [tooMany.res.status, tooMany.json?.error?.message], [429, '识别额度已用完或请求太频繁，请稍后再试，或在「OCR 设置」填自己的 API key'])
+  eq('429', [tooMany.res.status, tooMany.json?.error?.message], [429, '识别额度已用完或请求太频繁，请稍后再试，或在「识别设置」填自己的 API key'])
   for (const s of [503, 524]) {
     const busy = await callWorker(chat([img]), { status: s, text: 'overloaded' })
     eq(`${s}`, [busy.res.status, busy.json?.error?.message], [s, '识别模型正忙，请过一会儿再试'])

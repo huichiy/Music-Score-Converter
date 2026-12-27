@@ -9,7 +9,7 @@ Resolution order in `buildAdapter(config, env)`:
 1. BYOK (config.provider !== 'auto' + config.apiKey) → call provider directly from browser
 2. `provider: 'auto'` + `VITE_OCR_WORKER_URL` → `createWorkerAdapter` (the OpenAI-compatible adapter pointed at the Worker)
 3. No worker URL + `VITE_GROQ_API_KEY` env → legacy Groq direct fallback for dev
-4. Otherwise throw a friendly "未配置 OCR" error
+4. Otherwise throw a friendly "未设置图片识别" error
 
 **Keys never enter the bundle** *(Architecture Rules)*: the Worker holds the production Gemini key as a Cloudflare secret; BYOK keys live in `localStorage` (CLAUDE.md, Local Dev).
 

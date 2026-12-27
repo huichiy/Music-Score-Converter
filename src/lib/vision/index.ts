@@ -35,7 +35,7 @@ export function buildAdapter(config: OcrConfig, env: BuildEnv): VisionAdapter {
       if (env.groqEnvKey) {
         return createGroqAdapter(env.groqEnvKey, DEFAULT_MODELS.groq)
       }
-      throw new Error('未配置 OCR — 请在「OCR 设置」里填入你的 API key (BYOK)')
+      throw new Error('未设置图片识别 — 请在「识别设置」里填入你的 API key (BYOK)')
     }
     case 'groq': {
       const key = config.apiKey || env.groqEnvKey
@@ -58,7 +58,7 @@ export function buildAdapter(config: OcrConfig, env: BuildEnv): VisionAdapter {
       return createCustomAdapter(config.customUrl, config.apiKey, config.model || DEFAULT_MODELS.custom)
     default:
       // A saved provider this build doesn't know (older/newer version, hand-edited storage)
-      throw new Error('未配置 OCR — 保存的识别渠道无法识别，请在「OCR 设置」里重新选择')
+      throw new Error('未设置图片识别 — 保存的识别渠道无法识别，请在「识别设置」里重新选择')
   }
 }
 

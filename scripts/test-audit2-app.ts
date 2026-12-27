@@ -91,9 +91,9 @@ suite('file kind is decided from the name / type, before reading', () => {
 
 suite('checkScoreFile: pictures, PDFs and big files are refused up front', () => {
   const msg = (f: { name: string; type?: string; size: number }) => { try { return checkScoreFile(f) } catch (e) { return (e as Error).message } }
-  assertEq('image', msg({ name: 'photo.png', type: 'image/png', size: 10 }), '这是图片 / PDF，请用左侧「OCR 图片识别」')
-  assertEq('pdf', msg({ name: 'a.pdf', size: 10 }), '这是图片 / PDF，请用左侧「OCR 图片识别」')
-  assertEq('a big image still gets the OCR hint, not the size message', msg({ name: 'a.jpg', size: 30 * 1024 * 1024 }), '这是图片 / PDF，请用左侧「OCR 图片识别」')
+  assertEq('image', msg({ name: 'photo.png', type: 'image/png', size: 10 }), '这是图片 / PDF，请用左侧「图片识别」')
+  assertEq('pdf', msg({ name: 'a.pdf', size: 10 }), '这是图片 / PDF，请用左侧「图片识别」')
+  assertEq('a big image still gets the OCR hint, not the size message', msg({ name: 'a.jpg', size: 30 * 1024 * 1024 }), '这是图片 / PDF，请用左侧「图片识别」')
   assertEq('over 20 MB', msg({ name: 'a.xml', size: 20 * 1024 * 1024 + 1 }), '文件太大（上限 20 MB）')
   assertEq('exactly 20 MB is fine', msg({ name: 'a.xml', size: 20 * 1024 * 1024 }), 'xml')
 })
@@ -158,7 +158,7 @@ suite('loadScoreFile: MusicXML', async () => {
   assertEq('the loaded file rides along', ok.file.name, 'tune.xml')
   assertEq('.musicxml is read like .xml', (await loadScoreFile(textFile(SINGLE, 'tune.musicxml'), parse, readMidi)).measures.length, 1)
 
-  assertEq('photo.png', await loadMessage(new File([new Uint8Array([137, 80, 78, 71])], 'photo.png', { type: 'image/png' })), '这是图片 / PDF，请用左侧「OCR 图片识别」')
+  assertEq('photo.png', await loadMessage(new File([new Uint8Array([137, 80, 78, 71])], 'photo.png', { type: 'image/png' })), '这是图片 / PDF，请用左侧「图片识别」')
   assertEq('a .xml that is not XML', await loadMessage(textFile('hello', 'a.xml')), NOT_XML)
   assertEq('an empty .xml', await loadMessage(textFile('', 'a.xml')), NOT_XML)
   assertEq('over 20 MB, without reading it', await loadMessage({ name: 'a.xml', size: 21 * 1024 * 1024 }), '文件太大（上限 20 MB）')

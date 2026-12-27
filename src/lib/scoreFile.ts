@@ -51,7 +51,7 @@ export function scoreKindOf(name: string, type = ''): ScoreKind {
 /** The kind of a file the score reader can attempt; throws for pictures / PDFs and oversize files. */
 export function checkScoreFile(file: { name: string; type?: string; size: number }): ScoreKind {
   const kind = scoreKindOf(file.name, file.type)
-  if (kind === 'image' || kind === 'pdf') throw new ScoreFileError('这是图片 / PDF，请用左侧「OCR 图片识别」')
+  if (kind === 'image' || kind === 'pdf') throw new ScoreFileError('这是图片 / PDF，请用左侧「图片识别」')
   if (file.size > MAX_SCORE_BYTES) throw new ScoreFileError('文件太大（上限 20 MB）')
   return kind
 }

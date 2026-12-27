@@ -16,7 +16,7 @@
   </tr>
   <tr>
     <td><img src="docs/screenshots/07-text-editor-format-light.png" alt="Route B text editor with format reference" /></td>
-    <td><img src="docs/screenshots/08-ocr-settings-light.png" alt="OCR settings panel" /></td>
+    <td><img src="docs/screenshots/08-ocr-settings-light.png" alt="OMR settings panel" /></td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/11-playback-light.png" alt="Playback in progress — the sounding note is highlighted in red while the progress bar, clock and speed slider track the performance" /></td>
@@ -63,12 +63,12 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **Measures per Line** | Four measures per line by default, the way Chinese orchestra parts are printed (or 2 / 3 / 5 / 6, or auto-wrap by width). Lines are stretched edge to edge so barlines line up; on a narrow screen a line holds fewer measures instead of shrinking the score. Your choice is remembered |
 | **Click-to-Edit (Route A)** | Click any number in the rendered score to open a popup and change pitch, duration, accidental, octave or 笛子 ornaments; re-renders instantly. In the full score the popup names the instrument, and only that part changes |
 | **Text Editor (Route B)** | Toolbar `≡` button opens a dedicated full-screen editor with a 番茄简谱-aligned text format, live preview underneath, and bidirectional cursor sync between text and rendered notes. Opening a score and pressing 应用 keeps its notes, lengths and playback: mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties (`( 5/ \| 5/ )`) all round-trip |
-| **PDF Input + Page Picker** | Drop a multi-page PDF into the OCR drop zone — page thumbnails appear; click a page, then box-select the part you want or use the whole page for OCR |
-| **Box-Select Crop** | On a 总谱 (full score) page or photo, drag a box around one instrument's row (e.g. 笛子) and send just that strip to OCR — crop images too via the 框选区域 button; iterate row by row into the editable result box |
+| **PDF Input + Page Picker** | Drop a multi-page PDF into the 图片识别 (OMR) drop zone — page thumbnails appear; click a page, then box-select the part you want or use the whole page for OMR |
+| **Box-Select Crop** | On a 总谱 (full score) page or photo, drag a box around one instrument's row (e.g. 笛子) and send just that strip to OMR — crop images too via the 框选区域 button; iterate row by row into the editable result box |
 | **Playback** | Hear the converted score: repeats and voltas are expanded like a real performance, the sounding note is highlighted as it plays, and you get pause/resume, a draggable progress bar, click-a-note-to-start-there, and a practice speed you set in BPM (30–240) for checking dense passages. Percussion `X` notes play as a short drum hit, a little quieter than the melody |
-| **Image OCR — Jianpu Recognition** | Upload a Jianpu image (`.jpg`, `.png`, `.webp`, `.pdf`) — AI transcribes it straight into the Route B text format; the result is editable and renders as a real score with one click (Beta) |
-| **Image OCR — Staff to Jianpu** | Upload a Western staff notation image — AI converts it to editable, renderable Jianpu text (Beta) |
-| **BYOK Multi-Provider OCR** | Default OCR runs Gemini 3.6 Flash via a Cloudflare Worker proxy (key stays on the Worker, never in the JS bundle). Power users can paste their own key for Gemini, Claude, OpenAI, Groq, or any OpenAI-compatible endpoint — keys live in browser `localStorage` only |
+| **OMR (Optical Music Recognition) — Jianpu** | Upload a Jianpu image (`.jpg`, `.png`, `.webp`, `.pdf`) — AI transcribes it straight into the Route B text format; the result is editable and renders as a real score with one click (Beta) |
+| **OMR — Staff to Jianpu** | Upload a Western staff notation image — AI converts it to editable, renderable Jianpu text (Beta) |
+| **BYOK Multi-Provider OMR** | Default OMR runs Gemini 3.6 Flash via a Cloudflare Worker proxy (key stays on the Worker, never in the JS bundle). Power users can paste their own key for Gemini, Claude, OpenAI, Groq, or any OpenAI-compatible endpoint — keys live in browser `localStorage` only |
 | **SVG Score Rendering** | Output is a fully scalable SVG with correct measure layout, barlines, line wrapping, and multi-measure rest brackets |
 | **Full Score (总谱)** | For multi-part MusicXML / MIDI files, switch between **单声部** and **总谱** in the sidebar: tick the parts you want, ordered by instrument family (吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他) with brackets on multi-part families and beat-aligned columns across every row; supports ensemble playback, full-score text editing (`[笛子]` sections with live aligned preview and bidirectional cursor sync), transposition, measures per line, and dark mode |
 | **Multiple Export Formats** | A4 `.PDF` ready to print, for one part or the full score; `.PNG` and `.JPEG` via Canvas renderer; a long full score splits between whole systems into A4 pages ready to print (12 mm margins, page numbers) and downloads as a `.zip` (`<title>_1.png`, …) |
@@ -94,13 +94,13 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | [@tonejs/midi](https://github.com/Tonejs/Midi) | MIDI file parsing |
 | [Tone.js](https://tonejs.github.io/) | Playback engine — lazy-loaded, only downloaded when you press play |
 | [JSZip](https://stuk.github.io/jszip/) | `.mxl` compressed file extraction and multi-page full-score `.zip` export |
-| [pdfjs-dist](https://github.com/mozilla/pdf.js/) | Render PDF pages to image for OCR (lazy-loaded) |
-| [Google Gemini](https://ai.google.dev/) | Vision AI for image OCR (default, via Worker proxy) |
+| [pdfjs-dist](https://github.com/mozilla/pdf.js/) | Render PDF pages to image for OMR (lazy-loaded) |
+| [Google Gemini](https://ai.google.dev/) | Vision AI for OMR (default, via Worker proxy) |
 | [Anthropic Claude](https://www.anthropic.com/) · [OpenAI](https://openai.com/) · [Groq](https://groq.com/) | Optional BYOK vision providers |
 | [Cloudflare Workers](https://workers.cloudflare.com/) | Optional API-key proxy (~120 LoC, free tier) |
 | GitHub Pages | Hosting |
 
-File parsing, rendering, transposition, and export run **entirely client-side**. OCR is the only network call — it goes either to a Cloudflare Worker proxy (default, key kept off the bundle) or directly to your chosen provider (BYOK).
+File parsing, rendering, transposition, and export run **entirely client-side**. OMR is the only network call — it goes either to a Cloudflare Worker proxy (default, key kept off the bundle) or directly to your chosen provider (BYOK).
 
 ---
 
@@ -115,7 +115,7 @@ Music-Score-Converter/
 │   ├── test-*.ts                 — Unit tests (run by `npm run test`)
 │   └── screenshots.mjs           — README screenshot capture (Playwright)
 ├── tests/                        — Sample scores used for manual verification
-├── worker/                       — Optional Cloudflare Worker (OCR proxy)
+├── worker/                       — Optional Cloudflare Worker (OMR proxy)
 │   ├── src/index.ts              — OpenAI-shape → Gemini translator
 │   ├── wrangler.toml
 │   └── README.md                 — Worker deploy guide
@@ -128,7 +128,7 @@ Music-Score-Converter/
 │   │   ├── FullScorePanel.tsx    — Full-score part selector grouped by instrument family
 │   │   ├── ImageCropper.tsx      — Box-select crop (PDF page / image → cropped PNG)
 │   │   ├── LandingPage.tsx       — Pre-conversion welcome screen
-│   │   ├── OcrSection.tsx        — AI image OCR panel
+│   │   ├── OcrSection.tsx        — OMR panel
 │   │   ├── OcrSettings.tsx       — BYOK provider / model / API key modal
 │   │   ├── MeasuresPerLineSelect.tsx — Measures-per-line selector
 │   │   ├── PartSelector.tsx      — Part selector (MusicXML parts, MIDI tracks)
@@ -140,7 +140,7 @@ Music-Score-Converter/
 │   │   └── TransposeSelect.tsx   — Key transposition dropdown
 │   ├── hooks/
 │   │   ├── useFileHandler.ts     — File parsing + render orchestration
-│   │   ├── useOcr.ts             — OCR runner (delegates to vision adapter)
+│   │   ├── useOcr.ts             — OMR runner (delegates to vision adapter)
 │   │   └── usePlayback.ts        — Playback orchestration + highlight/progress loop
 │   ├── lib/
 │   │   ├── abcParser.ts          — ABC notation parser
@@ -161,7 +161,7 @@ Music-Score-Converter/
 │   │   ├── renderer.ts           — SVG layout engine
 │   │   ├── downloader.ts         — PDF / PNG / JPEG export (single image or multi-page `.zip`)
 │   │   ├── utils.ts              — Shared helpers
-│   │   └── vision/               — Provider-agnostic OCR adapters
+│   │   └── vision/               — Provider-agnostic OMR adapters
 │   │       ├── adapters/
 │   │       │   ├── gemini.ts     — Google Gemini direct
 │   │       │   ├── anthropic.ts  — Claude with browser-direct header
@@ -270,14 +270,14 @@ npm run test
 
 ### Forking & deploying your own copy
 
-OCR will work in BYOK mode out of the box — users paste their own API key in OCR Settings. If you want OCR to "just work" without users configuring anything, deploy the included Cloudflare Worker (see [`worker/README.md`](worker/README.md)) and set:
+OMR will work in BYOK mode out of the box — users paste their own API key in 图片识别 → ⚙ 模型 (recognition settings). If you want OMR to "just work" without users configuring anything, deploy the included Cloudflare Worker (see [`worker/README.md`](worker/README.md)) and set:
 
 ```bash
 # Build-time secret (GitHub Actions reads this from repo Settings → Secrets)
 VITE_OCR_WORKER_URL=https://your-worker.your-name.workers.dev
 ```
 
-Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message asking for a key in OCR Settings, so OCR is BYOK-only.
+Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message asking for a key in 图片识别 → ⚙ 模型 (recognition settings), so OMR is BYOK-only.
 
 ---
 
@@ -306,17 +306,17 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 - [x] Mobile-optimised layout and touch interactions
 - [x] Transposition (转调) — dropdown selector
 - [x] ABC Notation (.abc) input support
-- [x] Image OCR — Jianpu / staff-notation image transcription (Beta)
+- [x] OMR — Jianpu / staff-notation image transcription (Beta)
 - [x] Route A click-to-edit popup editor
 - [x] Route B text editor — 番茄简谱-aligned syntax, live preview, bidirectional cursor sync, mobile responsive
 - [x] Landing page / tool layer separation
 - [x] PDF input + page picker (lazy-loaded pdfjs)
-- [x] BYOK multi-provider OCR — Gemini / Claude / OpenAI / Groq / custom OpenAI-compatible
-- [x] Cloudflare Worker proxy — default OCR uses Gemini Flash with key off the bundle
+- [x] BYOK multi-provider OMR — Gemini / Claude / OpenAI / Groq / custom OpenAI-compatible
+- [x] Cloudflare Worker proxy — default OMR uses Gemini Flash with key off the bundle
 - [x] Volta / 跳房子 (`{1}` `{2}`), tuplets (`~3`), and mid-piece time signature changes (`@3/4`) in the text editor
 - [x] MusicXML import of articulations, fermata, grace notes (倚音), and tuplets (`<time-modification>`)
-- [x] Route C: OCR output is Route B text — normalized, hand-editable, and rendered as a real score in one click
-- [x] Box-select crop — extract one instrument's row from a 总谱 PDF/image before OCR
+- [x] Route C: OMR output is Route B text — normalized, hand-editable, and rendered as a real score in one click
+- [x] Box-select crop — extract one instrument's row from a 总谱 PDF/image before OMR
 - [x] MusicXML volta (跳房子) import via `<ending>`
 - [x] Playback (Tone.js) — repeat expansion, follow highlight, seek, speed control
 - [x] Measures-per-line setting (default 4, lines justified) and an export hint on the upload area — from orchestra pilot feedback
@@ -346,7 +346,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
   </tr>
   <tr>
     <td><img src="docs/screenshots/07-text-editor-format-light.png" alt="Route B 文本编辑器（含格式说明）" /></td>
-    <td><img src="docs/screenshots/08-ocr-settings-light.png" alt="OCR 设置面板" /></td>
+    <td><img src="docs/screenshots/08-ocr-settings-light.png" alt="识别设置面板" /></td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/12-full-score-light.png" alt="总谱播放中：七个声部的简谱，正在响的音标成红色" /></td>
@@ -388,10 +388,10 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **每行小节数** | 默认每行 4 小节，跟华乐团分谱的排法一样（也可选 2 / 3 / 5 / 6，或「自动」按宽度换行）。每行左右撑满、小节线对齐；屏幕太窄时自动少放几个小节，不会把谱缩小。会记住你的选择 |
 | **点击编辑（Route A）** | 点击渲染谱面上任何数字，弹出 popup 改音高 / 时值 / 升降号 / 八度 / 笛子装饰音；总谱里也可以点，弹窗会写是哪个乐器，只改那个声部 |
 | **文本编辑器（Route B）** | 工具栏 `≡` 按钮打开全屏编辑器：上下分栏，文本在上，实时预览在下，光标双向同步；格式说明可侧滑抽屉显示。文本格式对齐番茄简谱约定。打开文本编辑器直接按「应用」，音符、时值和播放都不变：中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音、短延音（`( 5/ \| 5/ )`）都能保留 |
-| **PDF 输入 + 页面选择器** | 把多页 PDF 拖进 OCR 区，弹出页面缩略图网格，点任一页后框选要的部分，或整页送 OCR |
-| **图片识别 — 简谱识别** | 上传简谱图片（JPG / PNG / PDF），AI 直接转录成 Route B 文本格式——识别结果可手改，一键渲染成真谱（Beta）|
-| **图片识别 — 五线谱转简谱** | 上传五线谱图片，AI 转换成可编辑、可渲染的简谱文本（Beta）|
-| **BYOK 多模型 OCR** | 默认走 Cloudflare Worker 代理 Gemini 3.6 Flash（key 在 Worker 里，不进 bundle）。进阶用户可在「OCR 设置」里粘自己的 key，切换 Gemini / Claude / OpenAI / Groq / 任意 OpenAI 兼容端点。Key 只存浏览器 localStorage |
+| **PDF 输入 + 页面选择器** | 把多页 PDF 拖进「图片识别」区，弹出页面缩略图网格，点任一页后框选要的部分，或整页送识别 |
+| **OMR（乐谱图片识别）— 简谱** | 上传简谱图片（JPG / PNG / PDF），AI 直接转录成 Route B 文本格式——识别结果可手改，一键渲染成真谱（Beta）|
+| **OMR（乐谱图片识别）— 五线谱转简谱** | 上传五线谱图片，AI 转换成可编辑、可渲染的简谱文本（Beta）|
+| **BYOK 多模型 OMR** | 默认走 Cloudflare Worker 代理 Gemini 3.6 Flash（key 在 Worker 里，不进 bundle）。进阶用户可在「识别设置」里粘自己的 key，切换 Gemini / Claude / OpenAI / Groq / 任意 OpenAI 兼容端点。Key 只存浏览器 localStorage |
 | **SVG 乐谱渲染** | 输出可缩放 SVG，自动换行、多小节休止括号 |
 | **总谱（多声部）** | 多声部 MusicXML / MIDI 文件可在侧边栏切换「单声部 / 总谱」：勾选要看的声部，按吹管 / 弹拨 / 打击 / 拉弦 / 人声 / 其他排好、同族两件及以上自动加括弧、同拍音符上下对齐；支持合奏播放、总谱文本编辑（`[笛子]` 分声部、实时预览与光标双向同步）、转调、每行小节数和深色主题 |
 | **多格式导出** | A4 `.PDF`（单声部、总谱都可以，直接打印）；`.PNG` 与 `.JPEG`（Canvas 渲染）；超过一页 A4 的总谱会自动在整行之间分页（四边留 12 mm、页脚有页码，可以直接打印），打包成 `<曲名>.zip`（含 `<曲名>_1.png` / `.jpg` 等） |
@@ -418,12 +418,12 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | JSZip | `.mxl` 解压与多页总谱 `.zip` 打包导出 |
 | pdfjs-dist | PDF 页面渲染为图片（懒加载）|
 | **Tone.js** | 播放引擎（懒加载，仅点播放时下载） |
-| Google Gemini | 视觉 OCR（默认，经 Worker 代理）|
+| Google Gemini | 视觉 OMR（默认，经 Worker 代理）|
 | Claude / OpenAI / Groq | BYOK 备选视觉模型 |
 | Cloudflare Workers | 可选的 API key 代理（~120 行，免费层）|
 | GitHub Pages | 部署 |
 
-文件解析、渲染、转调、导出**全部在浏览器端完成**。唯一会触发网络请求的是 OCR——默认走 Cloudflare Worker 代理（key 在 Worker 里），或者直接调用你 BYOK 的提供商。
+文件解析、渲染、转调、导出**全部在浏览器端完成**。唯一会触发网络请求的是 OMR——默认走 Cloudflare Worker 代理（key 在 Worker 里），或者直接调用你 BYOK 的提供商。
 
 ---
 
@@ -485,14 +485,14 @@ npm run test
 
 ### Fork 后部署到自己的域名
 
-OCR 默认就支持 BYOK——用户在「OCR 设置」里填自己的 key 即可。如果你想让 OCR **不需要用户配置**就能用，可以部署仓库里附带的 Cloudflare Worker（见 [`worker/README.md`](worker/README.md)）然后配 build secret：
+OMR 默认就支持 BYOK——用户在「识别设置」里填自己的 key 即可。如果你想让 OMR **不需要用户配置**就能用，可以部署仓库里附带的 Cloudflare Worker（见 [`worker/README.md`](worker/README.md)）然后配 build secret：
 
 ```bash
 # 在 GitHub repo Settings → Secrets and variables → Actions 里加
 VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 ```
 
-没设的话，选「默认」会提示去「OCR 设置」填 key，只能走 BYOK 路径。
+没设的话，选「默认」会提示去「识别设置」填 key，只能走 BYOK 路径。
 
 ---
 
@@ -521,18 +521,18 @@ VITE_OCR_WORKER_URL=https://你的-worker.你的名字.workers.dev
 - [x] 移动端布局优化
 - [x] 转调
 - [x] ABC Notation 输入
-- [x] 图片识别 — 简谱 / 五线谱图片转录（Beta）
+- [x] OMR（乐谱图片识别）— 简谱 / 五线谱图片转录（Beta）
 - [x] Route A 点击式编辑器
 - [x] Route B 文本编辑器 — 番茄式语法、实时预览、光标双向同步、移动端响应式
 - [x] Landing / 工具两层分离
 - [x] PDF 输入 + 页面选择器（pdfjs 懒加载）
-- [x] BYOK 多模型 OCR — Gemini / Claude / OpenAI / Groq / Custom
+- [x] BYOK 多模型 OMR — Gemini / Claude / OpenAI / Groq / Custom
 - [x] Cloudflare Worker 代理 — 默认走 Gemini Flash，key 不进 bundle
 - [x] 跳房子 `{1}` `{2}`、连音 `~3`、中途变拍号 `@3/4`（文本编辑器）
 - [x] MusicXML 导入表情记号、fermata、倚音、连音（`<time-modification>`）、跳房子（`<ending>`）
 - [x] 总谱框选裁剪 — 在 PDF 页/照片上框一行声部（如笛子）单独送识别
 - [x] 播放（Tone.js）— 按反复完整展开、跟随高亮、暂停/进度条/点音起播/变速
-- [x] Route C：OCR 结果即 Route B 文本——自动归一化、可手改、一键渲染成真谱
+- [x] Route C：OMR 结果即 Route B 文本——自动归一化、可手改、一键渲染成真谱
 - [x] 每行小节数设置（默认 4 小节、左右对齐）与上传区导出提示——来自乐团试用反馈
 - [x] 打击乐 `X` 音符播放时会响——所有乐器同一个鼓声，比旋律轻一些
 - [x] 乐谱保真——文本编辑器保留中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音与短延音；播放跟随 To Coda 和第三房；短延音画成「数字 + 延音线」；MIDI 音轨可选声部

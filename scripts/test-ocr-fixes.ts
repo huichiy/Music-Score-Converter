@@ -75,8 +75,8 @@ describe('sanitizeOcrConfig drops stale saved ids', () => {
 
 describe('buildAdapter: unknown provider and custom URL', () => {
   const bogus = { provider: 'mistral' } as unknown as Parameters<typeof buildAdapter>[0]
-  eq('unknown provider → friendly 未配置 OCR', (throwsMsg(() => buildAdapter(bogus, {})) ?? '').startsWith('未配置 OCR'), true)
-  eq('auto with nothing configured → 未配置 OCR', (throwsMsg(() => buildAdapter({ provider: 'auto' }, {})) ?? '').startsWith('未配置 OCR'), true)
+  eq('unknown provider → friendly 未设置图片识别', (throwsMsg(() => buildAdapter(bogus, {})) ?? '').startsWith('未设置图片识别'), true)
+  eq('auto with nothing configured → 未设置图片识别', (throwsMsg(() => buildAdapter({ provider: 'auto' }, {})) ?? '').startsWith('未设置图片识别'), true)
   eq('custom with a garbage URL → clear message', (throwsMsg(() => buildAdapter({ provider: 'custom', apiKey: 'k', customUrl: 'not a url' }, {})) ?? '').includes('URL'), true)
   eq('custom with a good URL builds', throwsMsg(() => buildAdapter({ provider: 'custom', apiKey: 'k', customUrl: 'https://openrouter.ai/api/v1/chat/completions', model: 'openai/gpt-4o-mini' }, {})), null)
 })

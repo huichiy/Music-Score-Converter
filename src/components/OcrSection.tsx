@@ -100,13 +100,13 @@ export default function OcrSection({ onOcrScore, loadFromText }: OcrSectionProps
           className="flex-1 flex items-center justify-between text-xs font-medium uppercase tracking-widest cursor-pointer"
           style={{ color: 'var(--color-muted)', background: 'none', border: 'none', padding: 0 }}
         >
-          <span>OCR 图片识别</span>
+          <span>图片识别</span>
           <span>{isOpen ? '▲' : '▼'}</span>
         </button>
         {isOpen && (
           <button
             onClick={(e) => { e.stopPropagation(); setSettingsOpen(true) }}
-            title="OCR 设置 (BYOK)"
+            title="识别设置 (BYOK)"
             className="cursor-pointer"
             style={{
               fontSize: 10, padding: '2px 8px',
