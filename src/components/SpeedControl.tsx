@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useT } from '@/hooks/useT'
 
 interface SpeedControlProps {
   /** The tempo written at the place the music is at, in BPM */
@@ -25,6 +26,7 @@ const buttonStyle = {
  * piece that changes tempo keeps its proportions (60 → 120 practised at 30 becomes 60).
  */
 export default function SpeedControl({ written, rate, setRate, disabled }: SpeedControlProps) {
+  const t = useT()
   const bpm = Math.round(written * rate)
   // What is being typed; null when the box just shows the speed
   const [draft, setDraft] = useState<string | null>(null)
@@ -42,8 +44,8 @@ export default function SpeedControl({ written, rate, setRate, disabled }: Speed
 
   return (
     <div className="flex items-center gap-1.5 playback-speed text-xs" style={{ color: 'var(--color-muted)' }}>
-      <span className="shrink-0" title="每分钟多少拍（BPM）">速度</span>
-      <button type="button" onClick={() => choose(bpm - STEP)} disabled={disabled || bpm <= min} title={`慢 ${STEP}`} aria-label={`慢 ${STEP} BPM`}
+      <span className="shrink-0" title={t('每分钟多少拍（BPM）')}>{t('速度')}</span>
+      <button type="button" onClick={() => choose(bpm - STEP)} disabled={disabled || bpm <= min} title={t('慢 {0}', STEP)} aria-label={t('慢 {0} BPM', STEP)}
         className="rounded-md cursor-pointer disabled:opacity-40 shrink-0" style={buttonStyle}>−</button>
       <input
         type="text"
@@ -56,11 +58,11 @@ export default function SpeedControl({ written, rate, setRate, disabled }: Speed
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
         }}
         disabled={disabled}
-        aria-label="播放速度（BPM）"
-        title="直接输入 BPM，例如 90"
+        aria-label={t('播放速度（BPM）')}
+        title={t('直接输入 BPM，例如 90')}
         className="playback-bpm rounded-md font-mono text-center shrink-0"
       />
-      <button type="button" onClick={() => choose(bpm + STEP)} disabled={disabled || bpm >= max} title={`快 ${STEP}`} aria-label={`快 ${STEP} BPM`}
+      <button type="button" onClick={() => choose(bpm + STEP)} disabled={disabled || bpm >= max} title={t('快 {0}', STEP)} aria-label={t('快 {0} BPM', STEP)}
         className="rounded-md cursor-pointer disabled:opacity-40 shrink-0" style={buttonStyle}>+</button>
       <input
         type="range"
@@ -70,13 +72,13 @@ export default function SpeedControl({ written, rate, setRate, disabled }: Speed
         value={bpm}
         onChange={(e) => choose(parseInt(e.target.value))}
         disabled={disabled}
-        title="播放速度"
-        aria-label="播放速度"
+        title={t('播放速度')}
+        aria-label={t('播放速度')}
         style={{ accentColor: 'var(--color-accent)', cursor: 'pointer' }}
       />
       {/* Keeps its room, so that nothing moves under the pointer */}
-      <button type="button" onClick={() => setRate(1)} title={`回到谱上写的速度（${written}）`}
-        className="cursor-pointer underline shrink-0" style={{ visibility: rate === 1 ? 'hidden' : 'visible', color: 'var(--color-muted)' }}>原速</button>
+      <button type="button" onClick={() => setRate(1)} title={t('回到谱上写的速度（{0}）', written)}
+        className="cursor-pointer underline shrink-0" style={{ visibility: rate === 1 ? 'hidden' : 'visible', color: 'var(--color-muted)' }}>{t('原速')}</button>
     </div>
   )
 }

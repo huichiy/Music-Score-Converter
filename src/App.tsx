@@ -13,6 +13,8 @@ import EditTextOverlay from '@/components/EditTextOverlay'
 import { leavesRest, measureIdxFromOrigIdx, restBeats, withNoteEdited } from '@/lib/editor'
 import { loadErrorMessage } from '@/lib/scoreFile'
 import type { NoteObject, MeasureArray } from '@/types/score'
+import { useT } from '@/hooks/useT'
+import { htmlLangOf } from '@/lib/langPrefs'
 
 // Only a file drag is ours: dragging selected text around the page must not raise the drop overlay
 const hasFileDrag = (dt: DataTransfer | null) => Array.from(dt?.types ?? []).includes('Files')
@@ -21,6 +23,7 @@ const hasFileDrag = (dt: DataTransfer | null) => Array.from(dt?.types ?? []).inc
 const RELAYOUT_DEBOUNCE_MS = 150
 
 export default function App() {
+  const t = useT()
   const mainContentRef = useRef<HTMLDivElement>(null)
   const scoreOutputRef = useRef<HTMLDivElement>(null)
   const [svgHtml, setSvgHtml] = useState('')
@@ -48,6 +51,10 @@ export default function App() {
     const svg = rerenderWithStore()   // null when nothing is converted
     if (svg) setSvgHtml(svg)
   }, [rerenderWithStore])
+
+  useEffect(() => {
+    document.documentElement.lang = htmlLangOf(store.lang)
+  }, [store.lang])
 
   // Sync isDark to document data-theme attribute + re-render SVG with new theme colors
   useEffect(() => {
@@ -357,7 +364,7 @@ export default function App() {
               className="px-6 py-4 rounded-xl text-sm font-medium"
               style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}
             >
-              转换中…
+              {t('转换中…')}
             </div>
           </div>
         )}
@@ -371,7 +378,7 @@ export default function App() {
               color: 'var(--color-accent)',
             }}
           >
-            <span>{errorMsg}</span>
+            <span>{t(errorMsg)}</span>
             <button
               onClick={() => store.setErrorMsg('')}
               style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', fontSize: '16px' }}
@@ -400,7 +407,7 @@ export default function App() {
                 color: 'var(--color-accent)',
               }}
             >
-              松手即可上传
+              {t('松手即可上传')}
             </div>
           </div>
         )}
@@ -449,12 +456,12 @@ export default function App() {
                 1 2 3
               </div>
               <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-foreground)', marginBottom: 8 }}>
-                把乐谱拖到这里
+                {t('把乐谱拖到这里')}
               </div>
               <div style={{ fontSize: 12, color: 'var(--color-muted)', lineHeight: 1.7 }}>
-                或在左侧选择文件 · 支持 MusicXML、MIDI、ABC
+                {t('或在左侧选择文件 · 支持 MusicXML、MIDI、ABC')}
                 <br />
-                也可以扫一张简谱/五线谱图片
+                {t('也可以扫一张简谱/五线谱图片')}
               </div>
             </div>
           </div>

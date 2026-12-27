@@ -3,6 +3,7 @@ import { useScoreStore } from '@/store/scoreStore'
 import { downloadAsImage, downloadFullScore, downloadPdf } from '@/lib/downloader'
 import { headerBottomOf } from '@/lib/fullScoreSvg'
 import { isGenericPartName } from '@/lib/partMatch'
+import { useT } from '@/hooks/useT'
 
 interface ExportButtonsProps {
   svgRef: React.RefObject<HTMLDivElement | null>
@@ -36,6 +37,7 @@ async function exportPdf(): Promise<boolean> {
 }
 
 export default function ExportButtons({ svgRef, isDark }: ExportButtonsProps) {
+  const t = useT()
   const isConverted = useScoreStore((s) => s.isConverted)
   // The feedback is React state, not a write to the button's textContent: React owns that
   // text node, and overwriting it left the label stuck on whatever the timer restored.
@@ -97,16 +99,16 @@ export default function ExportButtons({ svgRef, isDark }: ExportButtonsProps) {
 
   const labelOf = (format: Format) => {
     const result = feedback[format]
-    return activeFormat === format ? '导出中…' : result ? FEEDBACK_TEXT[result] : LABELS[format]
+    return activeFormat === format ? t('导出中…') : t(result ? FEEDBACK_TEXT[result] : LABELS[format])
   }
 
   return (
     <div className="space-y-2">
       <label className="text-xs font-medium uppercase tracking-widest" style={{ color: 'var(--color-muted)' }}>
-        导出
+        {t('导出')}
       </label>
       <span className="sr-only" role="status" aria-live="polite">
-        {liveStatus}
+        {t(liveStatus)}
       </span>
       <button
         type="button"

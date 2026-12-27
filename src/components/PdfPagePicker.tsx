@@ -3,6 +3,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { loadPdf, renderPageToCanvas, canvasToOcrFile } from '@/lib/pdfTools'
 import { useBackdropClose } from '@/hooks/useBackdropClose'
 import ImageCropper from './ImageCropper'
+import { useT } from '@/hooks/useT'
 
 interface PdfPagePickerProps {
   file: File | null         // when non-null, modal is open
@@ -18,6 +19,7 @@ interface PdfPagePickerProps {
 const NO_PAGES_MSG = '没能显示这份 PDF 的任何页面——可能是浏览器太旧，或 PDF 已损坏。请换新版浏览器，或把 PDF 转成图片后再上传。'
 
 export default function PdfPagePicker({ file, onSelect, onCancel }: PdfPagePickerProps) {
+  const t = useT()
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -85,7 +87,7 @@ export default function PdfPagePicker({ file, onSelect, onCancel }: PdfPagePicke
           `
           canvas.style.cssText = 'max-width:100%; height:auto; border-radius:4px; background:#fff;'
           const label = document.createElement('span')
-          label.textContent = `第 ${i} 页`
+          label.textContent = t('第 {0} 页', i)
           label.style.cssText = 'font-size:11px; color:var(--color-muted);'
           card.appendChild(canvas)
           card.appendChild(label)
@@ -156,10 +158,10 @@ export default function PdfPagePicker({ file, onSelect, onCancel }: PdfPagePicke
           flexShrink: 0,
         }}>
           <div>
-            <div style={{ fontSize: 14, fontWeight: 600 }}>选择 PDF 页面</div>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>{t('选择 PDF 页面')}</div>
             <div style={{ fontSize: 11, color: 'var(--color-muted)', marginTop: 2 }}>
               {file.name}
-              {pdf && <> · 共 {pdf.numPages} 页</>}
+              {pdf && <> · {t('共 {0} 页', pdf.numPages)}</>}
             </div>
           </div>
           <button
@@ -172,7 +174,7 @@ export default function PdfPagePicker({ file, onSelect, onCancel }: PdfPagePicke
               cursor: 'pointer',
             }}
           >
-            取消
+            {t('取消')}
           </button>
         </div>
 
@@ -180,7 +182,7 @@ export default function PdfPagePicker({ file, onSelect, onCancel }: PdfPagePicke
         <div style={{ flex: 1, overflowY: 'auto', padding: 16 }}>
           {loading && (
             <div style={{ textAlign: 'center', padding: 40, fontSize: 13, color: 'var(--color-muted)' }}>
-              加载 PDF 中…
+              {t('加载 PDF 中…')}
             </div>
           )}
 
@@ -193,7 +195,7 @@ export default function PdfPagePicker({ file, onSelect, onCancel }: PdfPagePicke
               color: 'var(--color-accent)',
               fontSize: 12,
             }}>
-              {error}
+              {t(error)}
             </div>
           )}
 
@@ -209,7 +211,7 @@ export default function PdfPagePicker({ file, onSelect, onCancel }: PdfPagePicke
                 border: '1px solid var(--color-border)',
                 borderRadius: 8, fontSize: 13,
               }}>
-                提取第 {extracting} 页…
+                {t('提取第 {0} 页…', extracting)}
               </div>
             </div>
           )}
@@ -232,7 +234,7 @@ export default function PdfPagePicker({ file, onSelect, onCancel }: PdfPagePicke
           fontSize: 11, color: 'var(--color-muted)',
           flexShrink: 0,
         }}>
-          点击任意一页 → 框选要识别的部分，或整页识别
+          {t('点击任意一页 → 框选要识别的部分，或整页识别')}
         </div>
       </div>
     </div>
@@ -240,24 +242,24 @@ export default function PdfPagePicker({ file, onSelect, onCancel }: PdfPagePicke
     {cropTarget && (
       <ImageCropper
         source={cropTarget.canvas}
-        title={`${file.name} · 第 ${cropTarget.page} 页`}
+        title={t('{0} · 第 {1} 页', file.name, cropTarget.page)}
         cropName={`${baseName}_page${cropTarget.page}`}
         onCrop={(img) => {
-          const t = cropTarget
+          const target = cropTarget
           const gen = fileGen.current
           setCropTarget(null)
           // Keep the whole page too: the other rows of this page are cropped from
           // it later (OcrSection's 框选区域) without opening the PDF again
-          canvasToOcrFile(t.canvas, `${baseName}_page${t.page}`)
+          canvasToOcrFile(target.canvas, `${baseName}_page${target.page}`)
             .then((page) => { if (gen === fileGen.current) onSelect(img, page) })
             .catch(() => { if (gen === fileGen.current) onSelect(img) })
         }}
         onWhole={() => {
-          const t = cropTarget
+          const target = cropTarget
           const gen = fileGen.current
           setCropTarget(null)
           // PNG, or a smaller JPEG for a dense page — it must clear the 5 MB image limit
-          canvasToOcrFile(t.canvas, `${baseName}_page${t.page}`)
+          canvasToOcrFile(target.canvas, `${baseName}_page${target.page}`)
             .then((page) => { if (gen === fileGen.current) onSelect(page) })
             .catch((e) => { if (gen === fileGen.current) setError((e as Error).message || '提取失败') })
         }}

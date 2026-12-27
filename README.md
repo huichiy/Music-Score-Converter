@@ -61,6 +61,7 @@ As a flute player in a Chinese orchestra, I built this tool to automate that con
 | **笛子 Ornaments** | 颤音 (`1[tr]`), 叠音, 打音, 波音, 花舌, slides, 历音, 剁音, 赠音, 飞指, T / K / TK tonguing, harmonics and breath marks: type them in the text editor, tick them in the note popup, or import the standard ones from MusicXML. Playback sounds **颤音, 叠音, 打音 and 波音** only; all the others are drawn but not sounded |
 | **Transposition** | Dropdown selector transposes the score to any target key — essential for 笛子 players switching instrument lengths |
 | **Measures per Line** | Four measures per line by default, the way Chinese orchestra parts are printed (or 2 / 3 / 5 / 6, or auto-wrap by width). Lines are stretched edge to edge so barlines line up; on a narrow screen a line holds fewer measures instead of shrinking the score. Your choice is remembered |
+| **中 / EN** | The `EN` / `中` button at the top switches the whole interface, error messages and format guide included; the choice is remembered. The score, part names and text format stay as they are |
 | **Click-to-Edit (Route A)** | Click any number in the rendered score to open a popup and change pitch, duration, accidental, octave or 笛子 ornaments; re-renders instantly. In the full score the popup names the instrument, and only that part changes |
 | **Text Editor (Route B)** | Toolbar `≡` button opens a dedicated full-screen editor with a 番茄简谱-aligned text format, live preview underneath, and bidirectional cursor sync between text and rendered notes. Opening a score and pressing 应用 keeps its notes, lengths and playback: mid-piece key changes (`1=D`), Coda / To Coda (`&coda` `&tocoda`), notes longer than a whole note and short ties (`( 5/ \| 5/ )`) all round-trip |
 | **PDF Input + Page Picker** | Drop a multi-page PDF into the 图片识别 (OMR) drop zone — page thumbnails appear; click a page, then box-select the part you want or use the whole page for OMR |
@@ -386,6 +387,7 @@ Without `VITE_OCR_WORKER_URL`, choosing the "默认" provider shows a message as
 | **笛子装饰音** | 颤音（`1[tr]`）、叠音、打音、波音、花舌、滑音、历音、剁音、赠音、飞指、吐音 T / K / TK、泛音、换气：可以在文本编辑器里写、在音符弹窗里点选，MusicXML 里的标准记号也能导入。播放时只有**颤音、叠音、打音、波音**会出声，其余只画不响 |
 | **转调** | 下拉菜单一键转到目标调——笛子换调必备 |
 | **每行小节数** | 默认每行 4 小节，跟华乐团分谱的排法一样（也可选 2 / 3 / 5 / 6，或「自动」按宽度换行）。每行左右撑满、小节线对齐；屏幕太窄时自动少放几个小节，不会把谱缩小。会记住你的选择 |
+| **中英文界面** | 右上角（工具里在左边栏顶部）的 `EN` / `中` 按钮切换整个界面，错误提示和格式说明也一起换，会记住你的选择。乐谱、声部名和文本格式不变 |
 | **点击编辑（Route A）** | 点击渲染谱面上任何数字，弹出 popup 改音高 / 时值 / 升降号 / 八度 / 笛子装饰音；总谱里也可以点，弹窗会写是哪个乐器，只改那个声部 |
 | **文本编辑器（Route B）** | 工具栏 `≡` 按钮打开全屏编辑器：上下分栏，文本在上，实时预览在下，光标双向同步；格式说明可侧滑抽屉显示。文本格式对齐番茄简谱约定。打开文本编辑器直接按「应用」，音符、时值和播放都不变：中途变调（`1=D`）、Coda / To Coda（`&coda` `&tocoda`）、比全音符长的音、短延音（`( 5/ \| 5/ )`）都能保留 |
 | **PDF 输入 + 页面选择器** | 把多页 PDF 拖进「图片识别」区，弹出页面缩略图网格，点任一页后框选要的部分，或整页送识别 |

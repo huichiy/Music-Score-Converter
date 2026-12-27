@@ -60,6 +60,7 @@ Music-Score-Converter/
 │   ├── test-full-score-edit.ts      — click-to-edit in the full score: every note of several scores edited one at a time, in several keys (only that note changes, on the page and in sound), and every beat of the silent bars
 │   ├── test-print.ts                — the A4 PDF: line boxes, page layout for one part and the full score, the file's bytes
 │   ├── test-tempo.ts                — tempo changes: MusicXML / MIDI / ABC, Route B `♩=N`, the label, `buildTempoMap` / `secondsAt`, full-score text edits
+│   ├── test-i18n.ts                 — 中 / EN: every Chinese string of the interface and every lib message has English, the choice is kept
 │   └── test-roundtrip-property.ts   — property test: 2000 seeded random scores through serializeToText → parseFromText keep measure count, bar lengths, expandRepeats order, playback events, markings and text (`ROUNDTRIP_SCORES=200000` for a deep check; a failure prints its replay seed)
 ├── scripts/screenshots.mjs          — README screenshot capture (Playwright, dev server on :7790)
 ├── worker/                          — Optional Cloudflare Worker (OCR proxy)
@@ -106,6 +107,8 @@ Music-Score-Converter/
 │   │   ├── cropTools.ts             — computeCropRect / fitDisplaySize / scaleRect (crop geometry, unit-tested)
 │   │   ├── partMatch.ts             — "which part is mine": remembered-instrument matching + localStorage
 │   │   ├── layoutPrefs.ts           — measures-per-line options, default (4) + localStorage load/save
+│   │   ├── i18n.ts                  — 中 / EN: `translate`, the English text by its Chinese
+│   │   ├── langPrefs.ts             — the language chosen, in localStorage
 │   │   ├── playback.ts              — pure scheduler: expandRepeats, buildPlaybackEvents, buildFullPlayback, nearestNoteStart, per-row highlight timelines (beats, unit-tested)
 │   │   ├── tonePlayer.ts            — lazy Tone.js audio layer (only file importing tone); multi-row gain scaling, dynamic polyphony [64, 256], limiter + soft ceiling for full score, direct path for single part
 │   │   ├── abcParser.ts             — ABC notation parser
@@ -205,6 +208,12 @@ Auto-detection can only guess ONE default — the melody — and that guess is w
 - **Modal backdrops** use `useBackdropClose`: close only when the press STARTED and ENDED on the backdrop (`pointerdown` and `pointerup` both on it). A plain `onClick` also fires when a drag crosses the modal's edge in either direction (selecting text in the API-key field and releasing outside, dragging a crop corner past the edge, a late press on the backdrop released on a field) and closed the dialog, losing what was typed. Used by the note popup, OCR settings, PDF picker and cropper; the cropper stays a sibling of the picker's backdrop.
 - **The score is laid out for `main`'s width.** `relayout()` runs when the tool layer is entered (on the landing page the sidebar is hidden and `main` is wider), when the theme or measures-per-line changes, and from a `ResizeObserver` on `main` (150 ms debounce, width changes only) for rotation and window resizes.
 - **A file dragged anywhere nobody claimed is refused** (window `dragover` / `drop`, files only): left alone, the browser opens it and navigates away with the score. A file dropped on `main` — landing page included — enters the tool layer and loads.
+
+## Interface language (中 / EN)
+- **Every string a component shows goes through `useT()`**: `t('导出 PNG')`, `t('第 {0} 页', n)`. The Chinese text is the key; its English is in `src/lib/i18n.ts` (`EN`, or `PATTERNS` for a lib message with a value in it).
+- **Lib code and the store keep Chinese messages**; the component that shows one writes `t(errorMsg)`, so a switch of language also changes what is on screen.
+- **Never translated**: the score with its title and part names, Route B text, the recognition prompts.
+- The choice is `lang` in the store, kept through `reset()` and under `jianpu.lang.v1` (`langPrefs.ts`). `scripts/test-i18n.ts` reads the source and fails on a Chinese string without English, or shown without `t()`.
 
 ## CSS / Theme
 - Light + dark themes driven by `document.documentElement.getAttribute('data-theme')`; CSS variables defined in `src/index.css`

@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import type { Measure, NoteObject } from '@/types/score'
 import { loadMeasuresPerLine } from '../lib/layoutPrefs'
+import { loadLang, saveLang } from '../lib/langPrefs'
+import type { Lang } from '../lib/i18n'
 import type { ParsedPart, PartSource } from '@/lib/scoreFile'
 import type { FullScore } from '@/lib/fullScore'
 import type { SystemBox } from '@/lib/fullScoreSvg'
@@ -73,8 +75,9 @@ interface ScoreStore {
   ocrMode: 'jianpu' | 'western'
   ocrResult: string | null // raw text from AI
 
-  // Theme
+  // Theme and interface language
   isDark: boolean
+  lang: Lang
 
   // Actions
   setCurrentFile: (file: File | null) => void
@@ -111,6 +114,7 @@ interface ScoreStore {
   setOcrMode: (mode: 'jianpu' | 'western') => void
   setOcrResult: (text: string | null) => void
   setIsDark: (v: boolean) => void
+  setLang: (lang: Lang) => void
   reset: () => void
 }
 
@@ -151,6 +155,7 @@ const initialState = {
   ocrMode: 'jianpu' as const,
   ocrResult: null,
   isDark: readIsDark(),
+  lang: loadLang(),
 }
 
 export const useScoreStore = create<ScoreStore>()((set) => ({
@@ -225,11 +230,16 @@ export const useScoreStore = create<ScoreStore>()((set) => ({
   setOcrMode: (mode) => set({ ocrMode: mode }),
   setOcrResult: (text) => set({ ocrResult: text }),
   setIsDark: (v) => set({ isDark: v }),
+  setLang: (lang) => {
+    saveLang(lang)
+    set({ lang })
+  },
   // measuresPerLine is read fresh: initialState's value is a snapshot from page
   // load, which would undo a choice the user made since (it IS persisted).
-  reset: () => set({
+  reset: () => set((s) => ({
     ...initialState,
+    lang: s.lang,
     measuresPerLine: loadMeasuresPerLine(),
     isDark: readIsDark(),
-  }),
+  })),
 }))
